@@ -31,6 +31,7 @@ from gameplay_agent.resource_ocr import (
     _render_digit_image,
     autodetect_calibration,
     calibration_for,
+    load_templates,
     read_age,
     read_resource_bar,
     read_selected_unit,
@@ -44,6 +45,9 @@ from gameplay_agent.strategist_eval import (
 from PIL import Image
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from gameplay_agent.resource_ocr import TemplateBank
     from pytest import MonkeyPatch
 
 # On-screen layout we synthesize: (field, value, left-x). y is shared.
@@ -322,24 +326,96 @@ def test_build_fields_empty_when_nothing_detected():
     assert _build_fields_single_frame({}, None, None, frame_w=3024, pad=4) == {}
 
 
-def test_detect_idle_present_by_icon_colour():
-    """Idle presence comes from the badge colour: yellow (saturated) = idle, grey = none.
-
-    Anchored on the population field; validated on real frames as ~10x separated
-    (grey ≤ 10 saturation, yellow ≥ 58). Here we synthesize both states.
-    """
+@pytest.mark.parametrize(
+    ("colour", "idle"),
+    [((120, 120, 120), False), ((235, 205, 20), True)],
+    ids=["grey", "yellow"],
+)
+def test_detect_idle_present_by_disc_colour(colour: tuple[int, int, int], idle: bool) -> None:
+    """Grey (equal channels) means none idle; yellow (R, G high, B low) means some are."""
     from gameplay_agent.resource_ocr import detect_idle_present
 
-    pop = FieldBox(700, 176, 800, 204)  # icon sampled just right of this
+    badge = FieldBox(812, 166, 852, 206)
     frame = np.zeros((260, 1000, 3), dtype=np.uint8)
+    frame[160:212, 800:880] = colour
+    assert detect_idle_present(frame, badge) is idle
 
-    # Grey icon (equal channels → zero saturation) → no idle villagers.
-    frame[160:212, 800:880] = (120, 120, 120)
-    assert detect_idle_present(frame, pop) is False
 
-    # Bright-yellow icon (R,G high, B low → high saturation) → idle present.
-    frame[160:212, 800:880] = (235, 205, 20)
-    assert detect_idle_present(frame, pop) is True
+def test_a_calibration_without_a_badge_box_samples_beside_population() -> None:
+    from gameplay_agent.resource_ocr import idle_badge_box
+
+    calibration = Calibration(width=1000, height=260, fields={}, template_dir=Path())
+    badge = idle_badge_box(calibration, FieldBox(700, 176, 800, 204))
+    assert badge == FieldBox(800, 170, 870, 207)
+
+
+def _frame_with(strip: Path, at: tuple[int, int], size: tuple[int, int]) -> np.ndarray:
+    frame = np.zeros((size[1], size[0], 3), dtype=np.uint8)
+    pixels = np.asarray(Image.open(strip).convert("RGB"))
+    frame[at[1] : at[1] + pixels.shape[0], at[0] : at[0] + pixels.shape[1]] = pixels
+    return frame
+
+
+_RESOURCE_BAR_FIXTURES = Path(__file__).parent / "fixtures/resource_bar"
+_VISION_FIXTURES = Path(__file__).parents[1] / "apps/agent/src/vision_fixtures"
+
+
+def _game_14_strip(name: str) -> np.ndarray:
+    """A game 14 resource-bar strip, put back at (690, 0) of a Mac frame."""
+    return _frame_with(_RESOURCE_BAR_FIXTURES / name, (690, 0), (3024, 1898))
+
+
+def _whole_frame(name: str) -> np.ndarray:
+    return np.asarray(Image.open(_VISION_FIXTURES / name).convert("RGB"))
+
+
+@pytest.mark.parametrize(
+    ("load", "name", "idle"),
+    [
+        pytest.param(_game_14_strip, name, idle, id=Path(name).stem)
+        for name, idle in [
+            ("idle_badge_grey_beside_capped_population.png", False),
+            ("idle_badge_lit_beside_capped_population.png", True),
+        ]
+    ]
+    + [
+        pytest.param(_whole_frame, name, idle, id=Path(name).stem)
+        for name, idle in [
+            ("real_215_imperial.jpg", False),
+            ("real_040_castle.jpg", False),
+            ("real_000_dark_start.jpg", True),
+            ("real_1672_dark_midgame.jpg", True),
+        ]
+    ],
+)
+def test_the_idle_badge_colour_reads_on_real_frames(
+    load: Callable[[str], np.ndarray], name: str, idle: bool
+) -> None:
+    """A capped population flashes yellow beside the badge, which is not idle villagers.
+
+    In game 14 that flash read as idle 37 times, and each time the "select idle"
+    key selected nobody.
+    """
+    from gameplay_agent.resource_ocr import detect_idle_present, idle_badge_box
+
+    rgb = load(name)
+    height, width = rgb.shape[:2]
+    calibration = calibration_for(width, height)
+    assert calibration is not None
+    badge = idle_badge_box(calibration, calibration.fields["population"])
+    assert detect_idle_present(rgb, badge) is idle
+
+
+def test_a_lit_badge_showing_zero_is_not_idle(synthetic_bar, monkeypatch) -> None:
+    """The game never draws 0 on a lit badge, so a lit sample with a 0 is lit from elsewhere."""
+    import gameplay_agent.resource_ocr as ocr
+
+    shot, calib = synthetic_bar
+    monkeypatch.setattr(ocr, "detect_idle_present", lambda *_a: True)
+    monkeypatch.setattr(ocr, "read_idle_count", lambda *_a: 0)
+
+    readings = ocr.read_resource_bar(shot, calib, backend="template")
+    assert readings["idle_present"] is False
 
 
 def test_read_idle_count_returns_none_without_digits():
@@ -778,10 +854,50 @@ def test_two_touching_digits_split_at_their_thinnest_column() -> None:
     assert [half.shape[1] for half in halves] == [10, 10]
 
 
-def test_a_single_digit_is_not_split() -> None:
-    from gameplay_agent.resource_ocr import _split_pair
+def _mac_digits() -> TemplateBank:
+    calibration = calibration_for(3024, 1898)
+    assert calibration is not None
+    return load_templates(calibration.template_dir, include_slash=False)
 
-    assert _split_pair(np.full((15, 10), 255, dtype=np.uint8)) is None
+
+def _touching(*chars: str) -> np.ndarray:
+    """Mac digit glyphs side by side, each joined to the next by a one-pixel bridge."""
+    calibration = calibration_for(3024, 1898)
+    assert calibration is not None
+    glyphs = [
+        np.where(np.asarray(Image.open(calibration.template_dir / f"{c}.png")) > 127, 255, 0)
+        for c in chars
+    ]
+    bridge = np.zeros((glyphs[0].shape[0], 1), dtype=np.int64)
+    bridge[glyphs[0].shape[0] // 2] = 255
+    parts = [glyphs[0]]
+    for glyph in glyphs[1:]:
+        parts += [bridge, glyph]
+    return np.hstack(parts).astype(np.uint8)
+
+
+def test_a_lone_digit_is_read_whole() -> None:
+    from gameplay_agent.resource_ocr import _read_glyph
+
+    assert _read_glyph(_touching("4"), _mac_digits()) == "4"
+
+
+@pytest.mark.parametrize("digits", ["44", "60", "444"])
+def test_touching_digits_are_read_one_by_one(digits: str) -> None:
+    from gameplay_agent.resource_ocr import _read_glyph
+
+    assert _read_glyph(_touching(*digits), _mac_digits()) == digits
+
+
+@pytest.mark.parametrize(
+    ("fixture", "wood"), [("wood_44112.png", 44112), ("wood_44865.png", 44865)]
+)
+def test_wood_past_44000_keeps_its_leading_digits(fixture: str, wood: int) -> None:
+    # Game 13: the touching "44" matched "0", and 44,112 wood was read as 112.
+    from gameplay_agent.resource_ocr import _read_field
+
+    field = np.asarray(Image.open(Path(__file__).parent / "fixtures/resource_bar" / fixture))
+    assert _read_field(field, _mac_digits()) == str(wood)
 
 
 def test_the_mac_calibration_loads_with_its_own_count_threshold() -> None:
@@ -900,3 +1016,19 @@ def test_an_unknown_label_passes_through_unchanged() -> None:
     from gameplay_agent.resource_ocr import selection_class
 
     assert selection_class("militia") == "militia"
+
+
+@pytest.mark.parametrize(
+    ("name", "job"),
+    [("lumberjack", "wood"), ("gold_miner", "gold"), ("shepherd", "food"), ("builder", None)],
+)
+def test_a_villager_role_names_the_resource_it_gathers(name: str, job: str | None) -> None:
+    from gameplay_agent.resource_ocr import villager_job
+
+    assert villager_job(name) == job
+
+
+def test_a_misread_role_is_matched_before_its_job_is_read() -> None:
+    from gameplay_agent.resource_ocr import selection_name, villager_job
+
+    assert villager_job(selection_name("lumberjak")) == "wood"

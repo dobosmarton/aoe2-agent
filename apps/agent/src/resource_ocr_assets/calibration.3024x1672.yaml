@@ -18,5 +18,6 @@ fields:
   stone_workers: [512, 55, 545, 79]
   villagers: [657, 55, 701, 79]
   idle_count: [831, 43, 861, 68]
+  idle_badge: [812, 22, 852, 62]  # The disc's lit part, clear of the capped-population flash.
   selection: [420, 1410, 760, 1490]
   age: [1000, 18, 1360, 74]

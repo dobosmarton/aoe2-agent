@@ -40,6 +40,7 @@ import threading
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import numpy as np
@@ -53,6 +54,8 @@ if TYPE_CHECKING:
     from PIL import ImageFont
     from rapidocr_onnxruntime import RapidOCR
 
+    from .entity_utils import ResourceKind
+
     # RapidOCR.__call__ is untyped; this is the structural shape we consume.
     _OcrLine = tuple[Sequence[Sequence[float]], str, float]  # (quad, text, score)
     _OcrResult = list[_OcrLine]
@@ -63,15 +66,16 @@ POP_FIELD = "population"
 WORKER_FIELDS = ("wood_workers", "food_workers", "gold_workers", "stone_workers")
 
 # Idle-villager PRESENCE (not count). The idle badge sits on the resource row just
-# right of population; its circle glows bright yellow when villagers are idle and is
-# grey when none are. Reading the tiny icon-overlapped count digit is unreliable
-# (it misreads badly), but the yellow-vs-grey state is trivially separable by colour
-# saturation. Measured on real frames: grey ≤ ~10, yellow ≥ ~58 — so a threshold of
-# 25 sits in a wide dead zone. We derive the sample box from the population field
-# (icon is immediately right of it) so no separate text-localization is needed.
+# right of population; its disc glows bright yellow when villagers are idle and is
+# grey when none are, which colour saturation separates: on the 812 frames of games
+# 13 and 14, the disc measured under 5 or over 75, so 25 sits in a wide dead zone.
+# Each calibration measures the disc as its `idle_badge` field. Only a calibration
+# found at runtime falls back to the strip just right of the population number, and
+# that strip catches the yellow flash of a capped population: in game 14 it read 37
+# grey badges as idle, and each sent the "select idle" key to nobody.
 _IDLE_SAT_THRESHOLD = 25.0
-_IDLE_ICON_WIDTH_FRAC = 0.7  # of the population field width, starting at its right edge
-_IDLE_ICON_Y_PAD = 6
+_IDLE_BADGE_WIDTH_SHARE = 0.7  # of the population field width, starting at its right edge
+_IDLE_BADGE_Y_PAD = 6
 # Idle-villager COUNT (read_idle_count). The badge's corner digit(s) are the HUD
 # digit font — white strokes with a black outline — at a fixed offset right of the
 # population field's LEFT edge (pop.x1 shifts with the number's width; pop.x0 is
@@ -412,9 +416,9 @@ def _classify_bank(
 _FIELD_MIN_NCC = 0.4
 
 
-# A component wider than this (width over height) may be two touching digits. One
-# digit measures about 0.7; the Mac's tight kerning joins pairs like "60" and "90"
-# into one blob of about 1.4.
+# A component at least this wide (width over height) is two or more touching
+# digits. The widest digit measures 0.73; the Mac's tight kerning joins pairs like
+# "60", "90" and "44" into one blob of about 1.4-1.5.
 _SPLIT_ASPECT = 1.0
 
 
@@ -448,11 +452,9 @@ def _trim(glyph: np.ndarray) -> np.ndarray:
 
 
 def _split_pair(glyph: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
-    """Two touching digits, cut out along the thinnest run of columns in the blob's
-    middle third (the bridge where they touch)."""
-    height, width = cast("int", glyph.shape[0]), cast("int", glyph.shape[1])
-    if width < _SPLIT_ASPECT * height:
-        return None
+    """A blob of touching digits cut in two along the thinnest run of columns in its
+    middle third, the bridge where they touch. Each part may hold more than one."""
+    width = cast("int", glyph.shape[1])
     ink = cast("list[int]", cast("np.ndarray", (glyph > 0).sum(axis=0)).tolist())
     start, stop = width // 3, width - width // 3
     if stop <= start:
@@ -469,23 +471,34 @@ def _split_pair(glyph: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
 
 
 def _read_field(field_img: np.ndarray, templates: TemplateBank) -> str:
-    """Read a field glyph by glyph. A shape no template matches is first tried as two
-    touching digits; if that fails too, the field is unknown ("") rather than guessed."""
+    """Read a field glyph by glyph, or "" when any glyph can't be read, rather than guess."""
     binary = _binarize_digits(field_img)
     chars: list[str] = []
     for glyph in _field_components(binary):
-        char, score = _classify_bank(_normalize_glyph(glyph), templates)
-        if score >= _FIELD_MIN_NCC:
-            chars.append(char)
-            continue
+        read = _read_glyph(glyph, templates)
+        if read is None:
+            return ""
+        chars.append(read)
+    return "".join(chars)
+
+
+def _read_glyph(glyph: np.ndarray, templates: TemplateBank) -> str | None:
+    """The digits one component holds, or None if it can't be read.
+
+    Its width decides how many before any template is asked: stretched to template
+    size, the touching "44" of 44,112 wood matched "0" (0.42) and the agent read
+    112 wood for minutes in game 13. A component two digits wide is split, and each
+    part read the same way, so three touching digits are read too.
+    """
+    height, width = cast("int", glyph.shape[0]), cast("int", glyph.shape[1])
+    if width >= _SPLIT_ASPECT * height:
         pair = _split_pair(glyph)
         if pair is None:
-            return ""
-        halves = [_classify_bank(_normalize_glyph(half), templates) for half in pair]
-        if any(half_score < _FIELD_MIN_NCC for _char, half_score in halves):
-            return ""
-        chars.extend(half_char for half_char, _score in halves)
-    return "".join(chars)
+            return None
+        left, right = (_read_glyph(part, templates) for part in pair)
+        return None if left is None or right is None else left + right
+    char, score = _classify_bank(_normalize_glyph(glyph), templates)
+    return char if score >= _FIELD_MIN_NCC else None
 
 
 # ---------------------------------------------------------------------------
@@ -616,6 +629,13 @@ def _read_field_rapidocr(field_img: np.ndarray, *, whitelist: str, binarize: boo
     return _filter_charset("".join(line[1] for line in raw), whitelist)
 
 
+def read_text_lines(image: np.ndarray) -> list[TextPiece]:
+    """Each piece of text RapidOCR finds in an RGB image."""
+    # RapidOCR.__call__ is untyped: cast to the result shape declared above.
+    raw, _elapse = cast("tuple[_OcrResult | None, object]", _field_engine()(image))
+    return [TextPiece(_bbox(quad), text) for quad, text, _score in raw or []]
+
+
 _AGE_KEYWORDS = (
     ("imperial", "Imperial Age"),
     ("castle", "Castle Age"),
@@ -653,6 +673,21 @@ class Box(NamedTuple):
     y0: int
     x1: int
     y1: int
+
+    @property
+    def height(self) -> int:
+        return self.y1 - self.y0
+
+    @property
+    def middle_y(self) -> float:
+        return (self.y0 + self.y1) / 2
+
+
+class TextPiece(NamedTuple):
+    """One piece of text OCR found, and where."""
+
+    box: Box
+    text: str
 
 
 def _bbox(quad: Sequence[Sequence[float]]) -> Box:
@@ -696,30 +731,32 @@ def _extract(dets: list[tuple[Box, str]]) -> tuple[list[Box], Box | None, Box | 
     return main, pop_box, (age[0] if age else None)
 
 
-def _idle_icon_region(pop: FieldBox) -> tuple[int, int, int, int]:
-    """Sample box for the idle-villager icon, derived from the population field.
+def idle_badge_box(calibration: Calibration, pop: FieldBox) -> FieldBox:
+    """Where the idle-villager badge's disc is sampled.
 
-    The badge sits immediately right of the population number on the same row. We
-    take a slice ~0.7x the population width starting at its right edge — wide enough
-    to land on the icon circle, narrow enough to clear the (also-golden) age emblem
-    further right.
+    The calibration's measured `idle_badge` box when it has one. Otherwise a slice
+    0.7x the population width, starting at its right edge: wide enough to land on
+    the disc, narrow enough to clear the (also golden) age emblem further right.
     """
-    pw = pop.x1 - pop.x0
-    return (
+    measured = calibration.fields.get("idle_badge")
+    if measured is not None:
+        return measured
+    width = pop.x1 - pop.x0
+    return FieldBox(
         pop.x1,
-        pop.y0 - _IDLE_ICON_Y_PAD,
-        pop.x1 + int(_IDLE_ICON_WIDTH_FRAC * pw),
-        pop.y1 + _IDLE_ICON_Y_PAD // 2,
+        pop.y0 - _IDLE_BADGE_Y_PAD,
+        pop.x1 + int(_IDLE_BADGE_WIDTH_SHARE * width),
+        pop.y1 + _IDLE_BADGE_Y_PAD // 2,
     )
 
 
-def detect_idle_present(rgb: np.ndarray, pop: FieldBox) -> bool:
-    """Whether any villager is idle, from the idle badge's colour state.
+def detect_idle_present(rgb: np.ndarray, badge: FieldBox) -> bool:
+    """Whether any villager is idle, from the colour of the idle badge's disc.
 
-    Bright-yellow icon (high saturation) = idle villagers present; grey = none.
-    `rgb` is the full-frame HxWx3 array; the sample box is derived from `pop`.
+    Bright yellow (high saturation) = idle villagers present; grey = none.
+    `rgb` is the full-frame HxWx3 array.
     """
-    x0, y0, x1, y1 = _idle_icon_region(pop)
+    x0, y0, x1, y1 = badge.x0, badge.y0, badge.x1, badge.y1
     h, w = cast("tuple[int, int]", rgb.shape[:2])
     x0, x1 = max(0, x0), min(w, x1)
     y0, y1 = max(0, y0), min(h, y1)
@@ -819,6 +856,29 @@ def read_idle_count(
             return None
         digits += best_char
     return int(digits) if digits.isdigit() else None
+
+
+def _read_idle_badge(
+    rgb: np.ndarray, calibration: Calibration, pop: FieldBox
+) -> tuple[bool, int | None]:
+    """Whether villagers are idle, and how many when the badge's digit reads.
+
+    The disc's colour decides first. A grey disc means none, and its digit is not
+    read: with no digit there, the reader classifies whatever else is in the region,
+    and run 2026_08_15_1 got a phantom count on 52 of 52 grey-badge frames. A lit
+    disc's digit sizes the batch, and outranks the colour when it reads 0, since a
+    lit disc never shows 0: the yellow lit the sample from elsewhere.
+    """
+    if not detect_idle_present(rgb, idle_badge_box(calibration, pop)):
+        return False, 0
+    count = read_idle_count(
+        rgb,
+        pop,
+        calibration.fields.get("idle_count"),
+        calibration.count_white_threshold,
+        calibration.count_template_dir,
+    )
+    return count != 0, count
 
 
 def read_hud_count(
@@ -1070,29 +1130,12 @@ def read_resource_bar_pixels(
         raw = read_pop(pop_box.crop(gray))
         if "/" in raw:
             out[POP_FIELD] = raw
-        # Idle-villager badge, anchored on the population field. PRESENCE from the
-        # badge colour (robust boolean) plus the COUNT from the corner digit via
-        # template NCC — the count refines how many idles to dispatch, presence
-        # stays the gate. Both omitted when population isn't calibrated (no
+        # Both idle readings are omitted when population isn't calibrated (no
         # anchor → unknown, caller skips).
-        idle_present = detect_idle_present(rgb, pop_box)
+        idle_present, idle_count = _read_idle_badge(rgb, calibration, pop_box)
         out["idle_present"] = idle_present
-        # The badge colour is the gate, the digit only sizes the batch. A dark
-        # badge means zero idle, so do not run the digit reader at all: with no
-        # digit to read it classifies whatever else is in the region, and run
-        # 2026_08_15_1 got a phantom count on 52 of 52 dark-badge frames.
-        if not idle_present:
-            out["idle_count"] = 0
-        else:
-            idle_count = read_idle_count(
-                rgb,
-                pop_box,
-                calibration.fields.get("idle_count"),
-                calibration.count_white_threshold,
-                calibration.count_template_dir,
-            )
-            if idle_count is not None:
-                out["idle_count"] = idle_count
+        if idle_count is not None:
+            out["idle_count"] = idle_count
 
     # Age is text ("Dark/Feudal/Castle/Imperial Age") — OCR it and keyword-map.
     # The pure-template backend has no OCR engine, so age is left "" there.
@@ -1175,7 +1218,13 @@ def _read_line_rapidocr(field_img: np.ndarray, *, whitelist: str) -> str:
 
 
 def read_selected_unit_pixels(rgb: np.ndarray, calibration: Calibration) -> str | None:
-    """Read selection from native capture pixels, converting only its small crop.
+    """The unit or building selected, with every villager role read as "villager"."""
+    return role_as_class(read_selection_name_pixels(rgb, calibration))
+
+
+def read_selection_name_pixels(rgb: np.ndarray, calibration: Calibration) -> str | None:
+    """The selection panel's name, converting only its small crop: a villager's role
+    ("lumberjack") rather than "villager".
 
     A calibration with a `selection_name` box (the name line alone) is read with
     recognition only; otherwise the `selection` box is read with full OCR.
@@ -1191,24 +1240,24 @@ def read_selected_unit_pixels(rgb: np.ndarray, calibration: Calibration) -> str 
         text = _read_line_rapidocr(gray, whitelist=_LETTERS)
     else:
         text = _read_field_rapidocr(gray, whitelist=_LETTERS, binarize=False)
-    return selection_class(text.strip().lower().replace(" ", "_"))
+    return selection_name(text.strip().lower().replace(" ", "_"))
 
 
-_VILLAGER_ROLES = frozenset(
+# The resource a villager's role names.
+_JOB_BY_ROLE: Mapping[str, ResourceKind] = MappingProxyType(
     {
-        "villager",
-        "builder",
-        "farmer",
-        "forager",
-        "lumberjack",
-        "gold_miner",
-        "stone_miner",
-        "shepherd",
-        "hunter",
-        "fisherman",
-        "repairer",
+        "farmer": "food",
+        "forager": "food",
+        "shepherd": "food",
+        "hunter": "food",
+        "fisherman": "food",
+        "lumberjack": "wood",
+        "gold_miner": "gold",
+        "stone_miner": "stone",
     }
 )
+# A builder, a repairer or an idle "villager" gathers none.
+_VILLAGER_ROLES = frozenset({"villager", "builder", "repairer", *_JOB_BY_ROLE})
 # Names the agent checks a selection against. A misread one is matched to the
 # closest of these: live, "Mill" was read as "mil" and Horse Collar failed 7 times.
 _KNOWN_SELECTIONS = tuple(
@@ -1219,8 +1268,8 @@ _KNOWN_SELECTIONS = tuple(
 _SELECTION_MATCH_CUTOFF = 0.8  # "mil" scores 0.86 against "mill".
 
 
-def selection_class(label: str) -> str | None:
-    """The unit or building a selection-panel label names, or None if empty.
+def selection_name(label: str) -> str | None:
+    """The known unit, role or building a selection-panel label names, or None if empty.
 
     An unknown label passes through unchanged, so it never authorizes input.
     """
@@ -1229,8 +1278,23 @@ def selection_class(label: str) -> str | None:
     matches = difflib.get_close_matches(
         label, _KNOWN_SELECTIONS, n=1, cutoff=_SELECTION_MATCH_CUTOFF
     )
-    name = matches[0] if matches else label
+    return matches[0] if matches else label
+
+
+def selection_class(label: str) -> str | None:
+    """The unit or building a selection-panel label names, every villager role as
+    "villager"; None if empty."""
+    return role_as_class(selection_name(label))
+
+
+def role_as_class(name: str | None) -> str | None:
+    """A name `selection_name` gave, every villager role as "villager"."""
     return "villager" if name in _VILLAGER_ROLES else name
+
+
+def villager_job(name: str | None) -> ResourceKind | None:
+    """The resource a selected villager's role says it gathers, or None."""
+    return None if name is None else _JOB_BY_ROLE.get(name)
 
 
 # ---------------------------------------------------------------------------

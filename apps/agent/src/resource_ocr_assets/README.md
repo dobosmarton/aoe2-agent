@@ -62,6 +62,9 @@ See `calibration.example.yaml`. Keys: `width`, `height`, `template_dir` (relativ
 to the YAML), and `fields` mapping wood/food/gold/stone/population (optionally
 `age`) to `[x0, y0, x1, y1]` boxes — inclusive-exclusive, in full-screenshot
 pixels. `calibration_for(w, h)` loads the file matching a screenshot's resolution.
+`idle_badge` boxes the lit part of the idle-villager disc, clear of the yellow
+flash behind a capped population number; without it the disc is guessed from the
+population box, and that guess can take the flash for idle villagers.
 
 ## Adding regression fixtures → `vision_fixtures/`
 
