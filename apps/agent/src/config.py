@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from .env_file import load_env_file
 
-EffortLevel = Literal["low", "medium", "high"]  # Sonnet 4.6 rejects xhigh/max
+EffortLevel = Literal["low", "medium", "high"]  # Every model of both wires takes these
 WireName = Literal["anthropic", "openai", "zen"]
 
 # The generative-model credential, whichever vendor is serving.
@@ -31,20 +31,20 @@ class WireModels:
 
 # OpenCode Zen resells the same GPT models over the OpenAI request shape.
 _GPT_MODELS: Final = WireModels(
-    executor="gpt-5.6-luna",
-    strategist="gpt-5.6-terra",
-    memory="gpt-5.6-luna",
+    executor="gpt-6-luna",
+    strategist="gpt-6.1-terra",
+    memory="gpt-6-luna",
 )
 
 # The defaults follow the wire because a model name belongs to its vendor:
-# "gpt-5.6-luna" against the Anthropic endpoint fails every call.
+# "gpt-6-luna" against the Anthropic endpoint fails every call.
 _MODELS_BY_WIRE: Final[dict[WireName, WireModels]] = {
     "openai": _GPT_MODELS,
     "zen": _GPT_MODELS,
     "anthropic": WireModels(
-        executor="claude-haiku-4-5",
-        strategist="claude-sonnet-5",
-        memory="claude-haiku-4-5",
+        executor="claude-haiku-5-5",
+        strategist="claude-sonnet-5-5",
+        memory="claude-haiku-5-5",
     ),
 }
 
@@ -107,7 +107,7 @@ class Config(BaseModel):
     memory_model: str = _GPT_MODELS.memory  # AOE2_MEMORY_MODEL
     # TypeSafe drives routine policy; exact game mechanics remain code-owned.
     typesafe_api_key: str = ""
-    typesafe_model: str = "jev-1.13.0"
+    typesafe_model: str = "jev-1.14.0"
     policy_timeout: float = Field(default=2.0, gt=0)
     policy_min_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
     # Resource bar is read locally (Claude vision dropped). Backend: rapidocr
@@ -180,7 +180,7 @@ class Config(BaseModel):
             strategist_period=float(os.environ.get("AOE2_STRATEGIST_PERIOD", "25")),
             memory_model=os.environ.get("AOE2_MEMORY_MODEL") or models.memory,
             typesafe_api_key=os.environ.get(TYPESAFE_KEY_ENV, ""),
-            typesafe_model=os.environ.get("AOE2_TYPESAFE_MODEL") or "jev-1.13.0",
+            typesafe_model=os.environ.get("AOE2_TYPESAFE_MODEL") or "jev-1.14.0",
             policy_timeout=float(os.environ.get("AOE2_POLICY_TIMEOUT", "2.0")),
             policy_min_confidence=float(os.environ.get("AOE2_POLICY_MIN_CONFIDENCE", "0.65")),
             ocr_backend=os.environ.get("AOE2_OCR_BACKEND", "rapidocr"),

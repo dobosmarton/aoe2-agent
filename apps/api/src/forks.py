@@ -93,8 +93,8 @@ class ForkResponse(BaseModel):
 
 DEFAULT_FORK_PROFILE = ConfigProfile(
     name="operator-fork",
-    model="gpt-5.6-luna",
-    temperature=None,  # gpt-5.6 rejects every value but 1
+    model="gpt-6-luna",
+    temperature=None,  # not sent, so the model applies its own default
     prompt_variant="strategy",
 )
 

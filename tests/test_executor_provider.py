@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
+from anthropic.types import ToolUseBlock
 from gameplay_agent.providers.base import (
     AssistantTurn,
     ToolCall,
@@ -338,7 +339,7 @@ def test_cache_read_tokens_accumulate(
     provider: ExecutorProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Round 1 asks for a tool, round 2 ends the turn; cache reads sum across both.
-    tool_block = SimpleNamespace(type="tool_use", id="t1", name="press", input={})
+    tool_block = ToolUseBlock(type="tool_use", id="t1", name="press", input={})
     first = SimpleNamespace(content=[tool_block], stop_reason="tool_use", usage=_usage(40))
     _install_create(provider, first, _end_turn_response(60))
 

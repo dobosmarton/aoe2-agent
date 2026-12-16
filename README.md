@@ -21,9 +21,9 @@ Alarm / tactical handoff / repeated failure → Executor (LLM, text) → Tactica
 
 | Role | Model | Input | Output | Frequency |
 |------|-------|-------|--------|-----------|
-| Strategist | `gpt-5.6-luna` | Observed state and goals | Goals + allocation | Periodically, or on alarm |
-| Policy | `jev-1.13.0` | Immutable snapshot, goals, feasible catalog | Typed action and allocation choices | Every new routine frame |
-| Executor | `gpt-5.6-luna` | Observed text and action outcomes | Guarded tactical or recovery tools | Alarm, handoff, or recovery only |
+| Strategist | `gpt-6.1-terra` | Observed state and goals | Goals + allocation | Periodically, or on alarm |
+| Policy | `jev-1.14.0` | Immutable snapshot, goals, feasible catalog | Typed action and allocation choices | Every new routine frame |
+| Executor | `gpt-6-luna` | Observed text and action outcomes | Guarded tactical or recovery tools | Alarm, handoff, or recovery only |
 
 The actor waits up to two seconds for one TypeSafe answer. A newer frame can revalidate that choice; changed input, age, goals, alarms, or eligibility reject it. Failed or timed-out advice falls back to the same action catalog and advances the highest unmet goal. Opening goals are observed villager growth and food-worker coverage; they do not override an eligible TypeSafe choice. The catalog prevents premature or duplicate houses. Idle-worker assignments bind an exact target after the camera jump and remain pending until a matching HUD worker-count increase confirms the assignment. The executor uses a tool loop only for combat, handoff, or recovery; recovery is limited to three guarded tools.
 
@@ -126,12 +126,12 @@ ValueError: unknown AOE2_LLM_WIRE='zzz'; expected one of 'anthropic', 'openai', 
 | `AOE2_LLM_API_KEY` | — | Model API authentication (required) |
 | `AOE2_LLM_WIRE` | `openai` | Adapter: `openai`, `zen` (OpenCode Zen) or `anthropic` |
 | `AOE2_LLM_BASE_URL` | — | Endpoint override; empty uses the adapter's own |
-| `AOE2_MODEL` | `gpt-5.6-luna` | Executor model (fast; runs every turn) |
+| `AOE2_MODEL` | `gpt-6-luna` | Executor model (fast; runs every turn) |
 | `AOE2_EXECUTOR_EFFORT` | `low` | Executor effort (`low`/`medium`/`high`) |
-| `AOE2_STRATEGIST_MODEL` | `gpt-5.6-terra` | Strategist model (strong; runs every 3-10 turns) |
+| `AOE2_STRATEGIST_MODEL` | `gpt-6.1-terra` | Strategist model (strong; runs every 3-10 turns) |
 | `AOE2_STRATEGIST_PERIOD` | `25` | Seconds between strategist runs (it also runs on a new age or an alarm) |
 | `TYPESAFE_API_KEY` | — | TypeSafe credential for the required routine policy |
-| `AOE2_TYPESAFE_MODEL` | `jev-1.13.0` | TypeSafe System One model |
+| `AOE2_TYPESAFE_MODEL` | `jev-1.14.0` | TypeSafe System One model |
 | `AOE2_POLICY_TIMEOUT` | `2.0` | Maximum seconds the actor waits before revalidating advice on the latest frame |
 | `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Minimum confidence for applying advice |
 | `AOE2_LOOP_DELAY` | `0.3` | Seconds between iterations |
@@ -140,7 +140,7 @@ ValueError: unknown AOE2_LLM_WIRE='zzz'; expected one of 'anthropic', 'openai', 
 | `AOE2_OCR_BACKEND` | `rapidocr` | Exact-resolution HUD templates run first; this backend resolves unreadable fields and age text |
 | `AOE2_GAME_PROFILE` | — | Path to a declared 4v4 profile; recorded scores require verified roster, hotkeys, and ownership colors. The map is metadata only; play a mostly green, temperate or highland map such as Highland for the best detection. |
 | `AOE2_DETECTION_HOST` | — | Remote detection server URL (e.g., `http://192.168.64.1:8420`) |
-| `AOE2_TEMPERATURE` | — | Sampling temperature; unset = not sent. `gpt-5.6` rejects any value but 1 |
+| `AOE2_TEMPERATURE` | — | Sampling temperature; unset = not sent. `gpt-5.6` and the Claude 5.5 models reject any value but their default |
 | `AOE2_SEED` | — | Local RNG seed; unset = OS entropy |
 
 ### Event broker backend (Phase C)
@@ -187,10 +187,10 @@ Determinism is asymptotic — per [arxiv 2408.04667](https://arxiv.org/html/2408
 
 Three knobs to make runs as reproducible as the model vendor and the Python stack allow:
 
-- **`AOE2_TEMPERATURE`** is unset by default, which means the field is not sent and each model applies its own. Set `0.0` for the lowest variance on adapters that allow it. The `gpt-5.6` family does **not**: it accepts only its default of 1 and returns `400 unsupported_value` for anything else, so there is no low-variance setting available on the current default model.
+- **`AOE2_TEMPERATURE`** is unset by default, which means the field is not sent and each model applies its own. Set `0.0` for the lowest variance on adapters that allow it. The `gpt-5.6` family does **not**: it accepts only its default of 1 and returns `400 unsupported_value` for anything else. Claude Haiku 5.5 and Sonnet 5.5 reject any value but their default too. Whether the `gpt-6` defaults accept one is not yet checked.
 - **`AOE2_SEED=<int>`** seeds the local RNG used in `executor.py`'s build-retry jitter and Phase 1's `world_sim.render()` default fallback. Two runs with the same seed produce the same RNG sequence. Leave unset to get today's stochastic behavior (OS entropy). **Not passed to the model API** — neither adapter's call path accepts `seed=`; this is purely for the local code paths.
 - **Pin model snapshots.** Set `AOE2_MODEL` and `AOE2_STRATEGIST_MODEL` to a dated snapshot rather than the floating family alias. Floating tags can move under you between runs. `providers/pricing.py` keys on the exact name, so add the dated name there too or every cost figure reads $0.00.
-- **The defaults follow the wire.** A model name belongs to its vendor, so `AOE2_LLM_WIRE=anthropic` defaults the executor to `claude-haiku-4-5` and the strategist to `claude-sonnet-5`. `config._MODELS_BY_WIRE` holds the table; an env override still wins per role.
+- **The defaults follow the wire.** A model name belongs to its vendor, so `AOE2_LLM_WIRE=anthropic` defaults the executor to `claude-haiku-5-5` and the strategist to `claude-sonnet-5-5`. `config._MODELS_BY_WIRE` holds the table; an env override still wins per role.
 
 ### Synthetic Arena infrastructure (optional)
 

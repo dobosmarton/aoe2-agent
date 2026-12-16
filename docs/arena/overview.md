@@ -23,7 +23,7 @@ A profile file is YAML loaded into a frozen Pydantic model by `apps/arena/src/co
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | required | Label in the results table and in every `turn_start` event |
-| `model` | `gpt-5.6-luna` | Model name sent to the wire, also used for pricing |
+| `model` | `gpt-6-luna` | Model name sent to the wire, also used for pricing |
 | `temperature` | unset | 0 to 1. Unset means the field is not sent |
 | `prompt_variant` | `strategy` | Key into `PROMPTS` in `apps/arena/src/prompts.py` |
 | `wire` | `openai` | `openai`, `zen` or `anthropic` (see [LLM providers](../agent/llm-providers.md)) |

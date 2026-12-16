@@ -8,7 +8,7 @@ tests/test_config.py, which is where `_parse_wire` now validates them.
 from __future__ import annotations
 
 import pytest
-from gameplay_agent.config import KEY_ENV, Config, WireName
+from gameplay_agent.config import _MODELS_BY_WIRE, KEY_ENV, Config, WireName
 from gameplay_agent.providers.base import TokenUsage
 from gameplay_agent.providers.pricing import cost_usd, price_for
 from gameplay_agent.providers.wire_factory import ZEN_BASE_URL, make_text_completer, make_wire
@@ -91,6 +91,25 @@ def test_haiku_price_matches_the_published_rate() -> None:
     """Both former tables had this at $0.80/$4.00; the real rate is $1.00/$5.00."""
     price = price_for("claude-haiku-4-5")
     assert (price.input, price.output) == (1.00, 5.00)
+
+
+@pytest.mark.parametrize(
+    "model",
+    sorted(
+        {
+            model
+            for models in _MODELS_BY_WIRE.values()
+            for model in (models.executor, models.strategist, models.memory)
+        }
+    ),
+)
+def test_every_default_model_has_a_price(model: str) -> None:
+    """An unpriced model costs $0 in the logs and the budget never trips."""
+    assert price_for(model).input > 0
+
+
+def test_sonnet_5_5_reads_its_cache_at_the_published_rate() -> None:
+    assert price_for("claude-sonnet-5-5").cache_read == 0.10
 
 
 def test_luna_is_priced_and_far_cheaper_than_the_sonnet_baseline() -> None:

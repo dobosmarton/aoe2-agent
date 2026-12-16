@@ -34,7 +34,7 @@ The cost estimate (`_estimate_cost`) assumes 215 input and 15 output tokens per 
 | `bootstrap_samples` | 1000, minimum 100 | Bootstrap resamples |
 | `bootstrap_seed` | 42 | Seed for `np.random.default_rng` |
 
-A `ConfigProfile` has `name`, `model` (default `gpt-5.6-luna`), `temperature` (default unset, 0 to 1), `prompt_variant` (`bare` or `strategy`, from `apps/arena/src/prompts.py`), `wire` (default `openai`) and an optional `base_url`. Every profile authenticates with the single `AOE2_LLM_API_KEY`, so all profiles in one run must use the same vendor. Wires are described in [LLM providers](../agent/llm-providers.md).
+A `ConfigProfile` has `name`, `model` (default `gpt-6-luna`), `temperature` (default unset, 0 to 1), `prompt_variant` (`bare` or `strategy`, from `apps/arena/src/prompts.py`), `wire` (default `openai`) and an optional `base_url`. Every profile authenticates with the single `AOE2_LLM_API_KEY`, so all profiles in one run must use the same vendor. Wires are described in [LLM providers](../agent/llm-providers.md).
 
 `ranking-v1.yaml` ranks `bare` against `strategy`, both on `gpt-5.6-luna` at `temperature: 0.5`, for 60 turns and 5 rounds. Both `ConfigProfile` and the agent `Config` record in comments that the gpt-5.6 models reject any temperature other than 1; the arena invoke does not catch that error.
 

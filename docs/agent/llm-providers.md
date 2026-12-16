@@ -47,6 +47,7 @@ Turns are `UserTurn`, `AssistantTurn` and `ToolResultsTurn`. Tool schemas are wr
 | API | Messages: `messages.create`, `messages.parse` | Chat Completions: `chat.completions.create`, `.parse` |
 | System prompt | One text block per `SystemBlock` | Blocks joined into one system message |
 | Tool results | One user message of `tool_result` blocks | One `tool` message per outcome |
+| A reply sent back | Its content blocks as returned (`AssistantTurn.raw_content`), thinking included | Rebuilt from its text and tool calls |
 | More tools wanted | `stop_reason == "tool_use"` | `finish_reason == "tool_calls"` |
 | Effort | `output_config.effort` on both calls | `reasoning_effort` on `parse_structured`; `tool_turn` always sends `"none"` |
 | Token cap field | `max_tokens` | `max_completion_tokens` |
@@ -54,7 +55,7 @@ Turns are `UserTurn`, `AssistantTurn` and `ToolResultsTurn`. Tool schemas are wr
 | Usage | Input excludes cached tokens; cache read and write reported | `prompt_tokens` minus `cached_tokens`; cache write is 0 |
 | `is_schema_too_large` | True for any `BadRequestError` | Always False |
 
-Both wires raise `ModelRefusedError` on a refusal and rely on the SDK's own retry of 429 and 5xx responses (`max_retries`, 3 for the executor, 2 for the strategist). The OpenAI wire keeps a tool call whose argument JSON does not parse, with empty arguments, because an unanswered `tool_call_id` makes the next request invalid.
+Claude's thinking blocks must go back unchanged before the results of the tool calls they led to, or the next request is refused; `ToolTurnResult.as_turn()` keeps them. Both wires raise `ModelRefusedError` on a refusal, in `tool_turn` and `parse_structured`, and rely on the SDK's own retry of 429 and 5xx responses (`max_retries`, 3 for the executor, 2 for the strategist). The OpenAI wire keeps a tool call whose argument JSON does not parse, with empty arguments, because an unanswered `tool_call_id` makes the next request invalid.
 
 ## Wire selection and model defaults
 
@@ -72,8 +73,8 @@ Model defaults follow the wire (`config._MODELS_BY_WIRE`), and an env override w
 
 | Wire | Executor (`AOE2_MODEL`) | Strategist (`AOE2_STRATEGIST_MODEL`) | Memory (`AOE2_MEMORY_MODEL`) |
 |---|---|---|---|
-| `openai`, `zen` | `gpt-5.6-luna` | `gpt-5.6-terra` | `gpt-5.6-luna` |
-| `anthropic` | `claude-haiku-4-5` | `claude-sonnet-5` | `claude-haiku-4-5` |
+| `openai`, `zen` | `gpt-6-luna` | `gpt-6.1-terra` | `gpt-6-luna` |
+| `anthropic` | `claude-haiku-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
 
 The full env var table is in the [agent overview](overview.md).
 
@@ -149,7 +150,7 @@ A successful call logs `strategist_response` with the first 300 characters of th
 
 The answer comes back as a `PolicyAdvice` with a choice, a confidence and a probability map for each question, plus token counts. With a single candidate the advisor skips the action question and returns that candidate at confidence 1.0.
 
-The client is built with `RetryPolicy(max_retries=0)` and a timeout of `AOE2_POLICY_TIMEOUT` (2.0 s). The model is `AOE2_TYPESAFE_MODEL`, default `jev-1.13.0`. A `TypeSafeError`, a missing answer, or a choice outside the offered set raises `PolicyAdvisorError`. `TYPESAFE_API_KEY` is required: the constructor raises without it and `main.py` exits before building anything. How the act loop applies, rejects or replaces advice, including the `AOE2_POLICY_MIN_CONFIDENCE` threshold of 0.65, is in [decision loops](decision-loops.md).
+The client is built with `RetryPolicy(max_retries=0)` and a timeout of `AOE2_POLICY_TIMEOUT` (2.0 s). The model is `AOE2_TYPESAFE_MODEL`, default `jev-1.14.0`. A `TypeSafeError`, a missing answer, or a choice outside the offered set raises `PolicyAdvisorError`. `TYPESAFE_API_KEY` is required: the constructor raises without it and `main.py` exits before building anything. How the act loop applies, rejects or replaces advice, including the `AOE2_POLICY_MIN_CONFIDENCE` threshold of 0.65, is in [decision loops](decision-loops.md).
 
 ## Prompt caching
 
@@ -161,13 +162,17 @@ Both SDKs defer a large import tree until the first call. `game_loop._start_warm
 
 ## Cost accounting
 
-`pricing.py` (`cost_usd`, `price_for`) is the single price table, in US dollars per million tokens. Cache reads are priced at 0.1x input and cache writes at 1.25x input.
+`pricing.py` (`cost_usd`, `price_for`) is the single price table, in US dollars per million tokens. Cache reads are priced at 0.1x input and cache writes at 1.25x input, except where a vendor publishes its own cache-read rate (`claude-sonnet-5-5`: 0.10).
 
 | Model | Input | Output |
 |---|---|---|
 | `claude-opus-5`, `claude-opus-4-7` | 5.00 | 25.00 |
-| `claude-sonnet-5`, `claude-sonnet-4-6` | 3.00 | 15.00 |
+| `claude-sonnet-5-5`, `claude-sonnet-5` | 2.00 | 10.00 |
+| `claude-sonnet-4-6` | 3.00 | 15.00 |
+| `claude-haiku-5-5` (prompts up to 100K tokens) | 0.10 | 0.50 |
 | `claude-haiku-4-5`, `claude-haiku-4-5-20251001` | 1.00 | 5.00 |
+| `gpt-6-luna` | 0.10 | 0.50 |
+| `gpt-6.1-terra` | 1.00 | 5.00 |
 | `gpt-5.6-luna` | 0.20 | 1.20 |
 | `gpt-5.6-terra` | 2.00 | 12.00 |
 | `kimi-k2.7-code` | 0.95 | 4.00 |
@@ -183,4 +188,4 @@ The table is keyed by exact model name. A model that is missing from it costs $0
 
 ## Text completer
 
-Memory extraction and prompt mutation need one blocking prompt-in, text-out call with no tools. They use `TextCompleter` (`text_wire.py`), built by `make_text_completer` under the same wire selection rules and running on the memory model. Callers are `MemoryChain` in `apps/agent/src/memory_chain.py` and `PromptMutator` in `apps/autoresearch/src/prompt_mutator.py` (see [mutation and memory](../autoresearch/mutation-and-memory.md)).
+Memory extraction and prompt mutation need one blocking prompt-in, text-out call with no tools. They use `TextCompleter` (`text_wire.py`), built by `make_text_completer` under the same wire selection rules and running on the memory model. The Anthropic completer asks for `low` effort, since Claude's thinking counts against the call's `max_tokens`. Callers are `MemoryChain` in `apps/agent/src/memory_chain.py` and `PromptMutator` in `apps/autoresearch/src/prompt_mutator.py` (see [mutation and memory](../autoresearch/mutation-and-memory.md)).

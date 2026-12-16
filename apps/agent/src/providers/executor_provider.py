@@ -516,7 +516,7 @@ class ExecutorProvider:
             if not reply.wants_more_tools:
                 break
 
-            turns.append(AssistantTurn(text=reply.text, tool_calls=reply.tool_calls))
+            turns.append(reply.as_turn())
             outcomes: list[ToolOutcome] = []
             interrupted = False
             for call in reply.tool_calls:

@@ -99,26 +99,29 @@ class AnthropicWire:
             if isinstance(turn, UserTurn):
                 messages.append({"role": "user", "content": [{"type": "text", "text": turn.text}]})
             elif isinstance(turn, AssistantTurn):
-                blocks: list[dict[str, object]] = []
-                # An empty text block is rejected by the API, so only send prose
-                # the model actually produced.
-                if turn.text:
-                    blocks.append({"type": "text", "text": turn.text})
-                blocks.extend(
-                    {
-                        "type": "tool_use",
-                        "id": call.id,
-                        "name": call.name,
-                        "input": call.arguments,
-                    }
-                    for call in turn.tool_calls
-                )
-                messages.append({"role": "assistant", "content": blocks})
+                messages.append({"role": "assistant", "content": cls._assistant_blocks(turn)})
             elif isinstance(turn, ToolResultsTurn):
                 results = [cls._render_outcome(outcome) for outcome in turn.outcomes]
                 messages.append({"role": "user", "content": results})
 
         return cls._with_moving_cache_breakpoint(messages)
+
+    @staticmethod
+    def _assistant_blocks(turn: AssistantTurn) -> list[dict[str, object]]:
+        """The reply as Claude sent it, thinking blocks included; rebuilt from
+        its text and tool calls only for a turn that didn't come from Claude."""
+        if turn.raw_content:
+            return [dict(block) for block in turn.raw_content]
+        blocks: list[dict[str, object]] = []
+        # An empty text block is rejected by the API, so only send prose
+        # the model actually produced.
+        if turn.text:
+            blocks.append({"type": "text", "text": turn.text})
+        blocks.extend(
+            {"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments}
+            for call in turn.tool_calls
+        )
+        return blocks
 
     @staticmethod
     def _with_moving_cache_breakpoint(
@@ -170,6 +173,8 @@ class AnthropicWire:
             tools=tools,  # pyright: ignore[reportArgumentType]
             output_config=output_config,
         )
+        if response.stop_reason == "refusal":
+            raise ModelRefusedError(f"{self.model} refused the request")
 
         reasoning_parts: list[str] = []
         calls: list[ToolCall] = []
@@ -192,6 +197,7 @@ class AnthropicWire:
             text=" ".join(reasoning_parts),
             tool_calls=tuple(calls) if wants_tools else (),
             usage=self._usage_of(response),
+            raw_content=tuple(block.to_dict(mode="json") for block in response.content),
         )
 
     async def parse_structured(

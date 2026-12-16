@@ -6,7 +6,7 @@ The gameplay agent decides with three roles on three asyncio clocks that read th
 
 | Role | Code | Model | Runs | Produces |
 |---|---|---|---|---|
-| Policy | `apps/agent/src/policy/`, `apps/agent/src/providers/typesafe_policy.py` | `AOE2_TYPESAFE_MODEL`, default `jev-1.13.0` | Act loop, at most one request started per 0.5 s | One catalog action id and an allocation focus |
+| Policy | `apps/agent/src/policy/`, `apps/agent/src/providers/typesafe_policy.py` | `AOE2_TYPESAFE_MODEL`, default `jev-1.14.0` | Act loop, at most one request started per 0.5 s | One catalog action id and an allocation focus |
 | Strategist | `apps/agent/src/providers/strategist.py`, `apps/agent/src/strategist_phase.py`, `apps/agent/src/strategist_brief.py` | `AOE2_STRATEGIST_MODEL` | Background task launched from the deliberate loop | Goals and a villager allocation |
 | Executor | `apps/agent/src/providers/executor_provider.py` | `AOE2_MODEL` | Deliberate loop, on alarm, handoff or recovery | Tool calls executed through `executor.py` |
 

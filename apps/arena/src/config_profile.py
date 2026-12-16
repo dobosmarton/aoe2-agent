@@ -32,7 +32,7 @@ class ConfigProfile(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    model: str = "gpt-5.6-luna"
+    model: str = "gpt-6-luna"
     # None = do not send; the gpt-5.6 models reject every value but 1.
     temperature: float | None = Field(default=None, ge=0.0, le=1.0)
     prompt_variant: str = "strategy"

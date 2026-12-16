@@ -18,6 +18,8 @@ from ..config import EffortLevel as EffortLevel
 from ..config import WireName as WireName
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from pydantic import BaseModel
 
 
@@ -145,6 +147,11 @@ class AssistantTurn:
 
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    # The reply's content blocks as the vendor sent them, for a vendor that wants
+    # them back unchanged. Claude's thinking blocks are checked against the
+    # conversation that produced them, so a reply rebuilt from text and tool
+    # calls alone can be refused.
+    raw_content: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +188,12 @@ class ToolTurnResult:
     text: str
     tool_calls: tuple[ToolCall, ...] = ()
     usage: TokenUsage = field(default_factory=TokenUsage)
+    # See `AssistantTurn.raw_content`.
+    raw_content: tuple[Mapping[str, object], ...] = ()
+
+    def as_turn(self) -> AssistantTurn:
+        """This reply as a turn of the conversation sent back to the model."""
+        return AssistantTurn(self.text, self.tool_calls, self.raw_content)
 
     @property
     def wants_more_tools(self) -> bool:

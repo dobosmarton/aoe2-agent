@@ -60,13 +60,19 @@ _PRICES: Final[dict[str, ModelPrice]] = {
     # -- Anthropic ----------------------------------------------------------
     "claude-opus-5": _standard(5.00, 25.00),
     "claude-opus-4-7": _standard(5.00, 25.00),
-    # Sonnet 5 runs a $2.00/$10.00 introductory rate through 2026-08-31; the
-    # standard rate is used here so cost never reads low after it lapses.
-    "claude-sonnet-5": _standard(3.00, 15.00),
+    # Sonnet 5.5 reads its cache at $0.10, half the default multiplier.
+    "claude-sonnet-5-5": ModelPrice(input=2.00, output=10.00, cache_read=0.10, cache_write=2.50),
+    "claude-sonnet-5": _standard(2.00, 10.00),
     "claude-sonnet-4-6": _standard(3.00, 15.00),
+    # The rate for prompts up to 100K tokens; beyond that Haiku 5.5 costs
+    # $0.50/$2.50, which no agent prompt reaches.
+    "claude-haiku-5-5": _standard(0.10, 0.50),
     "claude-haiku-4-5": _standard(1.00, 5.00),
     "claude-haiku-4-5-20251001": _standard(1.00, 5.00),
     # -- OpenAI -------------------------------------------------------------
+    # The gpt-6 cache rates are not on the models page; the 0.1x default is used.
+    "gpt-6-luna": _standard(0.10, 0.50),
+    "gpt-6.1-terra": _standard(1.00, 5.00),
     # Luna's published cached-input rate is $0.02, matching the 0.1x default.
     "gpt-5.6-luna": _standard(0.20, 1.20),
     "gpt-5.6-terra": _standard(2.00, 12.00),

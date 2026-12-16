@@ -6,9 +6,9 @@ The gameplay agent plays Age of Empires II: Definitive Edition from the screen. 
 
 | Role | Code | Default model | When it runs | Output |
 |---|---|---|---|---|
-| Strategist | `apps/agent/src/providers/strategist.py` (`StrategistProvider`) | `gpt-5.6-terra` (`claude-sonnet-5` on the `anthropic` wire) | In the background from the deliberate loop: on the first frame, then every `AOE2_STRATEGIST_PERIOD` (25 s), at once when the age changes or an alarm starts, and 5 s after a failed run or once every goal is met | Goals and a villager allocation |
-| Policy | `apps/agent/src/providers/typesafe_policy.py` (`TypeSafePolicyAdvisor`) | `jev-1.13.0` | From the act loop, on each published frame, at most one request every 0.5 s | One action from the feasible catalog, plus an allocation focus |
-| Executor | `apps/agent/src/providers/executor_provider.py` (`ExecutorProvider`) | `gpt-5.6-luna` (`claude-haiku-4-5` on the `anthropic` wire) | From the deliberate loop, on an alarm, a tactical handoff, or a recovery trigger | Tool calls, each executed and checked before the next |
+| Strategist | `apps/agent/src/providers/strategist.py` (`StrategistProvider`) | `gpt-6.1-terra` (`claude-sonnet-5-5` on the `anthropic` wire) | In the background from the deliberate loop: on the first frame, then every `AOE2_STRATEGIST_PERIOD` (25 s), at once when the age changes or an alarm starts, and 5 s after a failed run or once every goal is met | Goals and a villager allocation |
+| Policy | `apps/agent/src/providers/typesafe_policy.py` (`TypeSafePolicyAdvisor`) | `jev-1.14.0` | From the act loop, on each published frame, at most one request every 0.5 s | One action from the feasible catalog, plus an allocation focus |
+| Executor | `apps/agent/src/providers/executor_provider.py` (`ExecutorProvider`) | `gpt-6-luna` (`claude-haiku-5-5` on the `anthropic` wire) | From the deliberate loop, on an alarm, a tactical handoff, or a recovery trigger | Tool calls, each executed and checked before the next |
 
 Every role reads text built from the HUD readings, the tracked entity list, the goals and the action ledger. The wires, request settings and cost accounting are in [LLM providers](./llm-providers.md); the prompt text and context assembly are in [prompts and context](./prompts-and-context.md).
 
@@ -93,15 +93,15 @@ Apps depend on packages; `arena`, `arena-web` and `autoresearch` also depend on 
 | `AOE2_LLM_API_KEY` | empty | Credential for the selected wire. Required: `main.py` exits with `missing_api_key` without it |
 | `AOE2_LLM_WIRE` | `openai` | `openai`, `zen` or `anthropic`; any other value raises `ValueError` on import |
 | `AOE2_LLM_BASE_URL` | empty | Endpoint override for the OpenAI-shaped wires |
-| `AOE2_MODEL` | per wire, `gpt-5.6-luna` | Executor model |
-| `AOE2_STRATEGIST_MODEL` | per wire, `gpt-5.6-terra` | Strategist model |
-| `AOE2_MEMORY_MODEL` | per wire, `gpt-5.6-luna` | Memory extraction and prompt mutation |
+| `AOE2_MODEL` | per wire, `gpt-6-luna` | Executor model |
+| `AOE2_STRATEGIST_MODEL` | per wire, `gpt-6.1-terra` | Strategist model |
+| `AOE2_MEMORY_MODEL` | per wire, `gpt-6-luna` | Memory extraction and prompt mutation |
 | `AOE2_EXECUTOR_EFFORT` | `low` | `low`, `medium` or `high`; anything else becomes `low` |
 | `AOE2_TEMPERATURE` | unset | Unset means the field is not sent |
 | `AOE2_SEED` | unset | Parsed into `config.seed`; no agent module reads it |
 | `AOE2_STRATEGIST_PERIOD` | `25` | Seconds between strategist runs; an age change or an alarm runs it sooner |
 | `TYPESAFE_API_KEY` | empty | TypeSafe credential. Required: `main.py` exits with `missing_api_key` without it |
-| `AOE2_TYPESAFE_MODEL` | `jev-1.13.0` | Policy model |
+| `AOE2_TYPESAFE_MODEL` | `jev-1.14.0` | Policy model |
 | `AOE2_POLICY_TIMEOUT` | `2.0` | Seconds the act loop waits for advice |
 | `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Below this, advice is rejected and the fallback chooses |
 | `AOE2_DETECTION_HOST` | empty | Detection server URL, for example `http://192.168.64.1:8420`; empty runs the detector in-process |

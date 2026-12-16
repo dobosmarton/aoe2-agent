@@ -47,7 +47,7 @@ grep -E "fork replay failed for run_id=<child_id>|persister failed for run_id=<c
 | Log line | Cause | Fix |
 |---|---|---|
 | `fork replay failed`, an authentication error from the model API | `AOE2_LLM_API_KEY` missing or invalid in the backend's environment | Export it (or put it in `.env` and start through `just`), restart the backend, fork again |
-| `fork replay failed`, rate limit or API error | The fork profile (`DEFAULT_FORK_PROFILE`: wire `openai`, model `gpt-5.6-luna`) hit a provider error after the SDK's retries | Retry later |
+| `fork replay failed`, rate limit or API error | The fork profile (`DEFAULT_FORK_PROFILE`: wire `openai`, model `gpt-6-luna`) hit a provider error after the SDK's retries | Retry later |
 | `persister failed` | The child log could not be written | Check disk space and permissions under `ARENA_LOGS_ROOT`; the child's events stay only in the broker until the reaper drops them |
 
 ## The replay is parked

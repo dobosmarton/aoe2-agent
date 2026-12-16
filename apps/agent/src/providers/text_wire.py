@@ -38,6 +38,9 @@ class AnthropicTextCompleter:
             max_tokens=max_tokens,
             system=system,
             messages=[{"role": "user", "content": user}],
+            # Claude thinks before it answers, within `max_tokens`; at its default
+            # effort a 1,024-token memory extraction could end before any text.
+            output_config={"effort": "low"},
         )
         return "".join(block.text for block in response.content if isinstance(block, TextBlock))
 

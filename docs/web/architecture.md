@@ -92,7 +92,7 @@ sequenceDiagram
 
 `_resolve_parent_db` finds the parent's file. `evaluation.fork.fork` reads the parent's `turn_start` at `parent_t`, applies the patch, emits a `fork` event and returns a child run id (a UUID hex) with the forked state. A `world_mutation` event with before and after summaries and the operator's `reason` follows only when the patch sets at least one field. The child log is `<logs root>/<UTC date>/fork-<HHMMSSffffff>.duckdb`.
 
-`_replay` drives `synth_game_loop` with `build_synth_invoke(DEFAULT_FORK_PROFILE)`: wire `openai`, model `gpt-5.6-luna`, prompt variant `strategy`, no temperature. Every turn is a real model call, so forks need `AOE2_LLM_API_KEY`. The tail order is fixed in the code: drain the pending publishes, `close_run`, await the persister so the file is complete before a cold read, then notify the reaper. Errors map to 404 (parent not found), 422 (`ForkError`, such as no `turn_start` at `parent_t`, or request validation) and 500 for anything else.
+`_replay` drives `synth_game_loop` with `build_synth_invoke(DEFAULT_FORK_PROFILE)`: wire `openai`, model `gpt-6-luna`, prompt variant `strategy`, no temperature. Every turn is a real model call, so forks need `AOE2_LLM_API_KEY`. The tail order is fixed in the code: drain the pending publishes, `close_run`, await the persister so the file is complete before a cold read, then notify the reaper. Errors map to 404 (parent not found), 422 (`ForkError`, such as no `turn_start` at `parent_t`, or request validation) and 500 for anything else.
 
 The broker opens fork runs without `RunMeta`, so while a fork is live `/runs` lists it with label `?` and an empty `first_ts`. Once finalized it reads from its file with label `fork`.
 

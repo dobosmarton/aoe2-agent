@@ -174,7 +174,7 @@ def test_openai_wire_runs_the_fast_executor(monkeypatch: pytest.MonkeyPatch) -> 
     from gameplay_agent.config import Config
 
     monkeypatch.setenv("AOE2_LLM_WIRE", "openai")
-    assert Config.from_env().model == "gpt-5.6-luna"
+    assert Config.from_env().model == "gpt-6-luna"
 
 
 @pytest.mark.usefixtures("unpinned_models")
@@ -182,7 +182,7 @@ def test_openai_wire_runs_the_strong_strategist(monkeypatch: pytest.MonkeyPatch)
     from gameplay_agent.config import Config
 
     monkeypatch.setenv("AOE2_LLM_WIRE", "openai")
-    assert Config.from_env().strategist_model == "gpt-5.6-terra"
+    assert Config.from_env().strategist_model == "gpt-6.1-terra"
 
 
 @pytest.mark.usefixtures("unpinned_models")
@@ -191,7 +191,7 @@ def test_anthropic_wire_runs_the_fast_executor(monkeypatch: pytest.MonkeyPatch) 
     from gameplay_agent.config import Config
 
     monkeypatch.setenv("AOE2_LLM_WIRE", "anthropic")
-    assert Config.from_env().model == "claude-haiku-4-5"
+    assert Config.from_env().model == "claude-haiku-5-5"
 
 
 @pytest.mark.usefixtures("unpinned_models")
@@ -199,7 +199,7 @@ def test_anthropic_wire_runs_the_strong_strategist(monkeypatch: pytest.MonkeyPat
     from gameplay_agent.config import Config
 
     monkeypatch.setenv("AOE2_LLM_WIRE", "anthropic")
-    assert Config.from_env().strategist_model == "claude-sonnet-5"
+    assert Config.from_env().strategist_model == "claude-sonnet-5-5"
 
 
 def test_strategist_override_beats_the_wire_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,7 +216,7 @@ def test_empty_model_falls_back_to_the_wire_default(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setenv("AOE2_LLM_WIRE", "openai")
     monkeypatch.setenv("AOE2_MODEL", "")
-    assert Config.from_env().model == "gpt-5.6-luna"
+    assert Config.from_env().model == "gpt-6-luna"
 
 
 @pytest.mark.parametrize("wire", ["anthropic", "openai", "zen"])
