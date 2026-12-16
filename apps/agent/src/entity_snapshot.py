@@ -21,13 +21,17 @@ STATIC_SPATIAL_AGE_SECONDS = 2.0
 POLICY_SPATIAL_AGE_SECONDS = 5.0
 
 
+# A detection's (x0, y0, x1, y1) in frame pixels.
+Box = tuple[float, float, float, float]
+
+
 @runtime_checkable
 class _EntityLike(Protocol):
     """Object-shaped detector output consumed by the normalizer."""
 
     id: str
     class_name: str
-    bbox: tuple[float, float, float, float]
+    bbox: Box
     center: tuple[float, float]
     confidence: float
 
@@ -38,7 +42,7 @@ class EntitySnapshot:
 
     id: str
     class_name: str
-    bbox: tuple[float, float, float, float] | None
+    bbox: Box | None
     center: tuple[float, float]
     confidence: float
     raw_class_name: str | None = None
