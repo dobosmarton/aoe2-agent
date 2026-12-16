@@ -16,6 +16,7 @@ Every input the agent sends goes through `apps/agent/src/executor.py`. Catalog a
 | `queue_villager` | none | `h`, verify Town Center, `q` |
 | `train_unit` | `unit` (6 military units) | Go to the building, verify selection, press the unit key |
 | `assign_idle` | `resource` | `.`, verify villager, right-click a resource in the refreshed view |
+| `reassign` | `source`, `resource` | Detect, click a villager by a `source` resource, verify its role, right-click the nearest `resource` target |
 | `drag`, `scroll`, `wait`, `detect` | coordinates, clicks, `ms`, none | Raw input, delay, or wait for a fresh frame |
 
 Numeric and length bounds are `field_validator`s instead of `Field` bounds, which keeps them out of the JSON schema and the constrained-decoding grammar small: x up to 7680, y up to 4320, `wait` up to 5000 ms, `key` 1 to 20 characters, `building_key` 1 to 2. `PressAction` refuses `escape`, `esc`, `f10` and `f3`, which open the game menu or pause. A point action needs x and y, a `target_id`, a `target_class`, or (for `click`) `auto_placement`. `validate_action` returns `None` for an invalid dict and `validate_actions` drops those silently.
@@ -64,6 +65,7 @@ The named handlers re-check feasibility against `ledger_policy_state()` immediat
 | `research` (`_research_rejection_reason`) | Unknown tech; researched; paid; age advance paid; blocked for 50 s after a missed payment; pending; building not confirmed; no resource reading; unaffordable; not eligible |
 | `queue_villager` (`villager_queue_rejection`) | Population unknown; population plus pending units at cap; food unknown; food minus reserved food under 50 |
 | `train_unit`, `assign_idle` | Not eligible |
+| `reassign` | A gather order pending; the HUD shows no worker on `source`; no worker of `source` a click reaches; the selection panel names another job, or was read before the click |
 
 The handler then registers the commitment (`_note_pending_placement`, `_note_pending_research`, `_note_pending_training`). That needs a HUD reading taken after the last spending input (`resources_current`) with the cost resources read; otherwise the action fails with "no resource baseline". Navigation keys carry `rescan` and `selection_only`, which wait for a post-input HUD and selected-unit read. `_selection_rejection` then requires the selected unit to match and to have been read at the current input revision, so a go-to key that selected nothing cannot route the next key into the wrong panel.
 
@@ -138,7 +140,7 @@ Perception calls `observe_hud` and `observe_age` for every HUD reading (`sync_wo
 
 | Commitment | Purchased when | Confirmed when | Fails or turns uncertain when |
 |---|---|---|---|
-| Building | Its wood cost leaves the HUD within the first 20 readings; houses and unique buildings then block a rebuild | An entity id of that class that was not in view at the click appears at least 25 s after payment, not owned by another player; a house when the population cap rises by 5 | Wood never dropped after 6 s and 3 readings, and never rose by the building's cost or more, which gathering could use to hide the payment (refused, offset remembered); undecided 30 s (50 s for a house) is uncertain, 40 s later failed; paid but unseen after 60 s (house) or 240 s is failed and dropped |
+| Building | Its wood cost leaves the HUD within the first 20 readings; houses and unique buildings then block a rebuild | An entity id of that class that was not in view at the click appears once the building could be finished (its construction time with one builder plus 10 s to walk there, after payment), not owned by another player; a house when the population cap rises by 5 | Wood never dropped after 6 s and 3 readings, and never rose by the building's cost or more, which gathering could use to hide the payment (refused, offset remembered); undecided 30 s (50 s for a house) is uncertain, 40 s later failed; paid but unseen after 60 s (house) or 240 s is failed and dropped |
 | Technology | Its cost leaves the HUD | Never observed; stays paid | Cost never left: blocked for 50 s; undecided 30 s is uncertain |
 | Age advance | Its cost leaves the HUD | The age reading changes; a reading of the target age within 60 s of pressing its advance is the HUD's label for the research and is ignored | As technology |
 | Villager or unit | Its cost leaves the HUD, or a delivery proves it | The villager count rises (population when the villager digit is unreadable and no military is queued), or population rises for military | Undecided 30 s is uncertain; dropped 15 s later |
@@ -147,11 +149,13 @@ Three missing settlements in a row for one building class suppress that class fo
 
 The ledger feeds decisions through `ledger_policy_state`: pending and paid actions, timed suppressions, reservations, stalls and idle readings become `PolicyState` fields that the catalog filters on. `blocked_actions` and the known-buildings line carry the same facts into the executor's context.
 
-## Pending idle-worker assignments
+## Pending gather orders
 
-`assign_idle` presses `.` with a rescan, verifies a villager is selected, and picks a target with `safe_gather_target` near the screen centre in the post-jump view. It binds the right click to that entity's id, capture and coordinates, and stores one `_PendingAssignment` with the idle count and resource worker count from before. While it is pending, no other `assign_*` action is eligible and the idle-worker obligation is paused.
+`assign_idle` presses `.` with a rescan, verifies a villager is selected, and picks a target with `gather_target` near the screen centre in the post-jump view. `reassign` keeps the camera where it is: after a fresh detection it clicks the villager `_verified_villager_target(job=source)` picks among those standing by a `source` resource (`villager_roles.workers_of`), and reads the selection panel. The panel names a working villager by its job ("Lumberjack"); anything but the `source` job, or a reading from before the click, gets no order. It then picks the `resource` target nearest that villager.
 
-`_settle_pending_assignment` confirms the assignment when the HUD worker count for that resource rises and the idle reading fell or was unreadable. After 12 s without that evidence it records `uncertain`, frees the slot, and suppresses that resource's assignment for 20 s. A failed refresh before the click suppresses it for 5 s.
+Both bind the right click to the target's id, capture and coordinates through `_order_to_gather`, and store one `_PendingAssignment` with the idle count and worker counts from before. While it is pending, no other `assign_*` or `reassign_to_*` action is eligible and the idle-worker obligation is paused.
+
+`_settle_pending_assignment` confirms the order when the HUD worker count for that resource rises and the villager left its place (`_left_its_place`): for a moved worker, the `source` count fell; for an idle one, the idle reading fell or was unreadable. After 12 s without that evidence it records `uncertain`, frees the slot, and defers that action for 20 s. A failed refresh before an idle assignment's click suppresses it for 5 s.
 
 ## How failures feed recovery
 

@@ -53,7 +53,7 @@ A newer frame alone never invalidates advice. The choice is applied if it is sti
 
 ## The feasible action catalog
 
-`apps/agent/src/policy/catalog.py` defines 33 `ActionSpec` entries: `wait`, three age advances, 12 buildings, `queue_villager`, six military units, five technologies, four `assign_<resource>` actions and `tactical_handoff`. Each spec has a cost, a minimum age, required buildings, menu and key bindings, and a `unique` flag. `feasible_candidates` keeps the specs for which `eligible` (`apps/agent/src/policy/candidates.py`) is true.
+`apps/agent/src/policy/catalog.py` defines 94 `ActionSpec` entries: `wait`, 14 buildings, 13 trainable units (`queue_villager` among them), 57 researches (the three age advances among them), four `assign_<resource>` actions, four `reassign_to_<resource>` actions and `tactical_handoff`. Each spec has a cost, a minimum age, required buildings, menu and key bindings, and a `unique` flag. `feasible_candidates` keeps the specs for which `eligible` (`apps/agent/src/policy/candidates.py`) is true.
 
 | Kind | Eligible only when |
 |---|---|
@@ -62,10 +62,11 @@ A newer frame alone never invalidates advice. The choice is applied if it is sti
 | Research | Not researched, pending or paid. An age advance must be the current age's and needs 2 of its buildings, from the `AGE_UPS` table in the catalog: Feudal from mill, lumber camp, mining camp, barracks; Castle from archery range, stable, blacksmith, market; Imperial from siege workshop, monastery, university, castle |
 | Train | Population known and below cap counting pending units; `queue_villager` stops at 2 pending villagers |
 | Assign | Spatial view valid; idle villager present; no assignment pending; no gold or stone in Dark Age; a matching resource class visible |
+| Reassign | Spatial view valid; no assignment pending; the state's allocation known and every gathered resource's worker count read; the target resource at least one villager short of its share and another, in view, at least one over (`move_source`); a villager and a target of the resource visible |
 | `tactical_handoff` | An own military unit is visible |
 | `wait` | Always |
 
-`candidate_for` renders a spec as one executor action: `build` with menu and key, `research` with the tech name, `queue_villager` or `train_unit`, or `assign_idle` with the resource. What those actions do is in [actions and execution](actions-and-execution.md).
+`candidate_for` renders a spec as one executor action: `build` with menu and key, `research` with the tech name, `queue_villager` or `train_unit`, `assign_idle` with the resource, or `reassign` with the source `move_source` picked and the resource. A reassign's description names both, as Jev sees it. What those actions do is in [actions and execution](actions-and-execution.md).
 
 ## TypeSafe advice
 
@@ -123,7 +124,7 @@ An `Allocation` is a target villager count per resource. Before the strategist a
 | Castle | 2 | 1 | 2 | 1 |
 | Imperial | 1 | 1 | 2 | 1 |
 
-The strategist's allocation and a confident TypeSafe focus (the seeded mix plus one on the focused resource) both write `GoalManager.allocation`; the latest write wins. `for_state` drops targets for resources the agent does not gather in the current age (`gatherable_kinds`: only food and wood in the Dark Age) and uses the seeded mix when nothing is left. It overrides the result when food is under 60: food 2 and wood 1 if wood is under 80, otherwise food only. In Feudal Age with gold under 200 it adds one gold slot. `next_kind` returns the resource furthest below its share.
+The strategist's allocation and a confident TypeSafe focus (the seeded mix plus one on the focused resource) both write `GoalManager.allocation`; the latest write wins. `for_state` drops targets for resources the agent does not gather in the current age (`gatherable_kinds`: only food and wood in the Dark Age) and uses the seeded mix when nothing is left. It overrides the result when food is under 60: food 2 and wood 1 if wood is under 80, otherwise food only. In Feudal Age with gold under 200 it adds one gold slot. `next_kind` returns the resource furthest below its share. `state_for_frame` puts the result on `PolicyState.allocation`, and the TypeSafe request shows it as `villager_targets`. `move_source` is the mirror for villagers already working: it names the resource furthest over its share when the target is at least one villager short and that resource at least one over, so a move never overshoots and the next one never moves the villager back.
 
 `maybe_launch_strategist` runs on every deliberate tick with a `StrategistView` of the frame (alarm flag, entity summary, HUD readings, known-buildings line and the [strategist brief](prompts-and-context.md#strategist-input)) and never starts a second call while one is in flight. `StrategistProvider.should_run` only answers; the run itself stamps its start time, alarm time and the age it planned for.
 

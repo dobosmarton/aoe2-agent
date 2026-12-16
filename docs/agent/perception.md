@@ -52,7 +52,7 @@ flowchart LR
 | Detection | A capture at least 0.2 s after the last one chosen (`_DETECTION_INTERVAL`) | One detector call in flight; a later qualifying capture replaces the pending one |
 | HUD | A capture at least 0.5 s after the last one chosen (`_HUD_INTERVAL`) | One OCR read in flight; same single pending slot |
 
-Each slot holds one capture, so a slow lane skips frames and never queues them. Neither worker lane starts while a refresh request is pending. `max_iterations` counts captures. On shutdown the loop waits up to 12 s for an in-flight detector call, because it may be running in a thread that cancelling the coroutine would not stop.
+Each slot holds one capture, so a slow lane skips frames and never queues them. Neither worker lane starts while a refresh request is pending, or while the executor holds `FramePipe.background_paused`. The castle's help-panel reading holds it, because the act loop waits for that reading and the lanes slowed it: two panels took 22 s in game 14. Captures go on during a pause, and the lanes start again on the next capture after it ends. `max_iterations` counts captures. On shutdown the loop waits up to 12 s for an in-flight detector call, because it may be running in a thread that cancelling the coroutine would not stop.
 
 Any other `FrameSource` (the scenario runner's `_ScriptedSource`, test fakes) gets a sequential loop: a HUD-only pass, then a full `capture` with HUD and detection together, then a wait of `perceive_interval` that `FramePipe.request_now` cuts short.
 
@@ -76,7 +76,7 @@ After the detector returns, a worker thread builds the 320x180 grey camera-analy
 4. Validation: a frame with fewer than 3 of food, wood, gold and stone is dropped (`ocr_frame_discarded`).
 5. Age: read inline by the OCR backends; on the template path, only on ticks that are a multiple of 5 (`_AGE_OCR_INTERVAL`). While an age advance researches, the age field shows the next age's name over a red progress bar, so `age_up_in_progress` skips the read when at least 30% of a strip just left of the calibrated age box is red. A reading without an age leaves the ledger's last age in place (`executor.observe_age`).
 
-The result is a `ResourceReadings` dict holding only the keys that were read: `food`, `wood`, `gold`, `stone`, `population` (as `"n/m"`), `age`, `idle_present`, `idle_count`, the four `*_workers` counts and `villagers`. Idle presence comes from the badge colour beside population; the count is read only when the badge is lit, by matching the digit against `templates/hud_digits/`. Post-input reads run in `critical` mode, which skips age and the escalation. `read_selected_unit_pixels` reads the selected unit's name with RapidOCR when a refresh asks for it, and `selection_class` maps the label to the closest known name (a villager role, a catalog building or `town_center`) when `difflib` scores it at 0.8 or more. Villager roles become `villager`; an unmatched label passes through unchanged and matches no expected selection. `python -m gameplay_agent.resource_ocr --selftest` checks the OCR machinery on synthetic digits.
+The result is a `ResourceReadings` dict holding only the keys that were read: `food`, `wood`, `gold`, `stone`, `population` (as `"n/m"`), `age`, `idle_present`, `idle_count`, the four `*_workers` counts and `villagers`. Idle presence comes from the colour of the badge's disc, boxed by the calibration's `idle_badge` field (a calibration without one samples the strip right of population, where a capped population's yellow flash can pass for a lit badge); the count is read only when the badge is lit, by matching the digit against `templates/hud_digits/`, and a lit badge whose digit reads 0 counts as no idle villagers. Post-input reads run in `critical` mode, which skips age and the escalation. `read_selection_name_pixels` reads the selected unit's name with RapidOCR when a refresh asks for it, and `selection_name` maps the label to the closest known name (a villager role, a catalog building or `town_center`) when `difflib` scores it at 0.8 or more. `selection_class` turns every villager role into `villager`, and `villager_job` gives the resource a role names ("lumberjack": wood; a builder: none); a refresh carries both. An unmatched label passes through unchanged and matches no expected selection. `python -m gameplay_agent.resource_ocr --selftest` checks the OCR machinery on synthetic digits.
 
 ## Entity snapshots
 
@@ -91,7 +91,7 @@ Every published entity is an `EntitySnapshot` (`entity_snapshot.py`). `snapshot_
 | `bbox`, `center`, `confidence` | This frame's detector box |
 | `capture_id`, `camera_revision`, `captured_at` | The capture the box came from |
 
-`build_entity_summary` (`entity_utils.py`) writes the first 20 entities as `id: class [owner] at (x,y) [conf%]` lines for the prompt. `villager_roles.infer_jobs` tags a villager with a resource kind when it stands within 140 px of that resource or its drop-off camp, and `turn_phases` turns the counts into a "Villagers by job" line (see [prompts and context](prompts-and-context.md)).
+`build_entity_summary` (`entity_utils.py`) writes the first 20 entities as `id: class [owner] at (x,y) [conf%]` lines for the prompt. `villager_roles.infer_jobs` tags a villager with a resource kind when it stands within 140 px of that resource or its drop-off camp; `workers_of` lists the villagers of one job for a `reassign`, and `turn_phases` turns the counts into a "Villagers by job" line (see [prompts and context](prompts-and-context.md)).
 
 ## The published frame
 
@@ -139,7 +139,7 @@ sequenceDiagram
     F-->>X: SpatialRefresh within 3 s
 ```
 
-`frame_refresh` reports failure when no result came within 3 s, or the result was captured before the request or is not `spatial_valid`. A refresh that runs detection waits for the inference lock, so it starts after any detector call already in flight. The selected unit it reads goes onto the ledger with the input revision it belongs to. How actions use refreshes is in [actions and execution](actions-and-execution.md).
+`frame_refresh` reports failure when no result came within 3 s, or the result was captured before the request or is not `spatial_valid`. A refresh that runs detection waits for the inference lock, so it starts after any detector call already in flight. The selected unit and the job its name gives go onto the ledger with the input revision they belong to. How actions use refreshes is in [actions and execution](actions-and-execution.md).
 
 ## Diagnostics
 
@@ -151,6 +151,7 @@ sequenceDiagram
 | `hud_observation_published`, `hud_result_discarded` | HUD lane results |
 | `spatial_refresh_latency`, `frame_refresh_completed`, `frame_refresh_timed_out`, `frame_refresh_rejected` | Requested refreshes |
 | `perception_discarded` | `_publish_spatial` refused a frame |
+| `help_panel_look` | Each look at a command button's help panel: key, look number, capture and read milliseconds, what was read |
 | `perception_stream_summary` | At shutdown: captures, publications, discards by reason, camera pans and resets |
 
 Screenshots go through `DiagnosticWriter`, a background queue of at most 24 writes that never blocks perception. When it is full, sampled frames are dropped before action evidence. Every 10th published detection is saved to `logs/screenshots/` while `AOE2_SAVE_SCREENSHOTS` is true (the default), and the frame behind each failed or uncertain action goes to `logs/action_screenshots/action_<id>_<status>.jpg`. `turn_timing.LatencyRecorder` records `capture`, `ocr` and `detect` phases for the sequential loop; the streaming loop reports through the events above. `aoe2-agent --overlay` draws boxes and OCR fields in a click-through window over the game; it is Windows only and is hidden during each capture.

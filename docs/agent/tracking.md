@@ -90,7 +90,7 @@ A smoothed label or an agreement score does not authorise a click. The executor'
 - the ledger's `spatial_valid` flag, cleared by every camera input and every detected pan or reset until a fresh frame is published;
 - boxes no older than 1.0 s, or 2.0 s for a target that does not move at the current camera revision;
 - for a bound `target_id`: the same capture ID, camera revision and input revision it was bound at, an unchanged class, a `raw_class_name` equal to the expected class, a fresh box and unchanged coordinates;
-- for a villager: a raw `villager` label, confidence of at least 0.65 and the current camera revision.
+- for a villager: a raw `villager` label, confidence of at least 0.65 and the current camera revision, and feet outside the ground (plus one tile around it) of any foundation the agent placed that can't be finished yet, so its builder is left building.
 
 The rest of the click path is in [actions and execution](actions-and-execution.md).
 
