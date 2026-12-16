@@ -55,10 +55,16 @@ def test_profile_rejects_a_team_relationship_mismatch() -> None:
         GameProfile.model_validate(data)
 
 
-def test_profile_rejects_wrong_civilization_or_player_count() -> None:
+def test_profile_accepts_any_civilization_the_data_knows() -> None:
     data = load_profile(_EXAMPLE).model_dump()
     data["civilization"] = "Britons"
-    with pytest.raises(ValidationError):
+    assert GameProfile.model_validate(data).civilization == "Britons"
+
+
+def test_profile_rejects_unknown_civilization_or_player_count() -> None:
+    data = load_profile(_EXAMPLE).model_dump()
+    data["civilization"] = "Atlanteans"
+    with pytest.raises(ValidationError, match="unknown civilization"):
         GameProfile.model_validate(data)
     data["civilization"] = "Magyars"
     data["players"] = data["players"][:-1]

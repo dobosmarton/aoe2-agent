@@ -42,7 +42,9 @@ _CALIBRATION: dict[PreviewKind, _Calibration] = {
     # A house: red 0.000 on open ground, 0.053-0.177 over a tree or the Town Center;
     # 0.22-0.44 of the region changed with it on the cursor, 0.000-0.001 without.
     # Markets with nothing on the cursor changed 0.006-0.034 and were clicked anyway.
-    PreviewKind.SPRITE: _Calibration(refused_rise=0.01, drawn_share=0.08),
+    # In game 12 the 44 buildings placed read red 0.0002 or less, and nine clicks
+    # that placed nothing read 0.002-0.0084, under the 0.01 this threshold had then.
+    PreviewKind.SPRITE: _Calibration(refused_rise=0.001, drawn_share=0.08),
     # A farm, over its footprint: a red outline read 0.0023-0.0204 at six blocked
     # spots, and every farm placed in game 11 read 0.000. An outline changes too
     # few pixels to prove it is drawn, so that check is off.

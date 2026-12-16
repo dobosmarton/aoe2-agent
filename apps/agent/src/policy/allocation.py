@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from .state import PolicyState
 
@@ -27,6 +27,9 @@ _FOOD_CRISIS_THRESHOLD = 60
 # or the farm economy that ENDS the famine becomes unreachable (F-21).
 _FARM_AFFORDABLE_WOOD = 80
 _CASTLE_GOLD_COST = 200
+# How far both ends of a move must be from their target share, in villagers. At one,
+# a move never overshoots, so the next move never takes the villager back.
+_MOVE_GAP = 1.0
 
 # Gold and stone wait for the Feudal Age.
 _DARK_AGE_GATHERING: tuple[ResourceKind, ...] = ("food", "wood")
@@ -139,6 +142,32 @@ def next_kind(allocation: Allocation, jobs: Mapping[str, int]) -> ResourceKind:
             RESOURCE_KINDS.index(kind),
         ),
     )
+
+
+def move_source(
+    allocation: Allocation,
+    jobs: Mapping[str, int],
+    target: ResourceKind,
+    sources: Collection[ResourceKind],
+) -> ResourceKind | None:
+    """Which of `sources` gives a working villager to `target`, or None when no move is due.
+
+    A move is due when `target` is at least one villager short of its share of the
+    current workforce, and a source is at least one over its own. The source
+    furthest over gives; ties break by the fixed `RESOURCE_KINDS` order. The mirror
+    of `next_kind`, for villagers already working.
+    """
+    staffed = sum(jobs.get(kind, 0) for kind in RESOURCE_KINDS)
+
+    def excess(kind: ResourceKind) -> float:
+        return jobs.get(kind, 0) - allocation.share(kind) * staffed
+
+    if excess(target) > -_MOVE_GAP:
+        return None
+    over = [kind for kind in sources if kind != target and excess(kind) >= _MOVE_GAP]
+    if not over:
+        return None
+    return max(over, key=lambda kind: (excess(kind), -RESOURCE_KINDS.index(kind)))
 
 
 def with_one_more(jobs: Mapping[str, int], kind: ResourceKind) -> dict[str, int]:

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import time
 from pathlib import Path
+from string import Template
 from typing import ClassVar, Literal, cast
 
 import numpy as np
@@ -15,6 +16,7 @@ from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..goals import Goal
 from ..memory import GameState
 from ..policy.allocation import Allocation
+from ..policy.catalog import BY_ID, POPULATION_LIMIT, TRAINING_BANK_SHARE, TRAINING_BATCH_LIMIT
 from ..resource_ocr import (
     Backend,
     Calibration,
@@ -45,6 +47,7 @@ _RETRY_SECONDS = 5.0
 GoalMetric = Literal[
     "villagers",
     "population",
+    "military",
     "food_workers",
     "wood_workers",
     "gold_workers",
@@ -54,6 +57,8 @@ GoalMetric = Literal[
     "gold",
     "stone",
     "age",
+    "building",
+    "research",
 ]
 
 
@@ -63,7 +68,9 @@ class StrategistGoal(BaseModel):
     name: str
     type: str = Field(description="'local' or 'global'")
     metric: GoalMetric
-    target: str = Field(description="Target value as string, e.g. '10', '200', 'Feudal Age'")
+    target: str = Field(
+        description="Target value as string, e.g. '10', '200', 'Feudal Age', 'castle', 'cavalier'"
+    )
     priority: int = Field(ge=1, le=10)
 
 
@@ -329,6 +336,17 @@ def get_default_goals(turn: int = 0) -> list[Goal]:
     ]
 
 
+def _prompt_facts() -> dict[str, str]:
+    """Numbers the system prompt states, from the catalog that enforces them."""
+    castle = BY_ID["build_castle"]
+    return {
+        "population_limit": str(POPULATION_LIMIT),
+        "training_batch_limit": str(TRAINING_BATCH_LIMIT),
+        "training_bank_share": f"{TRAINING_BANK_SHARE:.0%}",
+        "castle_cost": ", ".join(f"{amount} {kind}" for kind, amount in castle.cost),
+    }
+
+
 class StrategistProvider:
     """The LLM strategist that sets the agent's goals.
 
@@ -368,7 +386,8 @@ class StrategistProvider:
         if self._system_prompt is None:
             prompt_file = PROMPTS_DIR / "strategist.md"
             if prompt_file.exists():
-                self._system_prompt = prompt_file.read_text(encoding="utf-8")
+                prompt = Template(prompt_file.read_text(encoding="utf-8"))
+                self._system_prompt = prompt.substitute(_prompt_facts())
             else:
                 self._system_prompt = "You are a strategic advisor for an AoE2 AI. Create 3-5 prioritized goals as JSON."
         return self._system_prompt

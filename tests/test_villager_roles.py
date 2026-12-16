@@ -1,4 +1,4 @@
-"""Unit tests for villager job inference + motion-robust selection.
+"""Unit tests for villager job inference.
 
 Pure functions over fake entity dicts — no detector / tracker / pyautogui.
 """
@@ -10,7 +10,7 @@ from gameplay_agent.villager_roles import (
     VillagerRoleModel,
     infer_jobs,
     job_counts,
-    select_worker,
+    workers_of,
 )
 
 from tests.factories import make_entity as _ent
@@ -65,20 +65,15 @@ def test_role_model_forgets_vanished_villager() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Worker selection
+# Workers of one job
 # ---------------------------------------------------------------------------
 
 
-def test_select_worker_none_when_job_absent() -> None:
-    entities = [_ent("sheep", (0, 0)), _ent("villager", (10, 10), "v")]  # v is food
-    assert select_worker(entities, "wood") is None
-
-
-def test_select_worker_prefers_stationary() -> None:
+def test_workers_of_a_job_are_the_villagers_by_its_resource() -> None:
     entities = [
         _ent("tree", (100, 100)),
-        _ent("villager", (110, 110), "moving"),
-        _ent("villager", (120, 120), "still"),
+        _ent("villager", (110, 110), "chopping"),
+        _ent("sheep", (600, 600)),
+        _ent("villager", (610, 610), "herding"),
     ]
-    velocities = {"moving": (30.0, 0.0), "still": (0.5, 0.0)}
-    assert select_worker(entities, "wood", velocities=velocities) == (120, 120)
+    assert workers_of(entities, "wood") == {"chopping"}

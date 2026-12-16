@@ -18,7 +18,10 @@ from ..resource_ocr import ResourceReadings
 from ..turn_timing import elapsed_ms
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from ..entity_snapshot import EntitySnapshot
+    from ..entity_utils import ResourceKind
     from ..policy.state import PolicyState
     from .source import Sighting
 
@@ -76,6 +79,11 @@ class Perception:
         """Milliseconds since this frame was captured."""
         return elapsed_ms(self.captured_at)
 
+    @property
+    def hud_read_at(self) -> float:
+        """When the capture behind this frame's HUD readings was taken."""
+        return self.captured_at if self.hud_captured_at is None else self.hud_captured_at
+
 
 @dataclass(frozen=True, slots=True)
 class SpatialRefresh:
@@ -86,6 +94,8 @@ class SpatialRefresh:
     spatial_valid: bool
     hud_readings: ResourceReadings = field(default_factory=ResourceReadings)
     selected_unit: str | None = None
+    # The resource the selected villager's role names ("lumberjack": wood).
+    selected_job: ResourceKind | None = None
     screenshot: bytes = b""
     entities: tuple[EntitySnapshot, ...] | None = None
     sighting: Sighting | None = None
@@ -102,6 +112,7 @@ class FramePipe:
     """
 
     __slots__ = (
+        "_background_pauses",
         "_frame",
         "_hud_version",
         "_publication_version",
@@ -127,6 +138,7 @@ class FramePipe:
         self._skip_selection = False
         self._spatial_arrived = asyncio.Event()
         self._urgent = asyncio.Event()
+        self._background_pauses = 0
 
     def put(self, frame: Perception) -> Perception:
         """Publish a frame. Perceive only."""
@@ -362,6 +374,26 @@ class FramePipe:
             self._spatial_request = None
             self._selection_only = False
             self._skip_selection = False
+
+    @contextlib.contextmanager
+    def background_paused(self) -> Iterator[None]:
+        """Start no background detector or HUD pass while the act loop reads the
+        screen itself.
+
+        They compete with it for the processor. Two help panels took 22 s in
+        game 14; offline, one panel read in 0.25 s alone and 1.3 s beside a
+        detector, HUD reading and JPEG encoding.
+        """
+        self._background_pauses += 1
+        try:
+            yield
+        finally:
+            self._background_pauses -= 1
+
+    def background_allowed(self) -> bool:
+        """Whether the perceive loop may start a background pass: no refresh is
+        pending and no reading paused them."""
+        return self.pending_spatial_refresh() is None and self._background_pauses == 0
 
     async def wait_for_due(self, interval: float) -> None:
         """Hold the perceive cadence, cut short by a `request_now`."""

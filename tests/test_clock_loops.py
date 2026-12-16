@@ -14,7 +14,7 @@ from gameplay_agent import executor as ex
 from gameplay_agent import game_loop as gl
 from gameplay_agent.detection_phase import DetectionUnavailableError
 from gameplay_agent.loops import perceive
-from gameplay_agent.loops.snapshot import Perception
+from gameplay_agent.loops.snapshot import FramePipe, Perception
 from gameplay_agent.memory import AgentMemory
 from gameplay_agent.providers.base import LLMResult
 from gameplay_agent.providers.executor_provider import ExecutorProvider
@@ -245,3 +245,21 @@ def test_a_pending_ocr_warm_up_does_not_leak_on_exit(loop_seams, monkeypatch) ->
     monkeypatch.setattr(gl.config, "ocr_backend", "rapidocr")
     monkeypatch.setattr(gl, "warm_up_ocr", lambda: time.sleep(0.3))
     assert _play(frames=1).game_end_reason == "iterations_exhausted"
+
+
+def test_the_executor_pauses_this_games_background_perception() -> None:
+    pipe = FramePipe()
+    gl._connect_executor(pipe)
+    try:
+        with ex._background_pause_fn():
+            assert not pipe.background_allowed()
+    finally:
+        ex.clear_refresh_callbacks()
+
+
+def test_a_finished_game_leaves_the_executor_no_pause() -> None:
+    pipe = FramePipe()
+    gl._connect_executor(pipe)
+    ex.clear_refresh_callbacks()
+    with ex._background_pause_fn():
+        assert pipe.background_allowed()

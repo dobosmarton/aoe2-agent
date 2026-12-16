@@ -13,7 +13,13 @@ fields), and per-tool schemas eliminate that class of bug at the SDK boundary.
 
 from typing import cast
 
-from ..policy.catalog import BUILDINGS, RESEARCH, UNITS
+from ..policy.catalog import (
+    BUILDINGS,
+    RESEARCH,
+    TRAINING_BANK_SHARE,
+    TRAINING_BATCH_LIMIT,
+    UNITS,
+)
 
 _BUILDING_OPTIONS = "; ".join(
     f"{menu}+{key}: {spec.description} ({spec.price('wood')} wood)"
@@ -243,8 +249,10 @@ _ACTION_TOOLS.extend(
         {
             "name": "train_unit",
             "description": (
-                "Train one catalogued military unit. Its cost and population slot remain "
-                f"committed until observed settlement. Options: {_UNIT_OPTIONS}."
+                f"Train catalogued military units. One order queues up to {TRAINING_BATCH_LIMIT}, "
+                f"spending at most {TRAINING_BANK_SHARE:.0%} of what is banked. Each unit's cost "
+                "and population slot remain committed until observed settlement. "
+                f"Options: {_UNIT_OPTIONS}."
             ),
             "input_schema": {
                 "type": "object",

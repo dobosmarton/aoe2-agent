@@ -55,17 +55,10 @@ def test_open_ground_prefers_emptier_direction() -> None:
 def test_default_build_placement_stays_in_play_area() -> None:
     ex.set_detected_entities([{"class": "town_center", "center": _TC, "id": "tc"}])
     try:
-        x, y = ex.default_build_placement("q")
-        assert ex._in_play_area(x, y)
+        point = ex.default_build_placement("q")
+        assert point is not None and ex._layout().on_map(point)
     finally:
         ex.clear_detected_entities()
-
-
-def test_in_play_area_rejects_hud_margins() -> None:
-    assert ex._in_play_area(*_TC)  # centre of the map
-    assert not ex._in_play_area(8, 934)  # left screen edge
-    assert not ex._in_play_area(1500, 50)  # top resource bar
-    assert not ex._in_play_area(1500, 1600)  # bottom command panel
 
 
 def test_window_helpers_survive_mock_rect(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,8 +67,9 @@ def test_window_helpers_survive_mock_rect(monkeypatch: pytest.MonkeyPatch) -> No
     helpers must fall back to the default screen instead of raising TypeError."""
     monkeypatch.setattr(ex, "get_game_window_rect", lambda: MagicMock())
     assert ex._window_size() == ex._DEFAULT_SCREEN
-    assert all(isinstance(v, int) for v in ex._play_area_bounds())
-    assert ex._in_play_area(*_TC)
+    bounds = ex._layout().map_bounds
+    assert all(isinstance(v, int) for v in (bounds.x0, bounds.y0, bounds.x1, bounds.y1))
+    assert ex._layout().on_map(_TC)
     ex.set_detected_entities([{"class": "town_center", "center": _TC, "id": "tc"}])
     try:
         x, y = ex.default_build_placement("q")
@@ -205,10 +199,11 @@ def test_mill_still_places_without_berries() -> None:
         ex.clear_detected_entities()
 
 
-def test_house_placement_is_unchanged_by_the_camp_anchoring() -> None:
-    """Guards the no-regression claim for every key outside the anchor table."""
+def test_a_house_is_placed_by_the_town_center_not_the_forest() -> None:
+    """Only the keys in the anchor table hug a resource."""
     ex.set_detected_entities(_entities_with_forest())
     try:
-        assert ex.default_build_placement("q") == ex.default_build_placement("")
+        house = _placement("q")
+        assert dist(house, _TC) < dist(house, _FOREST)
     finally:
         ex.clear_detected_entities()

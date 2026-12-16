@@ -20,9 +20,11 @@ from ..entity_utils import extract_attrs
 from ..executor import (
     confirmed_buildings,
     get_detected_entities,
+    hud_reading_superseded,
     ledger_policy_state,
     observe_age,
     observe_hud,
+    paid_research,
     record_observed_buildings,
     set_detected_entities,
     set_ground_frame,
@@ -175,7 +177,7 @@ async def _stream_perceive_loop(ctx: LoopContext, source: GameSource) -> None:
                 if capture.pixels.captured_at >= next_hud:
                     pending_hud = capture
                     next_hud = capture.pixels.captured_at + _HUD_INTERVAL
-            if ctx.frames.pending_spatial_refresh() is None:
+            if ctx.frames.background_allowed():
                 if detect_task is None and pending_detection is not None:
                     detect_task = asyncio.create_task(
                         source.detect_stream(pending_detection, pending_detection.capture_id)
@@ -251,12 +253,14 @@ async def _refresh_spatial_once(ctx: LoopContext, request: asyncio.Future[Spatia
                 ctx.memory,
                 ctx.goal_manager,
                 refresh.hud_readings,
+                captured_at=refresh.captured_at,
                 input_revision=refresh.input_revision,
             )
             if ctx.ledger is not None:
                 save_action_evidence(ctx, refresh.screenshot)
         if ctx.ledger is not None and not skip_selection:  # It didn't read the selection.
             ctx.ledger.selected_unit = refresh.selected_unit
+            ctx.ledger.selected_job = refresh.selected_job
             ctx.ledger.selected_at_revision = refresh.input_revision
         ctx.frames.complete_spatial_refresh(request, refresh)
     finally:
@@ -282,12 +286,14 @@ def _publish_hud(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
         return
     if not frame.hud_readings:
         return
-    sync_world_state(
+    if not sync_world_state(
         ctx.memory,
         ctx.goal_manager,
         frame.hud_readings,
+        captured_at=frame.hud_read_at,
         input_revision=frame.input_revision,
-    )
+    ):
+        return
     ctx.goal_manager.evaluate_progress(ctx.memory.game_state, tick, frozenset(frame.hud_readings))
     ledger = ctx.ledger
     world = (
@@ -354,17 +360,18 @@ def _publish_spatial(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
         ctx.frames.request_now()
         return
     latest_hud = ctx.frames.latest()
-    if frame.hud_readings and (
+    newer_hud = bool(frame.hud_readings) and (
         latest_hud is None
         or latest_hud.hud_captured_at is None
-        or (frame.hud_captured_at or frame.captured_at) >= latest_hud.hud_captured_at
+        or frame.hud_read_at >= latest_hud.hud_captured_at
+    )
+    if newer_hud and sync_world_state(
+        ctx.memory,
+        ctx.goal_manager,
+        frame.hud_readings,
+        captured_at=frame.hud_read_at,
+        input_revision=frame.input_revision,
     ):
-        sync_world_state(
-            ctx.memory,
-            ctx.goal_manager,
-            frame.hud_readings,
-            input_revision=frame.input_revision,
-        )
         ctx.goal_manager.evaluate_progress(
             ctx.memory.game_state, tick, frozenset(frame.hud_readings)
         )
@@ -420,14 +427,29 @@ def sync_world_state(
     goal_manager: GoalManager,
     hud_readings: ResourceReadings,
     *,
+    captured_at: float,
     input_revision: int | None = None,
-) -> None:
+) -> bool:
     """State upkeep from one HUD reading. The perceive loop is its only caller.
 
     NOT in update_from_observations, which fires more than once per frame: the
     idle streak, buildings-seen and the build gates need one write per reading.
+    `captured_at` is when the reading's capture was taken: a reading that jumped
+    must hold steady over captures, not over slow OCR, before it is let in.
+    False means the reading was older than the one already applied and was dropped.
     """
-    goal_manager.update_resource_readings(dict(hud_readings), memory)
+    if hud_reading_superseded(input_revision):
+        log.info("hud_reading_superseded", input_revision=input_revision)
+        return False
+    memory.resource_filter, held_back = memory.resource_filter.admit(hud_readings, captured_at)
+    readings = {name: value for name, value in hud_readings.items() if name not in held_back}
+    if held_back:
+        log.info(
+            "hud_reading_held",
+            held={name: hud_readings.get(name) for name in sorted(held_back)},
+            kept={name: memory.game_state.resources.get(name) for name in sorted(held_back)},
+        )
+    goal_manager.update_resource_readings(readings, memory)
     game_state = memory.game_state
     game_state.idle_streak = (game_state.idle_streak + 1) if game_state.idle_present else 0
     observe_hud(
@@ -443,7 +465,7 @@ def sync_world_state(
         worker_counts={
             kind: value
             for kind in ("food", "wood", "gold", "stone")
-            if isinstance(value := dict(hud_readings).get(f"{kind}_workers"), int)
+            if isinstance(value := readings.get(f"{kind}_workers"), int)
         },
     )
     observe_age(
@@ -451,7 +473,9 @@ def sync_world_state(
         input_revision=input_revision,
     )
     game_state.buildings_seen = confirmed_buildings()
+    game_state.research_paid = paid_research()
     game_state.villagers_ordered = villagers_ordered()
+    return True
 
 
 def save_action_evidence(ctx: LoopContext, screenshot: bytes) -> None:

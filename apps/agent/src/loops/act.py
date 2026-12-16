@@ -16,12 +16,16 @@ from ..models import validate_actions
 from ..policy.allocation import focused
 from ..policy.candidates import feasible_candidates, find_candidate
 from ..policy.fallback import select_fallback
+from ..policy.reading import READ_UNIQUE_UNIT_CANDIDATE, unique_unit_reading_due
 from ..policy.request import policy_request, state_for_frame
 from ..providers.policy import PolicyAdvisorError
 from ..turn_timing import ACT_LOOP
 from .perceive import save_action_evidence
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from ..executor import ActionLedger, ActionResult
     from ..policy.advice import PolicyAdvice, PolicyRequest
     from ..policy.candidates import ActionCandidate
     from ..policy.state import PolicyState
@@ -82,6 +86,8 @@ async def act_once(
     failure: str | None = None
     if ctx.controller.overdue(request.state, request.candidates, ctx.goal_manager.allocation):
         failure = "obligation_overdue"
+    elif unique_unit_reading_due(request.state):
+        failure = "reading_due"
     with ctx.latency.tick(ACT_LOOP, tick) as timings:
         with timings.phase("policy"):
             if failure is None:
@@ -144,6 +150,7 @@ async def act_once(
                                 "invalid catalog render",
                             )
                         )
+                        ctx.ledger.hold_after_failure(selected.id)
                         save_action_evidence(ctx, ctx.frames.evidence_screenshot())
                     return latest.publication_version
 
@@ -162,33 +169,35 @@ async def act_once(
                 ctx.memory.record_action_results(
                     sum(result.success for result in results), len(results)
                 )
-                if (
-                    ctx.ledger is not None
-                    and (not results or not all(result.success for result in results))
-                    and not any(
-                        outcome.operation_id >= operation_before for outcome in ctx.ledger.outcomes
-                    )
-                ):
-                    detail = next(
-                        (result.detail for result in results if not result.success), "no result"
-                    )
-                    ctx.ledger.record_outcome(
-                        ActionOutcome(ctx.ledger.new_operation_id(), selected.id, "failed", detail)
-                    )
+                succeeded = bool(results) and all(result.success for result in results)
                 if ctx.ledger is not None:
+                    _settle_attempt(ctx.ledger, selected.id, results, operation_before)
                     save_action_evidence(ctx, ctx.frames.evidence_screenshot())
                 log.info(
                     "act_execution_outcome",
                     action=selected.id,
                     source_tick=frame.tick,
                     execution_tick=latest.tick,
-                    success=bool(results) and all(result.success for result in results),
+                    success=succeeded,
                     outcome_pending=(
                         ctx.ledger is not None and ctx.ledger.has_pending_since(operation_before)
                     ),
                     details=[result.detail for result in results],
                 )
                 return latest.publication_version
+
+
+def _settle_attempt(
+    ledger: ActionLedger, action: str, results: Sequence[ActionResult], operation_before: int
+) -> None:
+    """Hold a failed attempt's action back, recording the failure if its handler didn't."""
+    if results and all(result.success for result in results):
+        ledger.forget_failures(action)
+        return
+    if not any(outcome.operation_id >= operation_before for outcome in ledger.outcomes):
+        detail = next((result.detail for result in results if not result.success), "no result")
+        ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "failed", detail))
+    ledger.hold_after_failure(action)
 
 
 async def _await_advice(
@@ -267,7 +276,8 @@ def _choose_action(
     latest: Perception,
     candidates: tuple[ActionCandidate, ...],
 ) -> tuple[ActionCandidate, str, str]:
-    """An overdue obligation runs first; then Jev's confident pick; then the fallback list.
+    """An overdue obligation runs first; then a due reading of the castle's unique
+    unit; then Jev's confident pick; then the fallback list.
 
     The obligations are not Jev's to decline. For one game Jev could skip an
     overdue villager, and it did so for 18 s at 74-84 food with 12 villagers,
@@ -276,6 +286,8 @@ def _choose_action(
     state = state_for_frame(ctx, latest)
     if overdue := ctx.controller.overdue(state, candidates, ctx.goal_manager.allocation):
         return overdue, "fallback", "obligation_overdue"
+    if unique_unit_reading_due(state):
+        return READ_UNIQUE_UNIT_CANDIDATE, "reading", "reading_due"
     stale = _stale_reason(request, advice, latest, state, ctx.goal_manager.revision)
     usable = advice is not None and failure is None and stale is None
     if usable and advice.allocation_confidence >= config.policy_min_confidence:

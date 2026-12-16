@@ -256,6 +256,41 @@ def test_interrupted_uncertain_assignment_releases_dispatch_slot_at_deadline(
     assert "assign_food" in ex.ledger_policy_state().suppressed_actions
 
 
+@pytest.mark.parametrize(
+    ("wood_after", "confirmed"), [(4, True), (5, False)], ids=["left_wood", "wood_unchanged"]
+)
+def test_a_moved_worker_is_confirmed_once_it_leaves_its_old_resource(
+    ledger: ex.ActionLedger, wood_after: int, confirmed: bool
+) -> None:
+    # Unchanged wood means the gold worker came from somewhere else, such as the idle.
+    before = {"food": 3, "wood": 5, "gold": 0, "stone": 0}
+    ex.observe_hud(10, 15, {"food": 200}, worker_counts=before, idle_present=False)
+    ledger.note_input()
+    pending = ex._PendingAssignment(
+        operation_id=ledger.new_operation_id(),
+        resource="gold",
+        target_id="mine",
+        idle_count_before=0,
+        workers_before=0,
+        noted_at_snapshot=ledger.snapshot_count,
+        command_revision=ledger.input_revision,
+        settle_deadline=ex._now() + 12,
+        source="wood",
+        source_workers_before=5,
+    )
+    ledger.pending_assignment = pending
+    after = {**before, "wood": wood_after, "gold": 1}
+    ex.observe_hud(
+        10,
+        15,
+        {"food": 200},
+        worker_counts=after,
+        idle_present=False,
+        input_revision=ledger.input_revision,
+    )
+    assert (pending.operation_id in ledger.confirmed_economic_ids) is confirmed
+
+
 def test_unverified_tc_selection_never_presses_purchase_key(
     ledger: ex.ActionLedger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -438,7 +473,7 @@ def test_refused_ground_is_tried_last(
     )
     monkeypatch.setattr(ex, "_explored", lambda _point: True)
     first = ex._open_ground_candidates((600, 500))[0]
-    ledger.refused_offsets.append((first[0] - 600, first[1] - 500))
+    ledger.refused_ground.append(ex.RefusedGround((first[0] - 600, first[1] - 500), ex._now()))
     candidates = ex._open_ground_candidates((600, 500))
     assert candidates[0] != first
     assert candidates[-1] == first

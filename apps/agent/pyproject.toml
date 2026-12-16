@@ -46,4 +46,4 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
-gameplay_agent = ["scenarios/**/*.yaml", "prompts/**/*.md"]
+gameplay_agent = ["scenarios/**/*.yaml", "prompts/**/*.md", "policy/*.json"]

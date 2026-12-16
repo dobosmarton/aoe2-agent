@@ -17,13 +17,15 @@
 - Ctrl-B: Go to Barracks
 - Ctrl-A: Go to Archery Range
 - Ctrl-L: Go to Stable
-- Ctrl-V: Go to Castle
 - Ctrl-Z: Go to Lumber Camp
 - Ctrl-I: Go to Mill
 - Ctrl-G: Go to Mining Camp
 - Ctrl-M: Go to Market
 - Ctrl-Y: Go to Monastery
 - Ctrl-S: Go to Blacksmith
+- Ctrl-K: Go to Siege Workshop
+- Ctrl-U: Go to University
+- Ctrl-V: Go to Castle
 
 ### Town Center (after pressing H)
 - Q: Queue Villager (50 food)
@@ -59,6 +61,64 @@ needs 2 Feudal-Age buildings standing (archery range, stable,
 blacksmith, or market; the Dark-Age barracks does not count). imperial_age needs
 2 Castle-Age buildings standing (for example siege workshop and monastery).
 
+### Military, blacksmith, university and castle upgrades
+
+Each one needs its building standing. An upgrade of a unit line (for example
+long_swordsman after man_at_arms) appears in the same slot once the one before
+it is finished, so buy them in order.
+
+| tech | building | go to | key | cost | age |
+| --- | --- | --- | --- | --- | --- |
+| man_at_arms | Barracks | Ctrl-B | A | 100 food + 40 gold | Feudal Age |
+| long_swordsman | Barracks | Ctrl-B | A | 150 food + 65 gold | Castle Age |
+| two_handed_swordsman | Barracks | Ctrl-B | A | 200 food + 100 gold | Imperial Age |
+| champion | Barracks | Ctrl-B | A | 650 food + 350 gold | Imperial Age |
+| pikeman | Barracks | Ctrl-B | S | 160 food + 90 gold | Castle Age |
+| halberdier | Barracks | Ctrl-B | S | 300 food + 600 gold | Imperial Age |
+| arson | Barracks | Ctrl-B | C | 75 food + 25 gold | Castle Age |
+| crossbowman | Archery Range | Ctrl-A | A | 175 food + 100 gold | Castle Age |
+| arbalester | Archery Range | Ctrl-A | A | 450 food + 350 gold | Imperial Age |
+| elite_skirmisher | Archery Range | Ctrl-A | S | 230 wood + 130 gold | Castle Age |
+| thumb_ring | Archery Range | Ctrl-A | Z | 300 food + 250 wood | Castle Age |
+| light_cavalry | Stable | Ctrl-L | A | 150 food + 50 gold | Castle Age |
+| hussar | Stable | Ctrl-L | A | 500 food + 600 gold | Imperial Age |
+| cavalier | Stable | Ctrl-L | S | 300 food + 300 gold | Imperial Age |
+| paladin | Stable | Ctrl-L | S | 1300 food + 750 gold | Imperial Age |
+| bloodlines | Stable | Ctrl-L | Z | 150 food + 100 gold | Feudal Age |
+| husbandry | Stable | Ctrl-L | X | 150 food | Castle Age |
+| forging | Blacksmith | Ctrl-S | Q | 150 food | Feudal Age |
+| iron_casting | Blacksmith | Ctrl-S | Q | 220 food + 120 gold | Castle Age |
+| blast_furnace | Blacksmith | Ctrl-S | Q | 275 food + 225 gold | Imperial Age |
+| scale_mail_armor | Blacksmith | Ctrl-S | W | 100 food | Feudal Age |
+| chain_mail_armor | Blacksmith | Ctrl-S | W | 200 food + 100 gold | Castle Age |
+| plate_mail_armor | Blacksmith | Ctrl-S | W | 300 food + 150 gold | Imperial Age |
+| scale_barding_armor | Blacksmith | Ctrl-S | E | 150 food | Feudal Age |
+| chain_barding_armor | Blacksmith | Ctrl-S | E | 250 food + 150 gold | Castle Age |
+| plate_barding_armor | Blacksmith | Ctrl-S | E | 350 food + 200 gold | Imperial Age |
+| fletching | Blacksmith | Ctrl-S | A | 100 food + 50 gold | Feudal Age |
+| bodkin_arrow | Blacksmith | Ctrl-S | A | 200 food + 100 gold | Castle Age |
+| bracer | Blacksmith | Ctrl-S | A | 300 food + 200 gold | Imperial Age |
+| padded_archer_armor | Blacksmith | Ctrl-S | S | 100 food | Feudal Age |
+| leather_archer_armor | Blacksmith | Ctrl-S | S | 150 food + 150 gold | Castle Age |
+| ring_archer_armor | Blacksmith | Ctrl-S | S | 250 food + 250 gold | Imperial Age |
+| capped_ram | Siege Workshop | Ctrl-K | A | 300 food | Castle Age |
+| siege_ram | Siege Workshop | Ctrl-K | A | 1000 food | Imperial Age |
+| onager | Siege Workshop | Ctrl-K | S | 800 food + 500 gold | Imperial Age |
+| siege_onager | Siege Workshop | Ctrl-K | S | 1450 food + 1000 gold | Imperial Age |
+| heavy_scorpion | Siege Workshop | Ctrl-K | D | 800 food + 750 wood | Imperial Age |
+| masonry | University | Ctrl-U | Q | 150 food + 175 wood | Castle Age |
+| architecture | University | Ctrl-U | Q | 300 food + 200 wood | Imperial Age |
+| treadmill_crane | University | Ctrl-U | W | 200 wood + 50 stone | Castle Age |
+| ballistics | University | Ctrl-U | R | 300 wood + 175 gold | Castle Age |
+| chemistry | University | Ctrl-U | T | 300 food + 200 gold | Imperial Age |
+| siege_engineers | University | Ctrl-U | A | 500 food + 600 wood | Imperial Age |
+| murder_holes | University | Ctrl-U | S | 200 food + 100 stone | Castle Age |
+| heated_shot | University | Ctrl-U | E | 350 food + 100 gold | Castle Age |
+| elite_unique_unit | Castle | Ctrl-V | A | read from its help panel | Imperial Age |
+| hoardings | Castle | Ctrl-V | Z | 400 food + 400 wood | Imperial Age |
+| sappers | Castle | Ctrl-V | X | 400 food + 200 wood | Imperial Age |
+| conscription | Castle | Ctrl-V | C | 150 food + 150 gold | Imperial Age |
+
 ### Villager Build — Economic (select villager, press Q)
 - Q: House (25 wood)
 - W: Mill (100 wood)
@@ -66,16 +126,16 @@ blacksmith, or market; the Dark-Age barracks does not count). imperial_age needs
 - R: Lumber Camp (100 wood)
 - A: Farm (60 wood) — ONLY when a Mill exists; without a Mill this slot is the OUTPOST (pressing A builds a tower!)
 - S: Blacksmith (150 wood)
+- D: Market (175 wood)
+- F: Monastery (175 wood)
+- G: University (200 wood, Castle Age)
 
 ### Villager Build — Military (select villager, press W)
 - Q: Barracks (175 wood)
 - W: Archery Range (175 wood)
 - E: Stable (175 wood)
 - R: Siege Workshop (200 wood)
-- F: Monastery (175 wood)
-
-### Villager Build — More Buildings (select villager, press V)
-- D: Market (175 wood)
+- C: Castle (650 stone, Castle Age)
 
 ### Unit Commands (when unit is selected)
 - A: Drop Off Resources
@@ -100,7 +160,7 @@ blacksmith, or market; the Dark-Age barracks does not count). imperial_age needs
 - E: Camel Rider
 - R: Battle Elephant
 
-### Siege Workshop Units
+### Siege Workshop Units (after Ctrl-K)
 - Q: Battering Ram
 - W: Mangonel / Onager
 - E: Scorpion
@@ -108,7 +168,7 @@ blacksmith, or market; the Dark-Age barracks does not count). imperial_age needs
 - V: Siege Tower
 
 ### Castle (after Ctrl-V)
-- Q: Unique Unit
+- Q: Unique Unit (which unit, and its price, depend on the civilization; the agent reads both from the help panel)
 - W: Trebuchet
 - E: Petard
 

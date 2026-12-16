@@ -434,6 +434,21 @@ def test_failed_named_action_receives_operation_id_and_is_not_a_success(tmp_path
     assert ctx.memory.get_metrics_snapshot()["action_success_rate"] == 0.0
 
 
+def test_a_failed_attempt_holds_its_action_back(tmp_path, gates) -> None:
+    ledger = ex.ActionLedger()
+    ctx = _context(tmp_path, FakeActuator(succeed=False), ledger)
+    _run(act.act_once(ctx, _HouseAdvisor(action="assign_food"), _idle_frame(), tick=1))
+    assert "assign_food" in ledger.retry_after
+
+
+def test_an_attempt_that_works_starts_the_failure_count_again(tmp_path, gates) -> None:
+    ledger = ex.ActionLedger()
+    ledger.failures_in_a_row["assign_food"] = 2
+    ctx = _context(tmp_path, FakeActuator(), ledger)
+    _run(act.act_once(ctx, _HouseAdvisor(action="assign_food"), _idle_frame(), tick=1))
+    assert "assign_food" not in ledger.failures_in_a_row
+
+
 def test_the_loop_decides_once_per_frame(tmp_path, gates) -> None:
     """Every rule guard reads the HUD, and the HUD only moves on a new frame."""
     actuator = FakeActuator()
@@ -871,3 +886,23 @@ def test_an_overdue_villager_is_queued_whatever_the_advisor_would_say(tmp_path, 
     )
     _run(act.act_once(ctx, advisor, frame, tick=1))
     assert ctx.actuator.actions[0]["type"] == "queue_villager"
+
+
+def test_a_castle_with_an_unread_unique_unit_is_read_without_asking(tmp_path, gates) -> None:
+    advisor = _HouseAdvisor(action="wait")
+    ctx = _context(tmp_path)
+    frame = Perception(
+        tick=1,
+        world=PolicyState(
+            age="Castle Age",
+            age_known=True,
+            population=40,
+            population_cap=50,
+            buildings_seen=frozenset({"castle"}),
+        ),
+    )
+    _run(act.act_once(ctx, advisor, frame, tick=1))
+    assert (advisor.requests, [a["type"] for a in ctx.actuator.actions]) == (
+        [],
+        ["read_unique_unit"],
+    )

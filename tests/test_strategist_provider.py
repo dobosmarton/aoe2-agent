@@ -221,3 +221,7 @@ def test_a_failed_run_is_retried_before_the_period(
     failed = _failed_after_planning(provider, monkeypatch)
     soon = _seconds_from_now(strat_mod._RETRY_SECONDS)
     assert failed.should_run(age="Dark Age", now=soon)
+
+
+def test_the_system_prompt_states_the_catalogs_numbers(provider: StrategistProvider) -> None:
+    assert "A castle costs 650 stone." in provider.get_system_prompt()

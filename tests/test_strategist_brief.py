@@ -89,3 +89,8 @@ def test_an_unread_villager_count_is_not_guessed() -> None:
 
 def test_an_unread_population_is_not_guessed() -> None:
     assert "Population: not read." in _brief(PolicyState(population_known=False))
+
+
+def test_an_unread_age_still_lists_the_dark_age_purchases() -> None:
+    unread = PolicyState(age="", age_known=False)
+    assert "- build_mill: 100 wood." in strategist_brief(unread, ())

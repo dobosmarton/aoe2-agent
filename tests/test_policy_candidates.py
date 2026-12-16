@@ -2,8 +2,11 @@
 
 from dataclasses import replace
 
-from gameplay_agent.policy.allocation import Allocation
+import pytest
+from gameplay_agent.entity_utils import RESOURCE_KINDS
+from gameplay_agent.policy.allocation import Allocation, move_source
 from gameplay_agent.policy.candidates import feasible_candidates
+from gameplay_agent.policy.civilization import civilization_named
 from gameplay_agent.policy.controller import AgentController
 from gameplay_agent.policy.state import PolicyState
 
@@ -40,6 +43,7 @@ def test_magyar_scout_discount_is_shared_with_candidate_preflight() -> None:
         "population": 10,
         "population_cap": 20,
         "buildings_seen": frozenset({"stable"}),
+        "civilization": civilization_named("Magyars"),
     }
     assert "train_scout_cavalry" not in _ids(PolicyState(food=67, **base))
     assert "train_scout_cavalry" in _ids(PolicyState(food=68, **base))
@@ -148,6 +152,70 @@ def test_pending_idle_assignment_hides_other_idle_assignments() -> None:
     )
 
     assert not {"assign_food", "assign_wood"} & _ids(state)
+
+
+# Game 13: the strategist wanted 48/18/40 and the base had 22 on food, 78 on wood, 4 on gold.
+_CASTLE_MIX = Allocation({"food": 2, "wood": 1, "gold": 2, "stone": 0})
+_WOOD_HEAVY = {"food": 22, "wood": 78, "gold": 4, "stone": 0}
+
+
+@pytest.mark.parametrize(
+    ("jobs", "source"),
+    [
+        (_WOOD_HEAVY, "wood"),
+        ({"food": 2, "wood": 3, "gold": 2, "stone": 0}, None),  # Gold 0.8 short, wood 1.6 over.
+        ({"food": 2, "wood": 1, "gold": 0, "stone": 0}, None),  # Gold 1.2 short, none 1 over.
+        ({"food": 30, "wood": 30, "gold": 50, "stone": 0}, None),  # Gold is over its share.
+        ({"food": 60, "wood": 30, "gold": 10, "stone": 0}, "food"),  # The furthest over gives.
+    ],
+    ids=["wood_heavy", "target_within_one", "surplus_split", "gold_staffed", "furthest_over"],
+)
+def test_a_move_is_due_only_when_both_ends_are_a_villager_off_their_share(
+    jobs: dict[str, int], source: str | None
+) -> None:
+    assert move_source(_CASTLE_MIX, jobs, "gold", RESOURCE_KINDS) == source
+
+
+def _castle_base(**facts: object) -> PolicyState:
+    state = PolicyState(
+        age="Castle Age",
+        population=104,
+        population_cap=150,
+        allocation=_CASTLE_MIX,
+        villager_jobs=_WOOD_HEAVY,
+        visible_classes=frozenset({"villager", "tree", "gold_mine"}),
+    )
+    return replace(state, **facts)
+
+
+def test_a_working_villager_is_offered_a_move_to_the_short_resource() -> None:
+    candidate = next(c for c in feasible_candidates(_castle_base()) if c.id == "reassign_to_gold")
+    assert candidate.render() == [
+        {"type": "reassign", "source": "wood", "resource": "gold", "intent": "reassign_to_gold"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"allocation": None},
+        {"villager_jobs": {"food": 22, "wood": 78, "gold": 4}},
+        {"visible_classes": frozenset({"villager", "gold_mine"})},
+        {"visible_classes": frozenset({"villager", "tree"})},
+        {"visible_classes": frozenset({"tree", "gold_mine"})},
+        {"assignment_pending": True},
+    ],
+    ids=[
+        "no_allocation",
+        "a_count_unread",
+        "no_source_in_view",
+        "no_target_in_view",
+        "no_villager_in_view",
+        "assignment_pending",
+    ],
+)
+def test_no_move_is_offered_without_what_it_needs(facts: dict[str, object]) -> None:
+    assert "reassign_to_gold" not in _ids(_castle_base(**facts))
 
 
 def test_tc_queue_keeps_two_villagers_ordered() -> None:

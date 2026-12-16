@@ -33,7 +33,9 @@ import pytest
 from evaluation.event_log import Event, TurnStartPayload
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
+
+    from gameplay_agent.executor import ActionLedger
 
 # Native-GUI deps that don't load on a headless Linux CI runner:
 #   - pyautogui reads $DISPLAY at import time → KeyError on Linux without X.
@@ -117,3 +119,32 @@ def build_event() -> Callable[..., Event]:
         )
 
     return _build
+
+
+# ---------------------------------------------------------------------------
+# The executor's clock and ledger
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The executor's clock, at 1000 s until a test moves it on."""
+    from gameplay_agent import executor
+
+    now = [1000.0]
+    monkeypatch.setattr(executor, "_now", lambda: now[0])
+    return now
+
+
+@pytest.fixture
+def ledger(clock: list[float]) -> Iterator[ActionLedger]:
+    """A fresh ledger, the executor's for one test, on the test's clock."""
+    from gameplay_agent import executor
+
+    active = executor.ActionLedger()
+    token = executor.bind_ledger(active)
+    try:
+        yield active
+    finally:
+        executor.clear_detected_entities()
+        executor.unbind_ledger(token)

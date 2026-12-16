@@ -80,17 +80,25 @@ def test_no_clear_ground_in_view_means_no_placement() -> None:
 def test_the_strip_the_bottom_panel_covers_is_not_map() -> None:
     # Live, a farm was "placed" 248 px above the bottom edge: on the selection panel.
     _width, height = ex._window_size()
-    assert not ex._in_play_area(1206, height - 248)
+    assert not ex._layout().on_map((1206, height - 248))
 
 
 def test_ring_candidates_keep_the_footprint_above_the_bottom_panel() -> None:
     _with_town_center()
     farm = ex._footprint("farm")
     _width, height = ex._window_size()
-    lowest = max(y for _x, y in ex._open_ground_candidates((1500, height - 500), footprint=farm))
-    assert lowest + farm.half_height <= height - ex.UI_MARGIN_BOTTOM
+    candidates = ex._open_ground_candidates((1500, height - 500), footprint=farm)
+    assert candidates
+    assert all(ex._footprint_on_map(point, farm) for point in candidates)
 
 
-def test_the_cursor_rests_on_the_panel_side_of_the_bottom_edge() -> None:
-    width, _height = ex._window_size()
-    assert ex._command_panel_point()[0] < width // 2
+def test_a_footprint_reaching_under_a_panel_is_not_on_the_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ex, "_window_size", lambda: (3024, 1898))
+    # Centred on the map just above the selection panel, which starts at y 1594.
+    assert not ex._footprint_on_map((700, 1560), ex._Footprint(100, 50))
+
+
+def test_the_cursor_rests_on_a_panel_where_no_preview_is_drawn() -> None:
+    assert not ex._layout().on_map(ex._layout().selection_panel_point)

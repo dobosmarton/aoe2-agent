@@ -26,8 +26,9 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[float]]:
 def _house(placed_at: float) -> ex._PendingPlacement:
     return ex._PendingPlacement(
         building_class="house",
-        wood_cost=25,
-        wood_before=100,
+        resource="wood",
+        price=25,
+        amount_before=100,
         noted_at_snapshot=1,
         operation_id=6,
         cap_before=5,
@@ -42,7 +43,7 @@ def _statuses() -> list[tuple[str, str]]:
 def test_a_drop_before_the_deadline_pays_for_the_house(clock: list[float]) -> None:
     ex.current_ledger().pending_placements = [_house(clock[0])]
     clock[0] += 5
-    ex._settle_pending_placements(70, 5)
+    ex._settle_pending_placements({"wood": 70}, 5)
     assert ("build_house", "purchased") in _statuses()
     assert "house" in ex.current_ledger().building_purchases
 
@@ -51,10 +52,10 @@ def test_a_later_purchases_spend_does_not_pay_for_an_unpaid_house(clock: list[fl
     # Live: a house placed at 100 wood never spent; minutes later a lumber camp
     # took wood from 170 to 70, and 100 - 70 >= 25 "confirmed" the house.
     ex.current_ledger().pending_placements = [_house(clock[0])]
-    for _ in range(ex._PLACEMENT_WOOD_READINGS):
+    for _ in range(ex._PLACEMENT_READINGS):
         clock[0] += 0.5
-        ex._settle_pending_placements(100, 5)  # Fresh readings, no payment.
-    ex._settle_pending_placements(70, 5)
+        ex._settle_pending_placements({"wood": 100}, 5)  # Fresh readings, no payment.
+    ex._settle_pending_placements({"wood": 70}, 5)
     assert ("build_house", "purchased") not in _statuses()
     assert "house" not in ex.current_ledger().building_purchases
 
@@ -62,14 +63,14 @@ def test_a_later_purchases_spend_does_not_pay_for_an_unpaid_house(clock: list[fl
 def test_a_first_reading_after_a_slow_refresh_still_pays(clock: list[float]) -> None:
     ex.current_ledger().pending_placements = [_house(clock[0])]
     clock[0] += ex._HOUSE_SETTLE_SECONDS + 5  # Perception stalled, then caught up.
-    ex._settle_pending_placements(70, 5)
+    ex._settle_pending_placements({"wood": 70}, 5)
     assert ("build_house", "purchased") in _statuses()
 
 
 def test_an_unseen_placement_is_abandoned_so_it_can_be_retried(clock: list[float]) -> None:
     ex.current_ledger().pending_placements = [_house(clock[0])]
     clock[0] += ex._HOUSE_SETTLE_SECONDS + ex._PLACEMENT_ABANDON_SECONDS + 1
-    ex._settle_pending_placements(100, 5)
+    ex._settle_pending_placements({"wood": 100}, 5)
     assert ex.current_ledger().pending_placements == []
     assert ("build_house", "failed") in _statuses()
 
@@ -77,7 +78,7 @@ def test_an_unseen_placement_is_abandoned_so_it_can_be_retried(clock: list[float
 def test_a_house_completed_late_is_still_confirmed(clock: list[float]) -> None:
     ex.current_ledger().pending_placements = [_house(clock[0])]
     clock[0] += ex._HOUSE_SETTLE_SECONDS + 10
-    ex._settle_pending_placements(100, 10)  # The cap rose by a whole house.
+    ex._settle_pending_placements({"wood": 100}, 10)  # The cap rose by a whole house.
     assert ("build_house", "confirmed") in _statuses()
 
 
@@ -99,3 +100,66 @@ def test_other_buildings_get_longer_to_complete(clock: list[float]) -> None:
     clock[0] += ex._HOUSE_COMPLETION_SECONDS + 1
     ex._expire_unfinished_purchases()
     assert "mill" in ledger.building_purchases
+
+
+def _gather_food(clock: list[float], per_second: int) -> None:
+    """Ten seconds of HUD readings, one a second, with food rising at `per_second`."""
+    start = clock[0]
+    for second in range(11):
+        clock[0] = start + second
+        ex.observe_hud(5, 10, {"food": 900 + per_second * second, "gold": 900}, villagers=5)
+
+
+def test_a_purchase_short_by_what_income_could_hide_is_paid(clock: list[float]) -> None:
+    # Game 13: Castle Age left food 787 short of its 800, with farms delivering.
+    _gather_food(clock, per_second=10)
+    clock[0] += 2.0
+    verdict = ex._cost_verdict(
+        cost=(("food", 800), ("gold", 200)),
+        before={"food": 1000, "gold": 900},
+        resources={"food": 213, "gold": 700},
+        snapshot_count=ex.current_ledger().snapshot_count,
+    )
+    assert verdict == "confirmed"
+
+
+def test_a_drop_of_half_the_price_is_not_paid_whatever_the_income(clock: list[float]) -> None:
+    _gather_food(clock, per_second=100)
+    clock[0] += 10.0
+    verdict = ex._cost_verdict(
+        cost=(("food", 800),),
+        before={"food": 1900},
+        resources={"food": 1500},
+        snapshot_count=ex.current_ledger().snapshot_count,
+    )
+    assert verdict == "undecided"
+
+
+def _knights(bought: dict[str, int], count: int) -> list[ex.Verdict]:
+    """Settle `count` knights noted on the last reading, against the drop to `bought`."""
+    snapshot = ex.current_ledger().snapshot_count
+    claimed: dict[tuple[str, int, int], int] = {}
+    return [
+        ex._cost_verdict(
+            cost=(("food", 60), ("gold", 75)),
+            before={"food": 1000, "gold": 900},
+            resources=bought,
+            snapshot_count=snapshot,
+            claimed_spend=claimed,
+        )
+        for _ in range(count)
+    ]
+
+
+def test_a_batch_short_by_what_income_could_hide_is_paid_in_full(clock: list[float]) -> None:
+    # Game 14: four knights on one reading took gold down by exactly 300, and food
+    # by 214 of 240, which left the fourth knight "uncertain".
+    _gather_food(clock, per_second=10)
+    clock[0] += 2.0
+    assert _knights({"food": 786, "gold": 600}, 4) == ["confirmed"] * 4
+
+
+def test_a_batch_unit_that_was_never_bought_stays_unpaid(clock: list[float]) -> None:
+    _gather_food(clock, per_second=10)
+    clock[0] += 2.0
+    assert _knights({"food": 830, "gold": 675}, 4) == ["confirmed"] * 3 + ["undecided"]

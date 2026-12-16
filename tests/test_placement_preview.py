@@ -54,6 +54,16 @@ def test_a_reading_keeps_the_numbers_behind_its_verdict() -> None:
     assert reading == PreviewReading(red_before=0.0, red=1.0, changed=1.0)
 
 
+def test_a_faintly_red_building_is_refused() -> None:
+    """A blacksmith that read 0.0029 was clicked and nothing was built."""
+    assert PreviewReading(red_before=0.0, red=0.0029, changed=0.3).refused
+
+
+def test_a_building_with_stray_red_pixels_is_accepted() -> None:
+    """Buildings that were placed read up to 0.0002."""
+    assert PreviewReading(red_before=0.0, red=0.0002, changed=0.3).accepted
+
+
 _FARM = PreviewRegion.around(_SPOT, 50.0, 25.0, _SIZE, PreviewKind.OUTLINE)
 
 

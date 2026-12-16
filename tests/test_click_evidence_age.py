@@ -9,7 +9,7 @@ import pytest
 from gameplay_agent import executor as ex
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 
 @pytest.fixture
@@ -30,8 +30,8 @@ def _seen(cls: str, age: float, *, camera: int = 0) -> None:
             {
                 "id": "target",
                 "class": cls,
-                "bbox": (90, 90, 110, 110),
-                "center": (100, 100),
+                "bbox": (990, 690, 1010, 710),
+                "center": (1000, 700),
                 "confidence": 0.9,
                 "capture_id": 7,
                 "captured_at": time.monotonic() - age,
@@ -122,6 +122,68 @@ def test_a_villager_over_an_animal_is_not_clicked(ledger: ex.ActionLedger) -> No
     )
     target = ex._verified_villager_target()
     assert target is not None and target[0] == "lumberjack"
+
+
+def _view(capture: int, age: float, camera: int, entities: Sequence[dict[str, object]]) -> None:
+    ex.set_detected_entities(
+        [
+            {
+                **entity,
+                "capture_id": capture,
+                "captured_at": time.monotonic() - age,
+                "camera_revision": camera,
+            }
+            for entity in entities
+        ]
+    )
+
+
+def _two_views(*, camera_after: int = 0, also: Sequence[dict[str, object]] = ()) -> None:
+    """A confident villager walking 80 px in 0.8 s, and a weaker one chopping in
+    place. The second view also holds the objects `also`."""
+    _view(1, 0.9, 0, [_villager("walker", (900, 700), 0.95), _villager("chopper", (300, 700), 0.8)])
+    _view(
+        2,
+        0.1,
+        camera_after,
+        [_villager("walker", (980, 700), 0.95), _villager("chopper", (301, 700), 0.8), *also],
+    )
+
+
+def test_a_villager_standing_still_is_clicked_over_a_walking_one(
+    ledger: ex.ActionLedger,
+) -> None:
+    _two_views()
+    target = ex._verified_villager_target()
+    assert target is not None and target[0] == "chopper"
+
+
+def test_a_clear_villager_is_clicked_over_a_still_one_behind_a_soldier(
+    ledger: ex.ActionLedger,
+) -> None:
+    # Game 13: 28 builder clicks selected a spearman standing over the villager.
+    spearman = {"id": "spear", "class": "spearman_line", "bbox": (285, 680, 317, 722)}
+    _two_views(also=[spearman])
+    target = ex._verified_villager_target()
+    assert target is not None and target[0] == "walker"
+
+
+def test_a_clear_villager_is_clicked_over_a_still_farmer(ledger: ex.ActionLedger) -> None:
+    # Game 14: 7 builder clicks aimed at farmers that had stood still selected the
+    # farm, once the farmer walked on along its field.
+    farm = {"id": "farm", "class": "farm", "bbox": (220, 650, 380, 750)}
+    _two_views(also=[farm])
+    target = ex._verified_villager_target()
+    assert target is not None and target[0] == "walker"
+
+
+def test_after_the_camera_moves_no_villager_is_known_to_be_still(
+    ledger: ex.ActionLedger,
+) -> None:
+    ledger.camera_revision = 1
+    _two_views(camera_after=1)
+    target = ex._verified_villager_target()
+    assert target is not None and target[0] == "walker"
 
 
 def test_a_villager_click_lands_on_its_body(ledger: ex.ActionLedger) -> None:

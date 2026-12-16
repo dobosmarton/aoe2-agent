@@ -1,4 +1,4 @@
-"""Villager job inference + motion-robust selection.
+"""Villager job inference.
 
 The YOLO model emits one undifferentiated ``villager`` class, so "which villagers
 are on wood" is not something detection answers directly. This module infers each
@@ -7,25 +7,20 @@ villager's job from geometry — proximity to gatherable resources and drop-off 
 
   - ``infer_jobs`` / ``VillagerRoleModel``: per-villager job tags (single-frame and
     smoothed-over-frames), plus ``job_counts`` for LLM context.
-  - ``select_worker``: pick a worker of a given job to command. Selecting a
-    *moving* villager is the hard part; when per-track velocities are available
-    (from the Kalman tracker) we prefer the most stationary worker — a villager
-    chopping/mining sits near-still and is trivial to click.
+  - ``workers_of``: the villagers working one resource, for a move to another.
 
 Pure functions over ``DetectedEntity``-or-dict inputs (via ``entity_utils``); no
-detector, executor, or pyautogui coupling — the reassignment tool wires those in.
+detector, executor, or pyautogui coupling.
 """
 
 from __future__ import annotations
 
-import math
 from typing import Literal
 
 from .entity_utils import (
     CAMP_CLASS_BY_KIND,
     CLASSES_BY_KIND,
     RESOURCE_KINDS,
-    EntityAttrs,
     ResourceKind,
     dist,
     iter_attrs,
@@ -89,6 +84,11 @@ def infer_jobs(entities: list[object]) -> dict[str, VillagerJob]:
     return jobs
 
 
+def workers_of(entities: list[object], job: ResourceKind) -> frozenset[str]:
+    """Ids of the villagers whose job, judged by what they stand by, is `job`."""
+    return frozenset(villager for villager, found in infer_jobs(entities).items() if found == job)
+
+
 def gather_counts(counts: dict[VillagerJob, int]) -> dict[str, int]:
     """`job_counts` minus `idle`, which is not a resource to allocate toward."""
     return {kind: n for kind, n in counts.items() if kind != IDLE}
@@ -134,45 +134,3 @@ class VillagerRoleModel:
 
     def counts(self) -> dict[VillagerJob, int]:
         return job_counts(self._smoothed)
-
-
-# ---------------------------------------------------------------------------
-# Selection — pick a worker of a given job to command
-# ---------------------------------------------------------------------------
-
-
-def _speed(velocities: dict[str, tuple[float, float]] | None, vid: str) -> float:
-    if not velocities or vid not in velocities:
-        return math.inf  # unknown velocity sorts last so known-stationary wins
-    vx, vy = velocities[vid]
-    return math.hypot(vx, vy)
-
-
-def select_worker(
-    entities: list[object],
-    job: ResourceKind,
-    velocities: dict[str, tuple[float, float]] | None = None,
-) -> tuple[int, int] | None:
-    """Click point of a villager working `job`, or None when none is visible.
-
-    Prefers the most *stationary* worker when per-track velocities are supplied
-    (easiest to click); otherwise the one nearest its resource/camp (most solidly
-    "on the job").
-    """
-    all_anchors = _job_anchors(entities)
-    job_anchors = [pos for kind, pos in all_anchors if kind == job]
-    candidates = [
-        a
-        for a in iter_attrs(entities)
-        if a.class_name == "villager" and classify_job(a.center, all_anchors) == job
-    ]
-    if not candidates:
-        return None
-
-    def rank(a: EntityAttrs) -> tuple[float, float]:
-        speed = _speed(velocities, a.entity_id)
-        nearest_anchor = min((dist(a.center, p) for p in job_anchors), default=0.0)
-        return (speed, nearest_anchor)  # stationary first, then closest to the job
-
-    best = min(candidates, key=rank)
-    return (int(best.center[0]), int(best.center[1]))

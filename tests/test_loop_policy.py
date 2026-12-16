@@ -12,6 +12,7 @@ from gameplay_agent.goals import Goal, GoalManager
 from gameplay_agent.loops.context import LoopContext
 from gameplay_agent.loops.snapshot import Perception
 from gameplay_agent.memory import AgentMemory
+from gameplay_agent.policy.allocation import Allocation
 from gameplay_agent.policy.request import policy_request
 
 from tests.loop_fakes import FakeActuator, FakeSource
@@ -77,3 +78,10 @@ def test_a_view_seconds_old_still_offers_spatial_actions(
     """Game 2: a 1 s limit hid build and assign actions at 61% of decisions."""
     frame = Perception(tick=1, capture_id=4, spatial_captured_at=time.monotonic() - age)
     assert policy_request(_context(tmp_path), frame).state.spatial_valid is valid
+
+
+def test_the_state_carries_the_strategists_allocation(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    ctx.goal_manager.set_allocation(Allocation({"food": 2, "wood": 1}))
+    allocation = policy_request(ctx, Perception(tick=1)).state.allocation
+    assert allocation is not None and dict(allocation.targets) == {"food": 2, "wood": 1}

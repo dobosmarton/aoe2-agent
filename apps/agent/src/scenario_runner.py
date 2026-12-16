@@ -31,6 +31,7 @@ from .loops.source import GameActuator, Sighting
 from .memory import AgentMemory
 from .policy.advice import PolicyAdvice, readonly_probabilities
 from .policy.controller import AgentController
+from .reading_filter import ExactReadings
 from .window import NullBackend, use_backend
 
 if TYPE_CHECKING:
@@ -386,7 +387,7 @@ async def run_scenario_async(path: Path) -> ScenarioResult:
     steps = _steps(fixture.get("steps"))
     world = _ScriptedWorld(initial)
     # A scripted building stands complete the moment it is placed.
-    ledger = executor.ActionLedger(min_construction_seconds=0.0, min_age_up_seconds=0.0)
+    ledger = executor.ActionLedger(construction_time_scale=0.0, min_age_up_seconds=0.0)
     initial_buildings = initial.get("buildings", [])
     if not isinstance(initial_buildings, list) or not all(
         isinstance(item, str) for item in initial_buildings
@@ -417,7 +418,7 @@ async def run_scenario_async(path: Path) -> ScenarioResult:
             tempfile.TemporaryDirectory(prefix="agent-scenario-") as temporary,
         ):
             ctx = LoopContext(
-                memory=AgentMemory(),
+                memory=AgentMemory(resource_filter=ExactReadings()),
                 goal_manager=GoalManager(),
                 goal_logger=GoalLogger(Path(temporary)),
                 source=source,

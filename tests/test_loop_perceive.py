@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from typing import TYPE_CHECKING
 
@@ -244,7 +245,49 @@ def test_post_camera_refresh_replaces_old_targets_with_its_own_detection(
     assert [entity["id"] for entity in ex.get_detected_entities()] == ["new_sheep"]
 
 
-def test_selection_refresh_skips_object_detection(monkeypatch) -> None:
+def test_a_refreshed_selection_reaches_the_ledger_with_its_job(
+    tmp_path: Path, gates: None, monkeypatch: MonkeyPatch
+) -> None:
+    source = FakeSource()
+    ctx = dataclasses.replace(_context(tmp_path, source), ledger=ex.ActionLedger())
+
+    async def refreshed(_timings: TickTimings, *, selection_only: bool = False) -> SpatialRefresh:
+        del selection_only
+        return SpatialRefresh(
+            time.monotonic(), 0, True, selected_unit="villager", selected_job="wood"
+        )
+
+    monkeypatch.setattr(source, "capture_spatial", refreshed)
+
+    async def drive() -> None:
+        await perceive._refresh_spatial_once(ctx, ctx.frames.request_spatial_refresh())
+
+    _run(drive())
+    assert ctx.ledger is not None and ctx.ledger.selected_job == "wood"
+
+
+def test_selection_refresh_skips_object_detection(monkeypatch: MonkeyPatch) -> None:
+    refresh = _selection_refresh(monkeypatch, "town_center")
+    assert (refresh.spatial_valid, refresh.hud_readings, refresh.screenshot is not None) == (
+        True,
+        {"food": 150},
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "job"),
+    [("town_center", "town_center", None), ("lumberjack", "villager", "wood")],
+)
+def test_selection_refresh_reads_the_unit_and_its_job(
+    monkeypatch: MonkeyPatch, name: str, unit: str, job: str | None
+) -> None:
+    refresh = _selection_refresh(monkeypatch, name)
+    assert (refresh.selected_unit, refresh.selected_job) == (unit, job)
+
+
+def _selection_refresh(monkeypatch: MonkeyPatch, name: str) -> SpatialRefresh:
+    """A selection-only refresh with the selection panel naming `name`."""
     source = GameSource()
 
     async def detect(_capture: StreamCapture, _tick: int) -> tuple[RawSpatial, bytes]:
@@ -257,15 +300,11 @@ def test_selection_refresh_skips_object_detection(monkeypatch) -> None:
     monkeypatch.setattr(source, "_detect_with_screenshot", detect)
     monkeypatch.setattr(source, "_hud", hud)
     monkeypatch.setattr(
-        "gameplay_agent.loops.source.read_selected_unit_pixels",
-        lambda _pixels, _calibration: "town_center",
+        "gameplay_agent.loops.source.read_selection_name_pixels",
+        lambda _pixels, _calibration: name,
     )
 
-    refresh = _run(source.capture_spatial(TickTimings(), selection_only=True))
-    assert refresh.spatial_valid
-    assert refresh.selected_unit == "town_center"
-    assert refresh.hud_readings == {"food": 150}
-    assert refresh.screenshot is not None
+    return _run(source.capture_spatial(TickTimings(), selection_only=True))
 
 
 def test_selection_refresh_requests_critical_hud_mode(monkeypatch: MonkeyPatch) -> None:
@@ -289,7 +328,7 @@ def test_selection_refresh_requests_critical_hud_mode(monkeypatch: MonkeyPatch) 
 
     _install_stream_capture(monkeypatch, source, 3024, 1672)
     monkeypatch.setattr(source_module, "read_hud_pixels", read_hud)
-    monkeypatch.setattr(source_module, "read_selected_unit_pixels", selected_unit)
+    monkeypatch.setattr(source_module, "read_selection_name_pixels", selected_unit)
 
     _run(source.capture_spatial(TickTimings(), selection_only=True))
 
@@ -512,6 +551,66 @@ def test_stream_spatial_publications_continue_while_hud_is_slow(
     asyncio.run(asyncio.wait_for(drive(), timeout=2.0))
 
 
+def _passes_around_a_pause(tmp_path: Path, monkeypatch: MonkeyPatch) -> tuple[list[str], list[str]]:
+    """The background passes started while perception was paused for three
+    captures, and all those started up to a second after the pause ended."""
+    source = GameSource()
+    ctx = _context(tmp_path, source)
+    started: list[str] = []
+    captures = 0
+
+    three_captures = asyncio.Event()
+
+    async def capture(*, after: float | None = None) -> StreamCapture:
+        del after
+        nonlocal captures
+        captures += 1
+        if captures >= 3:
+            three_captures.set()
+        pixels = NativeCapture(bytes(64 * 36 * 3), 64, 36, time.monotonic(), (0, 0, 64, 36))
+        return StreamCapture(pixels, captures, 0, 0, 0, 0, 0)
+
+    async def detect(_frame: StreamCapture, _tick: int) -> None:
+        started.append("detect")
+
+    async def hud(_frame: StreamCapture, _tick: int) -> None:
+        started.append("hud")
+
+    async def playable(_ctx: LoopContext) -> bool:
+        return True
+
+    monkeypatch.setattr(source, "capture_stream", capture)
+    monkeypatch.setattr(source, "detect_stream", detect)
+    monkeypatch.setattr(source, "read_stream_hud", hud)
+    monkeypatch.setattr(perceive, "_wait_until_playable", playable)
+
+    async def drive() -> tuple[list[str], list[str]]:
+        with ctx.frames.background_paused():
+            loop = asyncio.create_task(perceive.perceive_loop(ctx))
+            await asyncio.wait_for(three_captures.wait(), timeout=1.0)
+            paused = list(started)
+        deadline = time.monotonic() + 1.0
+        while {"detect", "hud"} - set(started) and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        ctx.request_stop("test_complete")
+        await asyncio.wait_for(loop, timeout=1.0)
+        return paused, started
+
+    return asyncio.run(drive())
+
+
+def test_paused_perception_starts_no_background_pass(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    paused, _resumed = _passes_around_a_pause(tmp_path, monkeypatch)
+    assert paused == []
+
+
+def test_background_passes_resume_after_the_pause(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    _paused, resumed = _passes_around_a_pause(tmp_path, monkeypatch)
+    assert {"detect", "hud"} <= set(resumed)
+
+
 def test_stream_shutdown_drains_started_inference(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     source = GameSource()
     ctx = _context(tmp_path, source)
@@ -581,6 +680,33 @@ def test_a_hud_reading_reaches_the_game_state(tmp_path, gates) -> None:
     assert _read_hud(tmp_path).memory.game_state.resources.get("wood") == 250
 
 
+def test_a_jumped_reading_does_not_reach_the_game_state(tmp_path, gates) -> None:
+    # Game 13: 4,383 food read as 35 for a moment.
+    ctx = _context(tmp_path, FakeSource([]))
+    revision = ex._build_gates.input_revision
+    for second, food in enumerate((4383, 35)):
+        perceive.sync_world_state(
+            ctx.memory,
+            ctx.goal_manager,
+            {"food": food},
+            captured_at=float(second),
+            input_revision=revision,
+        )
+    assert ctx.memory.game_state.resources["food"] == 4383
+
+
+@pytest.mark.parametrize(
+    ("frame", "read_at"),
+    [
+        (Perception(hud_captured_at=5.0, captured_at=9.0), 5.0),
+        (Perception(captured_at=9.0), 9.0),
+    ],
+    ids=["hud_from_an_earlier_capture", "hud_from_this_capture"],
+)
+def test_a_frames_hud_is_timed_by_its_own_capture(frame: Perception, read_at: float) -> None:
+    assert frame.hud_read_at == read_at
+
+
 def test_capture_crossing_input_cannot_replace_observed_hud(tmp_path, gates) -> None:
     ctx = _context(
         tmp_path,
@@ -590,6 +716,33 @@ def test_capture_crossing_input_cannot_replace_observed_hud(tmp_path, gates) -> 
     _run(perceive.perceive_once(ctx, tick=1))
     assert ctx.memory.game_state.resources["food"] == before
     assert ctx.frames.latest() is None
+
+
+def _late_reading_after_refresh(tmp_path) -> LoopContext:
+    """A go-to press, its refresh, then OCR of a capture taken before the press."""
+    gates = ex._build_gates
+    ctx = _context(tmp_path, FakeSource([]))
+    gates.note_camera_input()
+    perceive.sync_world_state(
+        ctx.memory,
+        ctx.goal_manager,
+        {"food": 300},
+        captured_at=0.0,
+        input_revision=gates.input_revision,
+    )
+    late = Perception(hud_readings={"food": 120}, input_revision=gates.input_revision - 1)
+    perceive._publish_hud(ctx, 2, Sighting(late))
+    return ctx
+
+
+def test_a_reading_from_before_the_refresh_keeps_the_purchase_baseline(tmp_path, gates) -> None:
+    _late_reading_after_refresh(tmp_path)
+    assert ex._build_gates.resources_current()
+
+
+def test_a_reading_from_before_the_refresh_cannot_replace_its_resources(tmp_path, gates) -> None:
+    ctx = _late_reading_after_refresh(tmp_path)
+    assert ctx.memory.game_state.resources["food"] == 300
 
 
 def test_a_hud_reading_reaches_the_build_gates(tmp_path, gates) -> None:

@@ -10,15 +10,22 @@ from typing import TYPE_CHECKING
 
 from .entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS
 from .policy.allocation import gatherable_kinds
-from .policy.catalog import AGE_ORDER, AGE_UPS, BY_ID, SPECS
+from .policy.catalog import (
+    AGE_ORDER,
+    AGE_UPS,
+    BY_ID,
+    POPULATION_LIMIT,
+    PURCHASE_KINDS,
+    SPECS,
+    age_reached,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .policy.catalog import ActionSpec, Resource
+    from .policy.catalog import ActionSpec, Cost, Resource
     from .policy.state import PolicyState
 
-_PLANNED_KINDS = frozenset({"build", "train", "research"})
 _UNREAD = "not read"
 
 
@@ -32,14 +39,20 @@ def strategist_brief(state: PolicyState, recent_failures: Sequence[str]) -> str:
         _age_gap_line(state),
         "",
         "## Actions the agent can take in this age",
-        *_rule_lines(state.age),
+        *_rule_lines(state),
     ]
     return "\n".join(sections)
 
 
 def _situation_lines(state: PolicyState, recent_failures: Sequence[str]) -> list[str]:
-    lines = [_villager_line(state), _population_line(state)]
+    lines = [
+        _civilization_line(state),
+        _villager_line(state),
+        _population_line(state),
+        _army_line(state),
+    ]
     lines.append(f"Buildings standing: {_names(state.buildings_seen)}.")
+    lines.append(f"Researched: {_names(state.researched | state.research_purchases)}.")
     if state.building_purchases:
         lines.append(f"Paid for, not yet seen finished: {_names(state.building_purchases)}.")
     unpaid = state.pending_buildings - state.building_purchases
@@ -55,6 +68,17 @@ def _situation_lines(state: PolicyState, recent_failures: Sequence[str]) -> list
     return lines
 
 
+def _civilization_line(state: PolicyState) -> str:
+    civilization = state.civilization
+    unit = civilization.unique_unit
+    if unit is None:
+        return f"Civilization: {civilization.name}."
+    return (
+        f"Civilization: {civilization.name}. Its castle trains its unique unit "
+        f"(train_unique_unit), the {unit.facts()}"
+    )
+
+
 def _villager_line(state: PolicyState) -> str:
     if state.villagers is None:
         return "Villagers: count not read."
@@ -68,7 +92,18 @@ def _population_line(state: PolicyState) -> str:
         return "Population: not read."
     return (
         f"Population: {state.population}/{state.population_cap}, "
-        f"with {state.pending_population} more in production."
+        f"with {state.pending_population} more in production. "
+        f"The game never allows more than {POPULATION_LIMIT}, villagers and army together."
+    )
+
+
+def _army_line(state: PolicyState) -> str:
+    if state.military is None:
+        return "Military units: not read."
+    free = max(POPULATION_LIMIT - state.population, 0)
+    return (
+        f"Military units: {state.military} (population minus villagers). "
+        f"{free} population slots are left before the limit."
     )
 
 
@@ -77,7 +112,10 @@ def _age_gap_line(state: PolicyState) -> str:
     if not state.age_known or age_up is None:
         return "No further age to reach." if state.age_known else "Current age not read."
     spec = BY_ID[age_up.action_id]
-    costs = ", ".join(f"{price} {kind} (have {_banked(state, kind)})" for kind, price in spec.cost)
+    costs = ", ".join(
+        f"{price} {kind} (have {_banked(state, kind)})"
+        for kind, price in state.civilization.cost_of(spec)
+    )
     standing = state.buildings_seen & age_up.buildings
     missing = max(age_up.buildings_needed - len(standing), 0)
     verdict = "requirement met" if missing == 0 else f"{missing} more needed"
@@ -88,24 +126,29 @@ def _age_gap_line(state: PolicyState) -> str:
 
 
 def _banked(state: PolicyState, kind: Resource) -> int | str:
-    return getattr(state, kind) if kind in state.known_resources else _UNREAD
+    return state.banked(kind) if kind in state.known_resources else _UNREAD
 
 
 def _next_age(age: str) -> str:
     return AGE_ORDER[AGE_ORDER.index(age) + 1]
 
 
-def _rule_lines(age: str) -> list[str]:
-    allowed = AGE_ORDER[: AGE_ORDER.index(age) + 1] if age in AGE_ORDER else AGE_ORDER[:1]
+def _rule_lines(state: PolicyState) -> list[str]:
+    """Each purchase of this age and before that the civilization offers, with its
+    price. With the age unread, the Dark Age's."""
     return [
-        _rule_line(spec) for spec in SPECS if spec.kind in _PLANNED_KINDS and spec.age in allowed
+        _rule_line(spec, state.civilization.cost_of(spec))
+        for spec in SPECS
+        if spec.kind in PURCHASE_KINDS
+        and (spec.age == "Dark Age" or age_reached(state.age, spec.age))
+        and state.civilization.offers(spec)
     ]
 
 
-def _rule_line(spec: ActionSpec) -> str:
-    cost = ", ".join(f"{price} {kind}" for kind, price in spec.cost) or "free"
+def _rule_line(spec: ActionSpec, cost: Cost) -> str:
+    price = ", ".join(f"{amount} {kind}" for kind, amount in cost) or "free"
     needs = f"; needs {_names(spec.requires)}" if spec.requires else ""
-    return f"- {spec.id}: {cost}{needs}."
+    return f"- {spec.id}: {price}{needs}."
 
 
 def _names(items: frozenset[str]) -> str:

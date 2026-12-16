@@ -17,6 +17,7 @@ from typesafe_sdk import (
 
 from ..policy.advice import PolicyAdvice, readonly_probabilities
 from ..policy.allocation import ALLOCATION_FOCI, is_famine
+from ..policy.catalog import POPULATION_LIMIT
 from .policy import PolicyAdvisorError
 
 if TYPE_CHECKING:
@@ -127,7 +128,7 @@ def _questions(request: PolicyRequest) -> dict[str, Question]:
                 "Choose the single available named action that best advances `active_goals` "
                 "from the current `game` state. Every option is executable now. Choose `wait` "
                 "when spending now would delay a more important goal. Consider age progression, "
-                "basic military preparation, and recent failed actions."
+                "the army and its upgrades, and recent failed actions."
             ),
             criteria={
                 candidate.id: _candidate_description(candidate) for candidate in request.candidates
@@ -151,6 +152,8 @@ def _request_state(request: PolicyRequest) -> JSONContent:
                 "current": state.population if state.population_known else None,
                 "capacity": state.population_cap if state.population_known else None,
                 "villagers_observed": state.villagers,
+                "military_observed": state.military,
+                "limit": POPULATION_LIMIT,
                 "villagers_ordered": state.villagers_ordered,
                 "villagers_committed": state.pending_villagers,
                 "committed_unobserved": state.pending_population,
@@ -165,6 +168,9 @@ def _request_state(request: PolicyRequest) -> JSONContent:
             "known_resources": sorted(state.known_resources),
             "visible_classes": sorted(state.visible_classes),
             "villager_jobs": dict(state.villager_jobs),
+            "villager_targets": (
+                None if state.allocation is None else dict(state.allocation.targets)
+            ),
             "idle_villagers_present": state.idle_present,
         },
         "computed_signals": {

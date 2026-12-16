@@ -172,3 +172,49 @@ def test_selection_only_wins_over_skip_selection() -> None:
         return pipe.skip_selection(request)
 
     assert asyncio.run(run()) is False
+
+
+# ---------------------------------------------------------------------------
+# Pausing background perception
+# ---------------------------------------------------------------------------
+
+
+def test_background_passes_are_allowed_by_default() -> None:
+    assert FramePipe().background_allowed()
+
+
+def test_a_pending_refresh_allows_no_background_pass() -> None:
+    async def run() -> bool:
+        pipe = FramePipe()
+        pipe.request_spatial_refresh()
+        return pipe.background_allowed()
+
+    assert asyncio.run(run()) is False
+
+
+def test_a_paused_pipe_allows_no_background_pass() -> None:
+    pipe = FramePipe()
+    with pipe.background_paused():
+        assert not pipe.background_allowed()
+
+
+def test_background_passes_resume_after_the_pause() -> None:
+    pipe = FramePipe()
+    with pipe.background_paused():
+        pass
+    assert pipe.background_allowed()
+
+
+def test_a_pause_holds_until_the_last_of_two_ends() -> None:
+    pipe = FramePipe()
+    with pipe.background_paused():
+        with pipe.background_paused():
+            pass
+        assert not pipe.background_allowed()
+
+
+def test_a_reading_that_raises_still_ends_its_pause() -> None:
+    pipe = FramePipe()
+    with pytest.raises(RuntimeError), pipe.background_paused():
+        raise RuntimeError("the reading failed")
+    assert pipe.background_allowed()

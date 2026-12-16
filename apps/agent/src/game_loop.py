@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     import numpy as np
 
     from .game_profile import GameProfile
+    from .loops.snapshot import FramePipe
     from .overlay import DetectionOverlay
     from .providers.base import ChatWire
     from .providers.executor_provider import ExecutorProvider
@@ -33,6 +34,7 @@ from .executor import (
     bind_ledger,
     clear_refresh_callbacks,
     set_absolute_zoom,
+    set_background_pause_fn,
     set_command_button,
     set_modifier_map,
     set_placement_refresh_fn,
@@ -51,6 +53,7 @@ from .loops.perceive import perceive_loop, save_action_evidence
 from .loops.source import GameActuator, GameSource, frame_refresh
 from .memory import AgentMemory
 from .models import validate_actions
+from .policy.civilization import BASE_GAME, civilization_named
 from .providers.strategist import StrategistProvider, get_default_goals
 from .resource_ocr import warm_up_ocr
 from .screen import capture_pixels_after
@@ -305,7 +308,7 @@ async def game_loop(
             log.error("game_profile_unusable", problem=problem)
             _request_stop(ctx, memory, "game_profile")
             return memory
-        _use_profile(profile)
+        _use_profile(profile, ledger)
         ctx = _build_context(
             memory,
             use_detection=use_detection,
@@ -317,13 +320,7 @@ async def game_loop(
             profile=profile,
         )
         memory.latency = ctx.latency
-        # Perception owns captures; selection/HUD reads need not wait for YOLO.
-        refresh = frame_refresh(ctx.frames)
-        set_rescan_fn(refresh)
-        set_rescan_full_fn(refresh)
-        set_selection_refresh_fn(frame_refresh(ctx.frames, selection_only=True))
-        set_placement_refresh_fn(frame_refresh(ctx.frames, skip_selection=True))
-        set_preview_capture_fn(_capture_after)
+        _connect_executor(ctx.frames)
 
         memory.memories_loaded = list(provider.loaded_memory_titles)
         log.info(
@@ -417,19 +414,37 @@ async def _stop_warm_ups(warm_ups: list[asyncio.Task[None]]) -> None:
     await asyncio.gather(*warm_ups, return_exceptions=True)
 
 
+def _connect_executor(frames: FramePipe) -> None:
+    """Give the executor perception's refreshes, its capture and its pause.
+
+    Perception owns captures; selection/HUD reads need not wait for YOLO.
+    """
+    refresh = frame_refresh(frames)
+    set_rescan_fn(refresh)
+    set_rescan_full_fn(refresh)
+    set_selection_refresh_fn(frame_refresh(frames, selection_only=True))
+    set_placement_refresh_fn(frame_refresh(frames, skip_selection=True))
+    set_preview_capture_fn(_capture_after)
+    set_background_pause_fn(frames.background_paused)
+
+
 async def _capture_after(after: float) -> np.ndarray:
     """A frame drawn after `after`, captured off the event loop for the placement preview."""
     return await asyncio.to_thread(capture_pixels_after, after)
 
 
-def _use_profile(profile: GameProfile | None) -> None:
-    """Order units with the profile's mouse button, and log what the run uses."""
+def _use_profile(profile: GameProfile | None, ledger: ActionLedger) -> None:
+    """Apply the profile's mouse button and civilization, and log what the run uses."""
     command_button = profile.command_button if profile is not None else "right"
     set_command_button(command_button)
+    ledger.civilization = (
+        civilization_named(profile.civilization) if profile is not None else BASE_GAME
+    )
     log.info(
         "game_profile_loaded",
         path=str(config.game_profile_path) if config.game_profile_path else None,
         platform=profile.platform if profile is not None else None,
+        civilization=ledger.civilization.name,
         command_button=command_button,
         zoom_steps=profile.zoom_steps if profile is not None else 0,
     )

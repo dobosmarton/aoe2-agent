@@ -300,7 +300,8 @@ class BuildAction(BaseModel):
     )
     building_key: str = Field(
         description="Key within the menu. q: q=House w=Mill e=Mining Camp r=Lumber Camp "
-        "a=Farm s=Blacksmith t=Dock. w: q=Barracks w=Archery Range e=Stable. v: d=Market",
+        "a=Farm s=Blacksmith d=Market f=Monastery g=University. "
+        "w: q=Barracks w=Archery Range e=Stable r=Siege Workshop c=Castle",
     )
     intent: str = ""
 
@@ -321,7 +322,8 @@ class ResearchAction(BaseModel):
 
     type: Literal["research"]
     tech: str = Field(
-        description="castle_age, loom, wheelbarrow, horse_collar, double_bit_axe, gold_mining",
+        description="A technology or unit upgrade the catalog names, such as castle_age, loom, "
+        "wheelbarrow, bloodlines, cavalier or crossbowman",
     )
     intent: str = ""
 
@@ -339,10 +341,33 @@ class QueueVillagerAction(BaseModel):
 
 
 class TrainUnitAction(BaseModel):
-    """Train one catalogued military unit at its production building."""
+    """Train catalogued military units at their production building."""
 
     type: Literal["train_unit"]
-    unit: Literal["militia", "spearman", "archer", "skirmisher", "scout_cavalry", "knight"]
+    unit: Literal[
+        "militia",
+        "spearman",
+        "archer",
+        "skirmisher",
+        "scout_cavalry",
+        "knight",
+        "battering_ram",
+        "mangonel",
+        "scorpion",
+        "trebuchet",
+        "petard",
+        "unique_unit",
+    ]
+    intent: str = ""
+
+
+class ReadUniqueUnitAction(BaseModel):
+    """Select the castle and read its unique unit from the game's help panel.
+
+    The agent runs this itself once a castle stands; see policy/reading.py.
+    """
+
+    type: Literal["read_unique_unit"]
     intent: str = ""
 
 
@@ -350,6 +375,15 @@ class AssignIdleAction(BaseModel):
     """Select an idle worker, refresh the view, then resolve a resource there."""
 
     type: Literal["assign_idle"]
+    resource: Literal["food", "wood", "gold", "stone"]
+    intent: str = ""
+
+
+class ReassignAction(BaseModel):
+    """Click a villager working `source`, then send it to a `resource` target in view."""
+
+    type: Literal["reassign"]
+    source: Literal["food", "wood", "gold", "stone"]
     resource: Literal["food", "wood", "gold", "stone"]
     intent: str = ""
 
@@ -367,6 +401,8 @@ Action = (
     | QueueVillagerAction
     | TrainUnitAction
     | AssignIdleAction
+    | ReassignAction
+    | ReadUniqueUnitAction
     | DragAction
     | WaitAction
     | ScrollAction
@@ -397,6 +433,8 @@ _ACTION_TYPE_MAP: dict[str, type[Action]] = {
     "queue_villager": QueueVillagerAction,
     "train_unit": TrainUnitAction,
     "assign_idle": AssignIdleAction,
+    "reassign": ReassignAction,
+    "read_unique_unit": ReadUniqueUnitAction,
     "drag": DragAction,
     "wait": WaitAction,
     "scroll": ScrollAction,

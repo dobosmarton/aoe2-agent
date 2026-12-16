@@ -15,6 +15,7 @@ also stubbed so tests don't sleep or depend on a focused game window.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,8 @@ import gameplay_agent
 import numpy as np
 import pytest
 from gameplay_agent import executor as ex
+from gameplay_agent import resource_ocr
+from gameplay_agent.policy.catalog import RESEARCH
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -126,6 +129,7 @@ def fake_pyautogui(monkeypatch: pytest.MonkeyPatch, clock: _Clock) -> _FakePyaut
     ex._selection_refresh_fn = None
     ex._placement_refresh_fn = None
     ex._preview_capture_fn = None
+    ex._background_pause_fn = contextlib.nullcontext
     ex.reset_build_gates()
     original_observe_hud = ex.observe_hud
 
@@ -417,6 +421,111 @@ def test_idle_assignment_without_target_bounds_issues_no_right_click(
     assert not result.success
     assert "verified bounds" in result.detail
     assert "rightClick" not in fake_pyautogui.names()
+
+
+_WOOD_WORKER = {
+    "id": "chopper",
+    "class": "villager",
+    "center": (1210, 690),
+    "bbox": (1195, 660, 1225, 720),
+    "confidence": 0.9,
+}
+_TREE_BY_HIM = {
+    "id": "tree",
+    "class": "tree",
+    "center": (1250, 650),
+    "bbox": (1220, 580, 1280, 700),
+    "confidence": 0.9,
+}
+_GOLD = {
+    "id": "mine",
+    "class": "gold_mine",
+    "center": (1700, 900),
+    "bbox": (1640, 860, 1760, 940),
+    "confidence": 0.9,
+}
+# A surer box than the wood worker's, at a job no move takes from.
+_SHEPHERD = {
+    **_WOOD_WORKER,
+    "id": "herder",
+    "center": (410, 690),
+    "bbox": (395, 660, 425, 720),
+    "confidence": 0.99,
+}
+_SHEEP = {
+    **_TREE_BY_HIM,
+    "id": "sheep",
+    "class": "sheep",
+    "center": (450, 650),
+    "bbox": (430, 630, 470, 670),
+}
+
+
+def _move_a_wood_worker_to_gold(
+    monkeypatch: pytest.MonkeyPatch, role: str, *, wood_workers: int = 5, read_after: int = 0
+) -> ex.ActionResult:
+    """Run the move with the selection panel naming the clicked villager `role`.
+
+    `read_after`: how many inputs before the last one the selection was read.
+    """
+    workers = {"food": 3, "wood": wood_workers, "gold": 0, "stone": 0}
+    ex.observe_hud(10, 15, {"food": 200}, idle_present=False, worker_counts=workers)
+    ex._detected_entities = [_SHEPHERD, _SHEEP, _WOOD_WORKER, _TREE_BY_HIM, _GOLD]
+
+    async def read_selection() -> bool:
+        ledger = ex.current_ledger()
+        ledger.selected_unit = "villager"
+        ledger.selected_job = resource_ocr.villager_job(role)
+        ledger.selected_at_revision = ledger.input_revision - read_after
+        return True
+
+    async def fresh_view() -> bool:
+        return True
+
+    ex.set_placement_refresh_fn(_publishing_refresh(fresh_view))
+    ex.set_selection_refresh_fn(read_selection)
+    monkeypatch.setattr(ex, "RESCAN_SETTLE_DELAY", 0.0)
+    return _run(ex.execute_action({"type": "reassign", "source": "wood", "resource": "gold"}))
+
+
+def test_a_wood_worker_is_clicked_where_it_stands_and_sent_to_gold(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _move_a_wood_worker_to_gold(monkeypatch, "lumberjack")
+    assert [call[:2] for call in fake_pyautogui.calls if call[0] in {"click", "rightClick"}] == [
+        ("click", (1210, 681)),  # On its body, above the box centre (targeting.click_point).
+        ("rightClick", (1700, 900)),
+    ]
+
+
+def test_a_moved_worker_is_settled_against_its_old_resource(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _move_a_wood_worker_to_gold(monkeypatch, "lumberjack")
+    pending = ex.current_ledger().pending_assignment
+    assert pending is not None
+    assert (pending.action, pending.source, pending.source_workers_before) == (
+        "reassign_to_gold",
+        "wood",
+        5,
+    )
+
+
+@pytest.mark.parametrize(
+    ("role", "read_after"), [("farmer", 0), ("lumberjack", 1)], ids=["other_job", "stale_read"]
+)
+def test_a_villager_not_proven_a_wood_worker_gets_no_order(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch, role: str, read_after: int
+) -> None:
+    result = _move_a_wood_worker_to_gold(monkeypatch, role, read_after=read_after)
+    assert (result.success, "rightClick" in fake_pyautogui.names()) == (False, False)
+
+
+def test_no_worker_is_clicked_when_the_hud_shows_none_on_its_resource(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _move_a_wood_worker_to_gold(monkeypatch, "lumberjack", wood_workers=0)
+    assert "click" not in fake_pyautogui.names()
 
 
 def test_idle_assignment_fails_when_the_worker_remains_idle(
@@ -1019,7 +1128,7 @@ def test_pending_placement_purchase_needs_visual_completion(
     assert ex.build_rejection("a") is not None  # purchase is not construction
     ex.record_observed_buildings([("mill_new", "mill")])
     assert ex.build_rejection("a") is not None  # a fresh sighting is the foundation
-    clock.advance(ex._MIN_CONSTRUCTION_SECONDS)
+    clock.advance(ex._construction_seconds("mill"))
     ex.record_observed_buildings([("mill_new", "mill")])
     assert ex.build_rejection("a") is None
 
@@ -1877,6 +1986,22 @@ def test_hotkeys_doc_matches_the_tech_table(name: str) -> None:
     assert rows, f"hotkeys.md has no row for {name}"
     assert f"| {goto} |" in rows[0]
     assert f"| {tech.research_key.upper()} |" in rows[0]
+
+
+@pytest.mark.parametrize("name", sorted(ex._TECHS))
+def test_hotkeys_doc_gives_the_catalog_price(name: str) -> None:
+    """A row's cost, and its age where the table has one, are the catalog's."""
+    spec = RESEARCH[name]
+    price = " + ".join(f"{amount} {kind}" for kind, amount in spec.cost)
+    cells = [cell.strip() for cell in _hotkeys_row(name).strip("|").split("|")]
+    expected = [price or "read from its help panel"]
+    if len(cells) == 6:
+        expected.append(spec.age)
+    assert cells[4:] == expected
+
+
+def _hotkeys_row(name: str) -> str:
+    return next(line for line in _hotkeys_md().splitlines() if line.startswith(f"| {name} |"))
 
 
 @pytest.mark.parametrize("name", sorted(ex._TECHS))

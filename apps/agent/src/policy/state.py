@@ -5,9 +5,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 from ..turn_timing import elapsed_ms
+from .civilization import BASE_GAME, Civilization
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
     from core import WorldState
 
     from ..memory import GameState
+    from .allocation import Allocation
+    from .catalog import Resource
 
 _NO_JOBS: Mapping[str, int] = MappingProxyType({})
 
@@ -51,6 +54,11 @@ class PolicyState:
     age_up_paid: frozenset[str] = frozenset()
     research_purchases: frozenset[str] = frozenset()
     researched: frozenset[str] = frozenset()
+    # Paid research whose research time has passed. Completion itself is never
+    # observed; this only says the next upgrade of its line may be in the panel.
+    research_time_elapsed: frozenset[str] = frozenset()
+    # What the player's civilization lacks or pays differently from the base game.
+    civilization: Civilization = BASE_GAME
     pending_actions: frozenset[str] = frozenset()
     suppressed_actions: frozenset[str] = frozenset()
     reserved_resources: Mapping[str, int] = field(default_factory=_no_jobs)
@@ -67,6 +75,9 @@ class PolicyState:
     idle_count: int | None = None
     idle_streak: int = 0
     villager_jobs: Mapping[str, int] = field(default_factory=_no_jobs)
+    # The villagers wanted on each resource, with the famine and bank overrides
+    # applied; None where no allocation is known, as in the executor's own checks.
+    allocation: Allocation | None = None
     turn: int = 0
     captured_at: float = field(default_factory=time.monotonic)
 
@@ -80,6 +91,36 @@ class PolicyState:
     def age_ms(self) -> float:
         """Milliseconds since this snapshot was taken."""
         return elapsed_ms(self.captured_at)
+
+    @property
+    def military(self) -> int | None:
+        """Army units in the population, or None while either count is unread."""
+        if not self.population_known or self.villagers is None:
+            return None
+        return military_count(self.population, self.villagers)
+
+    def banked(self, kind: Resource) -> int:
+        """The HUD amount of one resource."""
+        match kind:
+            case "food":
+                return self.food
+            case "wood":
+                return self.wood
+            case "gold":
+                return self.gold
+            case "stone":
+                return self.stone
+            case _:
+                assert_never(kind)
+
+    def uncommitted(self, kind: Resource) -> int:
+        """What is banked of one resource and not yet owed to an unsettled purchase."""
+        return self.banked(kind) - self.reserved_resources.get(kind, 0)
+
+
+def military_count(population: int, villagers: int) -> int:
+    """Army units: everything in the population that is not a villager."""
+    return max(population - villagers, 0)
 
 
 def _as_int(value: object) -> int:

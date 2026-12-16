@@ -9,6 +9,7 @@ import structlog
 
 from .entity_utils import extract_attrs
 from .memory import AGE_SCORES, AgentMemory, GameState
+from .policy.state import military_count
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,7 +57,9 @@ class Goal:
 
     name: str
     type: Literal["local", "global"]
-    metric: str  # observed villagers/workers, population, resources, or age
+    metric: (
+        str  # observed villagers/workers, population, military, resources, age, or a named thing
+    )
     target: int | float | str  # Numeric for resource/pop goals, string for "Feudal Age"
     priority: int  # 1-10 (10 = most urgent)
     created_turn: int
@@ -64,6 +67,15 @@ class Goal:
     progress: float = 0.0  # 0.0 to 1.0
     completed: bool = False
     failed: bool = False
+
+
+def _share(count: float, target: int | float | str) -> float:
+    """Progress toward a numeric target; none toward a target of zero or less.
+
+    Raises ValueError for a target that isn't a number.
+    """
+    goal = float(target)
+    return count / goal if goal > 0 else 0.0
 
 
 class GoalManager:
@@ -145,28 +157,41 @@ class GoalManager:
             if metric == "population":
                 if observed_keys is not None and "population" not in observed_keys:
                     return None
-                return state.population / float(target) if float(target) > 0 else 0.0
+                return _share(state.population, target)
 
             if metric == "villagers":
                 if state.villagers is None or (
                     observed_keys is not None and "villagers" not in observed_keys
                 ):
                     return None
-                return state.villagers / float(target) if float(target) > 0 else 0.0
+                return _share(state.villagers, target)
+
+            if metric == "military":
+                if state.villagers is None or (
+                    observed_keys is not None and not {"population", "villagers"} <= observed_keys
+                ):
+                    return None
+                return _share(military_count(state.population, state.villagers), target)
 
             if metric.endswith("_workers"):
                 kind = metric.removesuffix("_workers")
                 count = state.worker_counts.get(kind)
                 if count is None or (observed_keys is not None and metric not in observed_keys):
                     return None
-                return count / float(target) if float(target) > 0 else 0.0
+                return _share(count, target)
 
             if metric in ("food", "wood", "gold", "stone"):
                 if observed_keys is not None and metric not in observed_keys:
                     return None
-                return state.resources.get(metric, 0) / float(target) if float(target) > 0 else 0.0
+                return _share(state.resources.get(metric, 0), target)
         except (ValueError, TypeError):
             return 0.0
+
+        if metric == "building":
+            return float(target in state.buildings_seen)
+
+        if metric == "research":
+            return float(target in state.research_paid)
 
         if metric == "age" and isinstance(target, str):
             if observed_keys is not None and "age" not in observed_keys:

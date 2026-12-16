@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from gameplay_agent.policy.advice import PolicyGoal, PolicyRequest
+from gameplay_agent.policy.allocation import Allocation
 from gameplay_agent.policy.candidates import feasible_candidates
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.providers.policy import PolicyAdvisorError
@@ -174,3 +175,20 @@ def test_client_is_closed_at_the_lifecycle_boundary() -> None:
     asyncio.run(advisor.aclose())
 
     assert client.closed
+
+
+@pytest.mark.parametrize(
+    ("allocation", "targets"),
+    [(None, None), (Allocation({"food": 2, "wood": 1}), {"food": 2, "wood": 1})],
+    ids=["unknown", "known"],
+)
+def test_jev_sees_the_villager_targets_in_force(
+    allocation: Allocation | None, targets: dict[str, int] | None
+) -> None:
+    client = FakeTypeSafeClient(_response(action="wait"))
+    advisor = TypeSafePolicyAdvisor(
+        api_key="unused", model="jev-1.13.0", timeout_seconds=2.0, client=client
+    )
+    _ = asyncio.run(advisor.advise(_request(PolicyState(allocation=allocation))))
+    game = _as_mapping(_as_mapping(client.calls[0][0])["game"])
+    assert game["villager_targets"] == targets

@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from .executor import ActionLedger
 
 from .policy.state import PolicyState
+from .reading_filter import ReadingFilter, ReadingGate
 from .turn_timing import ACT_LOOP, PERCEIVE_LOOP, TURN_LOOP, LatencySnapshot
 
 
@@ -74,6 +75,8 @@ class GameState:
     # (build the lumber camp) and gates the age-up press on the two-building
     # requirement (run 6, F-26).
     buildings_seen: frozenset[str] = frozenset()
+    # Technologies and unit upgrades the HUD showed paid for, copied the same way.
+    research_paid: frozenset[str] = frozenset()
     # Villagers ordered this game (incl. the starting 4) — copied once per
     # iteration from the executor's order ledger. The reactive queue gates on
     # this, NOT on population: orders lead the delivered HUD population by the
@@ -144,16 +147,21 @@ class MetricsSnapshot(TypedDict):
 class AgentMemory:
     """Manages agent memory across turns."""
 
-    def __init__(self, working_memory_size: int = 10) -> None:
+    def __init__(
+        self, working_memory_size: int = 10, resource_filter: ReadingGate | None = None
+    ) -> None:
         """
         Initialize memory system.
 
         Args:
             working_memory_size: Number of recent turns to keep in working memory
+            resource_filter: What lets resource readings in; by default a large
+                jump waits until it has held steady
         """
         self.working_memory: deque[Turn] = deque(maxlen=working_memory_size)
         self.episode_summary: str = ""
         self.game_state = GameState()
+        self.resource_filter: ReadingGate = resource_filter or ReadingFilter()
         self.turn_count: int = 0
 
         # Cumulative metrics for autoresearch scoring

@@ -30,7 +30,12 @@ from ..entity_snapshot import snapshot_entities
 from ..entity_utils import build_entity_summary
 from ..executor import execute_actions
 from ..providers.strategist import read_hud_pixels
-from ..resource_ocr import calibration_for, read_selected_unit_pixels
+from ..resource_ocr import (
+    calibration_for,
+    read_selection_name_pixels,
+    role_as_class,
+    villager_job,
+)
 from ..screen import NativeCapture, capture_native
 from ..tracking import Tracking, make_tracking
 from ..turn_timing import TickTimings
@@ -515,10 +520,10 @@ class GameSource:
         async def selected() -> str | None:
             if calibration is None:
                 return None
-            return await asyncio.to_thread(read_selected_unit_pixels, pixels.pixels(), calibration)
+            return await asyncio.to_thread(read_selection_name_pixels, pixels.pixels(), calibration)
 
         if selection_only:
-            hud_readings, selected_unit, screenshot = await asyncio.gather(
+            hud_readings, selected_name, screenshot = await asyncio.gather(
                 self._hud(pixels, 0, timings), selected(), asyncio.to_thread(pixels.jpeg)
             )
             entities: tuple[EntitySnapshot, ...] | None = None
@@ -526,12 +531,12 @@ class GameSource:
             observed_camera_revision = capture.camera_revision
         else:
             if skip_selection:
-                selected_unit = None
+                selected_name = None
                 hud_readings, (raw, screenshot) = await asyncio.gather(
                     self._hud(pixels, 0, timings), self._detect_with_screenshot(capture, 0)
                 )
             else:
-                hud_readings, selected_unit, detected = await asyncio.gather(
+                hud_readings, selected_name, detected = await asyncio.gather(
                     self._hud(pixels, 0, timings),
                     selected(),
                     self._detect_with_screenshot(capture, 0),
@@ -552,6 +557,7 @@ class GameSource:
             observed_camera_revision = (
                 sighting.frame.camera_revision if sighting is not None else capture.camera_revision
             )
+        selected_unit = role_as_class(selected_name)
         spatial_valid = self._ledger is None or (
             self._ledger.camera_revision == observed_camera_revision
         )
@@ -563,6 +569,7 @@ class GameSource:
             input_revision=capture.input_revision,
             spatial_valid=spatial_valid,
             selected_unit=selected_unit,
+            selected_name=selected_name,
             selection_only=selection_only,
         )
         return SpatialRefresh(
@@ -571,6 +578,7 @@ class GameSource:
             spatial_valid=spatial_valid,
             hud_readings=hud_readings,
             selected_unit=selected_unit,
+            selected_job=villager_job(selected_name),
             screenshot=screenshot,
             entities=entities,
             sighting=sighting,

@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeAlias, cast
 
-from ..entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
-from .allocation import gatherable_kinds
-from .catalog import AGE_ORDER, AGE_UPS, BY_ID, SPECS, ActionSpec
+from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
+from .allocation import gatherable_kinds, move_source
+from .catalog import AGE_UPS, BY_ID, POPULATION_LIMIT, RESEARCH, SPECS, ActionSpec, age_reached
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -26,7 +26,7 @@ def housing_needed(state: PolicyState) -> bool:
     """One TC needs a house when committed population leaves little room."""
     return (
         state.population_known
-        and 0 < state.population_cap < 200
+        and 0 < state.population_cap < POPULATION_LIMIT
         and state.population_cap - state.population - state.pending_population <= _HOUSE_HEADROOM
     )
 
@@ -50,16 +50,17 @@ def eligible(spec: ActionSpec, state: PolicyState) -> bool:
         return True
     if spec.id in state.pending_actions or spec.id in state.suppressed_actions:
         return False
+    if not state.civilization.offers(spec):
+        return False
     if not state.age_known and (spec.kind == "research" or spec.age != "Dark Age"):
         return False
-    if state.age not in AGE_ORDER or AGE_ORDER.index(state.age) < AGE_ORDER.index(spec.age):
+    if not age_reached(state.age, spec.age):
         return False
     if not spec.requires.issubset(state.buildings_seen):
         return False
     if any(
-        kind not in state.known_resources
-        or getattr(state, kind) - state.reserved_resources.get(kind, 0) < price
-        for kind, price in spec.cost
+        kind not in state.known_resources or state.uncommitted(kind) < price
+        for kind, price in state.civilization.cost_of(spec)
     ):
         return False
 
@@ -88,6 +89,8 @@ def eligible(spec: ActionSpec, state: PolicyState) -> bool:
             return False
         if spec.id in _AGE_UP_IDS and not _age_up_ready(spec.id, state):
             return False
+        if spec.after and not _line_reached(spec.after, state):
+            return False
     if spec.kind == "train" and (
         not state.population_known
         or state.population_cap <= 0
@@ -105,7 +108,39 @@ def eligible(spec: ActionSpec, state: PolicyState) -> bool:
             return False
         if not GATHER_CLASSES_BY_KIND[cast("ResourceKind", spec.subject)] & state.visible_classes:
             return False
+    if spec.kind == "reassign" and (
+        not state.spatial_valid
+        or state.assignment_pending
+        or _reassignment_source(cast("ResourceKind", spec.subject), state) is None
+    ):
+        return False
     return spec.kind != "handoff" or state.own_army_present
+
+
+def _line_reached(earlier: str, state: PolicyState) -> bool:
+    """Whether research `earlier` is done, or the civilization got it free: either
+    way the next upgrade of its line takes its slot."""
+    return earlier in state.research_time_elapsed or RESEARCH[earlier].id in state.civilization.free
+
+
+def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKind | None:
+    """The resource a working villager moved to `target` comes from, or None.
+
+    The allocation in force decides whether a move is due (`move_source`). Both ends
+    must be in view: a villager by its source's resource to click, and a `target`
+    to send it to. Every worker count must be read, or a share could not be judged.
+    """
+    kinds = gatherable_kinds(state.age)
+    if (
+        state.allocation is None
+        or target not in kinds
+        or any(kind not in state.villager_jobs for kind in kinds)
+        or "villager" not in state.visible_classes
+        or not GATHER_CLASSES_BY_KIND[target] & state.visible_classes
+    ):
+        return None
+    in_view = [kind for kind in kinds if CLASSES_BY_KIND[kind] & state.visible_classes]
+    return move_source(state.allocation, state.villager_jobs, target, in_view)
 
 
 _AGE_UP_IDS = frozenset(age_up.action_id for age_up in AGE_UPS.values())
@@ -122,7 +157,7 @@ def _age_up_ready(action_id: str, state: PolicyState) -> bool:
 
 
 def feasible_candidates(state: PolicyState) -> tuple[ActionCandidate, ...]:
-    return tuple(candidate_for(spec) for spec in SPECS if eligible(spec, state))
+    return tuple(candidate_for(spec, state) for spec in SPECS if eligible(spec, state))
 
 
 def find_candidate(
@@ -131,8 +166,9 @@ def find_candidate(
     return next((candidate for candidate in candidates if candidate.id == candidate_id), None)
 
 
-def candidate_for(spec: ActionSpec) -> ActionCandidate:
+def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
     commands: tuple[dict[str, object], ...]
+    description = state.civilization.description_of(spec)
     if spec.kind == "build":
         commands = (
             {
@@ -152,19 +188,29 @@ def candidate_for(spec: ActionSpec) -> ActionCandidate:
         )
     elif spec.kind == "assign":
         commands = ({"type": "assign_idle", "resource": spec.subject, "intent": spec.id},)
+    elif spec.kind == "reassign":
+        source = _reassignment_source(cast("ResourceKind", spec.subject), state)
+        if source is None:
+            raise ValueError(f"{spec.id} offered with no villager due to move")
+        description = f"{description} Now that is {source}."
+        commands = (
+            {"type": "reassign", "source": source, "resource": spec.subject, "intent": spec.id},
+        )
     else:
         commands = ()
     return ActionCandidate(
         id=spec.id,
-        description=spec.description,
-        cost=MappingProxyType(dict(spec.cost)),
+        description=description,
+        cost=MappingProxyType(dict(state.civilization.cost_of(spec))),
         actions=tuple(MappingProxyType(dict(command)) for command in commands),
     )
 
 
 def candidate_by_id(candidate_id: str, state: PolicyState) -> ActionCandidate | None:
     spec = BY_ID.get(candidate_id)
-    return candidate_for(spec) if spec is not None and eligible(spec, state) else None
+    if spec is None or not eligible(spec, state):
+        return None
+    return candidate_for(spec, state)
 
 
 __all__ = [

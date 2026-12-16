@@ -50,7 +50,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 
 def _construction_passes(clock: list[float]) -> None:
-    clock[0] += executor._MIN_CONSTRUCTION_SECONDS
+    clock[0] += executor._construction_seconds("mill")
 
 
 def test_purchase_baseline_survives_a_pre_spend_observation(
@@ -59,7 +59,7 @@ def test_purchase_baseline_survives_a_pre_spend_observation(
     executor.observe_hud(4, 10, {"wood": 250}, idle_present=True, input_revision=0)
     pending = executor._note_pending_placement("w")
     assert pending is not None
-    assert (pending.wood_before, pending.spend_revision) == (250, 1)
+    assert (pending.amount_before, pending.spend_revision) == (250, 1)
     assert ledger.reservations()["wood"] == 100
 
     # OCR finishes for an older screenshot after the operation was registered.

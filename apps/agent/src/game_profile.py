@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .policy.civilization import CIVILIZATION_NAMES
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,7 +40,8 @@ class GameProfile(BaseModel):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
-    civilization: Literal["Magyars"]
+    # The player's civilization, as the aoe2techtree data names it ("Magyars").
+    civilization: str
     # Recorded for comparison only: the screen reader can't recognize a map. The
     # detector works best on grassland, so a mostly green map plays best.
     map_name: str = Field(min_length=1)
@@ -64,6 +67,13 @@ class GameProfile(BaseModel):
     roster_verified: bool = False
     hotkeys_verified: bool = False
     ownership_verified: bool = False
+
+    @field_validator("civilization")
+    @classmethod
+    def validate_civilization(cls, name: str) -> str:
+        if name not in CIVILIZATION_NAMES:
+            raise ValueError(f"unknown civilization {name!r}")
+        return name
 
     @model_validator(mode="after")
     def validate_platform(self) -> GameProfile:
