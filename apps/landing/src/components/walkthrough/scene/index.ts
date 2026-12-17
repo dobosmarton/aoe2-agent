@@ -15,7 +15,7 @@ import { createPost, type Post } from "./post";
 import { applyPose, type CameraPose } from "./rig";
 import { createScreen, type Screen } from "./screen";
 import type { SpriteMeta } from "./sprites";
-import { buildTimeline, createState, TIMELINE_LENGTH, type Poses, type SceneState } from "./timeline";
+import { buildTimeline, createState, readCam, TIMELINE_LENGTH, type Poses, type SceneState } from "./timeline";
 import { createTracking } from "./track";
 import type { TurnData } from "./types";
 import type { TrackedVillager, VillagerCheck } from "./villagers";
@@ -29,6 +29,8 @@ export type SceneHandle = {
    * `stacked`: the caption sits under the scene (phones and tablets held upright).
    */
   setSafe: (area: SafeArea, layout?: { hero?: SafeArea; stacked?: boolean }) => void;
+  /** Resolves when the scene has drawn its warm-up frames and can replace the poster. */
+  shown: Promise<void>;
   dispose: () => void;
 };
 
@@ -86,14 +88,27 @@ const REDUCED_DPR = 1.5;
 const SLOW_FRAME = 0.026;
 const SLOW_FRAMES_BEFORE_FALLBACK = 60;
 // Frame pacing (see createFrameLoop).
-const ACTIVE_INTERVAL = 1000 / 60;
+// Shortest gap (ms) between two active frames: every refresh of a display up to 165 Hz,
+// every second one of a 240 Hz display.
+const ACTIVE_MIN_GAP = 5.5;
 const IDLE_INTERVAL = 1000 / 30;
+// An idle frame may come this much (ms) early: refreshes do not land on exact multiples.
+const IDLE_SLACK = 4;
 const REST_AFTER = 60_000;
 const POINTER_ACTIVE = 1500;
 // Scroll positions closer than this to the target count as settled.
 const SETTLED = 0.0005;
-// Seconds the map takes to open out of the dark on load.
-const INTRO = 1.8;
+// The first frames compile shaders and upload textures, and one of them can take some
+// hundred ms. The scene stays under the poster for these frames, and scene time starts
+// after them.
+const WARM_UP_FRAMES = 2;
+// Milliseconds the page takes to fade the scene in over the poster. The scene gives it
+// to globals.css as `--wt-reveal`, so the fade and the camera hold below stay in step.
+const REVEAL_FADE_MS = 600;
+// Seconds the camera holds the hero shot from the first frame: the fade, with a margin.
+// The poster is a still of that shot with no pointer lean, so the camera holds it until
+// the poster is gone.
+const REVEAL = REVEAL_FADE_MS / 1000 + 0.2;
 // The hero drifts and follows the pointer up to chapter 1, and again from here on, as
 // the last chapter hands back to the hero shot.
 const HERO_RETURN = 8.8;
@@ -635,8 +650,10 @@ type FrameLoop = {
   dispose: () => void;
 };
 
-// The scene draws only as often as it has to. Up to 60 fps while something moves on
-// purpose: the scroll position settling, the mouse leaning the camera, the intro.
+// The scene draws only as often as it has to. At the display's own rate while something
+// moves on purpose: the scroll position settling, the mouse leaning the camera, the
+// scene's reveal on load. A fixed 60 fps there would draw 45 fps on a 90 Hz display,
+// and half the refreshes of a 120 Hz one under captions that scroll at the full rate.
 // 30 fps while it only idles (villagers, clouds, drift), woken by a timer rather than
 // every display refresh. Nothing after a minute without input, off screen or in a
 // hidden tab; any input wakes it. Scene time only advances while it draws, so the
@@ -659,8 +676,7 @@ const createFrameLoop = (stage: HTMLElement, isActive: (now: number) => boolean,
 
     const active = isActive(now);
 
-    // A few ms of slack, so a 60 fps target on a 120 Hz display draws every second refresh.
-    if (lastFrame < 0 || now - lastFrame >= (active ? ACTIVE_INTERVAL : IDLE_INTERVAL) - 4) {
+    if (lastFrame < 0 || now - lastFrame >= (active ? ACTIVE_MIN_GAP : IDLE_INTERVAL - IDLE_SLACK)) {
       const delta = lastFrame < 0 ? 1 / 60 : Math.min(0.1, (now - lastFrame) / 1000);
 
       lastFrame = now;
@@ -804,8 +820,8 @@ const createActionFollow = (
 type CameraDirector = {
   /** The pose the camera took this frame. */
   pose: Readonly<CameraPose>;
-  /** Places the camera for this frame: the timeline's shot with its drift, pointer lean and intro, or the debug pose. */
-  place: (time: number, delta: number, progress: number, intro: number) => void;
+  /** Places the camera for this frame: the timeline's shot with its drift and pointer lean, or the debug pose. */
+  place: (time: number, delta: number, progress: number) => void;
   setDebugPose: (pose: Partial<CameraPose> | null) => void;
   hasDebugPose: () => boolean;
 };
@@ -827,9 +843,8 @@ const createCameraDirector = ({ camera, state, pointer, framing, size, small, st
   let debugPose: Partial<CameraPose> | null = null;
 
   // The hero drifts and follows the pointer; every other shot breathes a little and
-  // leans towards the pointer, so a held beat is never frozen. On load the camera
-  // settles in from a little wider and higher.
-  const animate = (time: number, hero: number, intro: number): void => {
+  // leans towards the pointer, so a held beat is never frozen.
+  const animate = (time: number, hero: number): void => {
     pose.az += hero * (Math.sin(time * 0.08) * 3 + pointer.sx * 3);
     pose.el += hero * pointer.sy * 1.5;
 
@@ -838,22 +853,24 @@ const createCameraDirector = ({ camera, state, pointer, framing, size, small, st
     pose.az += held * (Math.sin(time * 0.13) * 0.7 + pointer.sx * (small ? 0 : 1.1));
     pose.el += held * (Math.sin(time * 0.1 + 1.3) * 0.35 + pointer.sy * (small ? 0 : 0.5));
     pose.size *= 1 + hero * Math.sin(time * 0.11) * 0.03;
-    pose.size *= 1 + 0.14 * (1 - intro);
     follow(pose);
-    pose.el += 5 * (1 - intro);
   };
 
-  const place = (time: number, delta: number, progress: number, intro: number): void => {
+  const place = (time: number, delta: number, progress: number): void => {
     // The hero's drift and pointer lean fade out by chapter 1.
     const hero = THREE.MathUtils.clamp(1 - progress, 0, 1) + THREE.MathUtils.clamp(progress - HERO_RETURN, 0, 1);
 
-    pointer.sx = THREE.MathUtils.damp(pointer.sx, pointer.x, 3, delta);
-    pointer.sy = THREE.MathUtils.damp(pointer.sy, pointer.y, 3, delta);
+    // The lean starts from none once the poster is gone.
+    const lean = time < REVEAL ? 0 : 3;
 
-    Object.assign(pose, state.cam, debugPose ?? {});
+    pointer.sx = THREE.MathUtils.damp(pointer.sx, pointer.x, lean, delta);
+    pointer.sy = THREE.MathUtils.damp(pointer.sy, pointer.y, lean, delta);
+
+    readCam(state.cam, pose);
+    Object.assign(pose, debugPose ?? {});
 
     if (!debugPose) {
-      animate(time, hero, intro);
+      animate(time, hero);
     }
 
     applyPose(camera, pose, size.width / size.height, framing.fit());
@@ -994,6 +1011,8 @@ const createDebugHooks = ({ renderer, camera, size, inMind, toWorld, render, set
 export const mountScene = async ({ view, stage, assets, progress }: MountOptions): Promise<SceneHandle> => {
   const data: TurnData = turn;
 
+  stage.style.setProperty("--wt-reveal", `${REVEAL_FADE_MS}ms`);
+
   // Canvas text in the scene uses the site's mono face; wait for it.
   await document.fonts.ready;
 
@@ -1095,16 +1114,15 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   const renderGlass = createGlassRenderer(renderer, scene, game, mindRoot);
 
   const isActive = (now: number): boolean =>
-    scrubber.isSettling() || clock < INTRO + 0.2 || now - pointer.lastMouse < POINTER_ACTIVE || director.hasDebugPose();
+    scrubber.isSettling() || clock < REVEAL || now - pointer.lastMouse < POINTER_ACTIVE || director.hasDebugPose();
 
-  const updateParts = (time: number, intro: number): void => {
+  const updateParts = (time: number): void => {
     const dim = state.world.dim;
 
     overlays.cursorAt(state.world.cursor, ghostAt);
 
     world.update(time, camera, {
       light: 1 - 0.78 * dim,
-      open: intro,
       ghost: state.world.ghost,
       ghostX: ghostAt.x,
       ghostZ: ghostAt.z,
@@ -1122,10 +1140,20 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     mindRoot.visible = isMindVisible(state);
   };
 
+  let markShown = (): void => {};
+
+  const shown = new Promise<void>((resolve) => {
+    markShown = resolve;
+  });
+
   const render: Render = (delta, active) => {
     frames++;
     renderer.info.reset();
-    clock += delta;
+
+    if (frames > WARM_UP_FRAMES) {
+      clock += delta;
+      markShown();
+    }
 
     const time = clock;
 
@@ -1139,11 +1167,8 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     framing.setHeroWeight(1 - THREE.MathUtils.smoothstep(progress, HERO_FADE_START, HERO_FADE_END));
     framing.apply(size.width, size.height);
 
-    // On load the map opens out of the dark and the camera settles (expo out, 1.8 s).
-    const intro = 1 - Math.pow(2, -10 * Math.min(1, time / INTRO));
-
-    director.place(time, delta, progress, intro);
-    updateParts(time, intro);
+    director.place(time, delta, progress);
+    updateParts(time);
     writeStage(state);
     renderGlass(time, state.pane);
     setPostEffects(post, director.pose, state, mindRoot.visible);
@@ -1206,6 +1231,7 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       framing.apply(size.width, size.height);
       loop.wake();
     },
+    shown,
     dispose: () => {
       loop.dispose();
       resizeObserver.disconnect();

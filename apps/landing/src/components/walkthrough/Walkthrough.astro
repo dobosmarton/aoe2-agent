@@ -4,6 +4,8 @@
 // the scene (scene/timeline.ts). The articles are plain HTML, so the page reads the
 // same without JavaScript, with reduced motion or without WebGL: then the stage turns
 // into a banner and each chapter shows a still of its scene (data-mode="static").
+// On load the stage shows a still of the hero shot (the poster) where the scene will
+// draw that shot (data-placed), and the scene fades in over it once it draws (data-ready).
 import { ArrowRight } from "lucide-react";
 
 import { FIRST_PAGE } from "@/lib/taxonomy";
@@ -228,6 +230,13 @@ const pad = (n: number): string => String(n).padStart(2, "0");
     const fit = subjectFit(height, hero);
 
     stage?.style.setProperty("--wt-poster", `translate(${cx - width / 2}px, ${cy - height / 2}px) scale(${1 / fit})`);
+
+    // The poster shows from here on: before it is placed it would sit in the middle of
+    // the stage, then jump.
+    if (root) {
+      root.dataset.placed = "";
+    }
+
     scene?.setSafe(safe, { hero, stacked });
   };
 
@@ -370,8 +379,20 @@ const pad = (n: number): string => String(n).padStart(2, "0");
   window.addEventListener("scroll", syncHeader, { passive: true });
 
   if (root && stage && view && root.dataset.mode === "scene") {
-    // Smooth wheel scrolling while the scene runs; touch keeps the native feel.
-    lenis = new Lenis({ autoRaf: false, anchors: true, lerp: 0.1 });
+    // The scene follows the scroll position, so wheel steps would show as steps in the
+    // camera: Lenis smooths the wheel while the scroll still moves the scene. Past that
+    // point the page is plain reading, where a wheel that trails the hand by half a
+    // second feels slow, so the wheel scrolls natively there. A scroll that Lenis has
+    // in hand stays with it until it ends, or the two would pull against each other.
+    // Touch keeps the native feel everywhere.
+    const sceneFollowsScroll = (): boolean => root.getBoundingClientRect().bottom > window.innerHeight * 0.5;
+
+    lenis = new Lenis({
+      autoRaf: false,
+      anchors: true,
+      lerp: 0.1,
+      virtualScroll: ({ event }) => event.type !== "wheel" || sceneFollowsScroll() || lenis?.isScrolling === "smooth",
+    });
 
     for (const type of ["wheel", "click"]) {
       window.addEventListener(type, startPump, { passive: true, capture: true });
@@ -404,7 +425,11 @@ const pad = (n: number): string => String(n).padStart(2, "0");
           applySafe();
           last = -1;
           onScroll();
-          root.dataset.ready = "";
+
+          // The scene stays under the poster until it has drawn its first frames.
+          void handle.shown.then(() => {
+            root.dataset.ready = "";
+          });
         })
         .catch((error: unknown) => {
           console.warn("walkthrough: falling back to stills", error);

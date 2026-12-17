@@ -24,8 +24,15 @@ const STRIDE = 1.3;
 const FRAMES = 12;
 /** Work animation playback, frames per second. */
 const FPS = 12;
-/** Seconds at the drop site. */
+/** Seconds at the drop site: the load is handed over, then the villager turns round. */
 const DROP = 0.5;
+/** Seconds of `DROP` spent handing the load over, before the turn. */
+const HAND_OVER = 0.25;
+/** Facings the game stores for a unit (see `facingFor`). */
+const FACINGS = 16;
+const HALF_TURN = FACINGS / 2;
+/** A corner of a route is rounded over this much of the route (tiles) to each side of it. */
+const CORNER = 0.3;
 /** Path grid cell, in tiles. */
 const CELL = 0.25;
 /** A villager this close to a resource (tiles) is working it. */
@@ -86,19 +93,19 @@ const facingFor = (dx: number, dz: number): number => {
   // Ground to screen: right is x - z, down is (x + z) / 2.
   const angle = Math.atan2((dx + dz) / 2, dx - dz);
 
-  return ((Math.round(angle / (Math.PI / 8)) % 16) + 16) % 16;
+  return THREE.MathUtils.euclideanModulo(Math.round(angle / (Math.PI / HALF_TURN)), FACINGS);
 };
 
 /** The atlas keeps four facings for work animations and eight for carrying. */
 const WORK_FACINGS = [2, 6, 10, 14];
 
 const workFacing = (facing: number): number => {
-  const gap = (k: number): number => Math.min(Math.abs(k - facing), 16 - Math.abs(k - facing));
+  const gap = (k: number): number => Math.min(Math.abs(k - facing), FACINGS - Math.abs(k - facing));
 
   return WORK_FACINGS.reduce((best, k) => (gap(k) < gap(best) ? k : best), 2);
 };
 
-const carryFacing = (facing: number): number => (Math.round(facing / 2) * 2) % 16;
+const carryFacing = (facing: number): number => (Math.round(facing / 2) * 2) % FACINGS;
 
 const dist = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -480,8 +487,12 @@ const createRoutes = (placements: readonly Placement[], grid: PathGrid): Routes 
 /** Where a villager works and, when it was seen walking, the point of its route it was seen at. */
 type WorkPlan = { load: Load; work: Point; facing: number; via: Point | null };
 
-/** Work spot to drop site, with the distance to each point. */
-type Route = { points: Point[]; along: number[]; length: number };
+/**
+ * Work spot to drop site, with the distance to each point. `startShift` and
+ * `endShift`: how far the rounded route (see `placeAlong`) lies off its first and
+ * last point.
+ */
+type Route = { points: Point[]; along: number[]; length: number; startShift: Point; endShift: Point };
 
 type Job = {
   handle: SpriteHandle;
@@ -497,6 +508,8 @@ type Job = {
   offset: number;
   farm: Placement | null;
   phase: number;
+  /** Which way it turns round at the drop site: 1 clockwise on screen, -1 the other way. */
+  spin: 1 | -1;
   tracked: TrackedVillager;
 };
 
@@ -567,16 +580,6 @@ const gatherWork = (v: Placement, routes: Routes, grid: PathGrid, crowd: Map<Pla
   return { load, work, facing: workFacing(facingFor(resource.x - work.x, resource.z - work.z)), via };
 };
 
-const createRoute = (points: Point[]): Route => {
-  const along = [0];
-
-  for (let k = 1; k < points.length; k++) {
-    along.push(along[k - 1] + dist(points[k - 1], points[k]));
-  }
-
-  return { points, along, length: along[along.length - 1] };
-};
-
 /** Where in its loop a villager starts: at work, or where it was seen on its route. */
 const startOffset = (route: Route, via: Point | null, i: number, workTime: number): number => {
   if (via) {
@@ -591,37 +594,110 @@ const startOffset = (route: Route, via: Point | null, i: number, workTime: numbe
   return (i * 1.37) % workTime;
 };
 
-/** Puts `out` at distance d along the route and returns the leg it lies on. */
-const placeAlong = (route: Route, d: number, out: THREE.Vector3): [Point, Point] => {
+/** The route leg that distance d lies on, as the index of the leg's end point. */
+const legAt = (route: Route, d: number): number => {
   let k = 1;
 
   while (k < route.points.length - 1 && route.along[k] < d) {
     k++;
   }
 
+  return k;
+};
+
+/** Writes the point at distance d along the route's straight legs. Past either end, the end leg runs on. */
+const pointAlong = (route: Route, d: number, out: Point): void => {
+  const k = legAt(route, d);
   const a = route.points[k - 1];
   const b = route.points[k];
   const leg = route.along[k] - route.along[k - 1] || 1;
-  const t = THREE.MathUtils.clamp((d - route.along[k - 1]) / leg, 0, 1);
+  const t = (d - route.along[k - 1]) / leg;
 
-  out.set(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t);
-
-  return [a, b];
+  out.x = a.x + (b.x - a.x) * t;
+  out.z = a.z + (b.z - a.z) * t;
 };
 
-/** Position `s` along the route from the work spot; returns the facing. */
-const outboundAt = (route: Route, s: number, out: THREE.Vector3): number => {
-  const [a, b] = placeAlong(route, s, out);
+// Scratch points: one on the route, the rounded route, and the ends of the stretch it averages.
+const sample: Point = { x: 0, z: 0 };
+const mean: Point = { x: 0, z: 0 };
+const behind: Point = { x: 0, z: 0 };
+const ahead: Point = { x: 0, z: 0 };
 
-  return facingFor(b.x - a.x, b.z - a.z);
+/** Writes the mean of the route over `CORNER` to each side of distance d, with the end legs run on past the ends. */
+const meanAround = (route: Route, d: number, out: Point): void => {
+  const lo = d - CORNER;
+  const hi = d + CORNER;
+  const last = route.points.length - 1;
+  let x = 0;
+  let z = 0;
+
+  // A leg is straight, so its mean over a stretch is the point halfway along the stretch.
+  for (let k = legAt(route, lo); k <= last && route.along[k - 1] < hi; k++) {
+    const s0 = k === 1 ? lo : Math.max(lo, route.along[k - 1]);
+    const s1 = k === last ? hi : Math.min(hi, route.along[k]);
+
+    if (s1 <= s0) {
+      continue;
+    }
+
+    pointAlong(route, (s0 + s1) / 2, sample);
+    x += sample.x * (s1 - s0);
+    z += sample.z * (s1 - s0);
+  }
+
+  out.x = x / (2 * CORNER);
+  out.z = z / (2 * CORNER);
 };
 
-/** Position `s` along the route back from the drop site; returns the facing. */
-const returnAt = (route: Route, s: number, out: THREE.Vector3): number => {
-  const [a, b] = placeAlong(route, route.length - s, out);
+const createRoute = (points: Point[]): Route => {
+  const along = [0];
 
-  return facingFor(a.x - b.x, a.z - b.z);
+  for (let k = 1; k < points.length; k++) {
+    along.push(along[k - 1] + dist(points[k - 1], points[k]));
+  }
+
+  const route = { points, along, length: along[along.length - 1], startShift: { x: 0, z: 0 }, endShift: { x: 0, z: 0 } };
+  const first = points[0];
+  const last = points[points.length - 1];
+
+  meanAround(route, 0, route.startShift);
+  meanAround(route, route.length, route.endShift);
+
+  route.startShift.x -= first.x;
+  route.startShift.z -= first.z;
+  route.endShift.x -= last.x;
+  route.endShift.z -= last.z;
+
+  return route;
 };
+
+/**
+ * Puts `out` at distance d along the route and returns the facing of a villager that
+ * walks there towards the drop site. Corners are rounded: the position is the mean of
+ * the route over `CORNER` to each side, so a straight leg stays as it is and a corner
+ * becomes an arc that the facing turns through. A corner close to an end pulls the
+ * mean off that end; the route's shifts, blended along it, take that back, so the walk
+ * still starts and ends on the route's points.
+ */
+const placeAlong = (route: Route, d: number, out: THREE.Vector3): number => {
+  const { startShift, endShift, length } = route;
+  const t = length > 0 ? d / length : 0;
+
+  meanAround(route, d, mean);
+  out.set(mean.x - THREE.MathUtils.lerp(startShift.x, endShift.x, t), 0, mean.z - THREE.MathUtils.lerp(startShift.z, endShift.z, t));
+
+  // The direction of the walk: how the mean moves, less how the blended shift moves.
+  pointAlong(route, d - CORNER, behind);
+  pointAlong(route, d + CORNER, ahead);
+
+  const drift = length > 0 ? (2 * CORNER) / length : 0;
+
+  return facingFor(ahead.x - behind.x - (endShift.x - startShift.x) * drift, ahead.z - behind.z - (endShift.z - startShift.z) * drift);
+};
+
+/** Position `s` along the route back from the drop site; returns the facing, which is `placeAlong`'s turned round. */
+const returnAt = (route: Route, s: number, out: THREE.Vector3): number =>
+  (placeAlong(route, route.length - s, out) + HALF_TURN) % FACINGS;
 
 const updateJob = (job: Job, time: number): void => {
   const { handle, route } = job;
@@ -637,12 +713,22 @@ const updateJob = (job: Job, time: number): void => {
     handle.name = `vil${job.gender}_${job.task}_d${job.facing}`;
     handle.frame = Math.floor(time * FPS + job.phase * 10);
   } else if (cycleTime < job.workTime + walk + DROP) {
-    // Carrying the load to the drop site, then handing it over.
-    const walked = Math.min(cycleTime - job.workTime, walk) * SPEED;
-    const facing = outboundAt(route, walked, handle.anchor);
+    // Carrying the load to the drop site, handing it over, then turning round on the
+    // spot through the facings in between.
+    const sinceWork = cycleTime - job.workTime;
+    const walked = Math.min(sinceWork, walk) * SPEED;
+    const facing = placeAlong(route, walked, handle.anchor);
+    const turned = (sinceWork - walk - HAND_OVER) / (DROP - HAND_OVER);
 
-    handle.name = `vil${job.gender}_carry_${job.load}_d${carryFacing(facing)}`;
-    handle.frame = cycleTime - job.workTime < walk ? Math.floor((walked / STRIDE) * FRAMES) % FRAMES : 0;
+    if (turned > 0) {
+      const steps = Math.min(HALF_TURN, Math.floor(turned * HALF_TURN) + 1);
+
+      handle.name = `vil${job.gender}_walk_d${THREE.MathUtils.euclideanModulo(facing + job.spin * steps, FACINGS)}`;
+      handle.frame = 0;
+    } else {
+      handle.name = `vil${job.gender}_carry_${job.load}_d${carryFacing(facing)}`;
+      handle.frame = sinceWork < walk ? Math.floor((walked / STRIDE) * FRAMES) % FRAMES : 0;
+    }
   } else {
     // Walking back empty-handed.
     const walked = (cycleTime - job.workTime - walk - DROP) * SPEED;
@@ -681,7 +767,7 @@ export const createVillagers = (placements: readonly Placement[], corners: reado
     const handle = sprites.add(`vil${gender}_${task}_d${facing}`, work.x, 0, work.z, i * 3);
     const tracked = { anchor: handle.anchor, route: route.length, walking: false };
 
-    return { handle, gender, task, load, work, facing, route, workTime, offset, farm, phase: i * 0.77, tracked };
+    return { handle, gender, task, load, work, facing, route, workTime, offset, farm, phase: i * 0.77, spin: i % 2 === 0 ? -1 : 1, tracked };
   });
 
   const update = (time: number): void => {

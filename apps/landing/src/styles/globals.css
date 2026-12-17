@@ -1088,8 +1088,14 @@
 /* The poster stands in for the scene's first shot, which frames its subject by the
    view's height: keep the whole 16:9 still at the stage's height (cropping it to a
    portrait stage would leave a narrow strip), centred, then scale it to the shot.
-   It ends up smaller than the stage, so its edges fade into the backdrop, the way
-   the scene's map opens out of the dark. */
+   It ends up smaller than the stage, so its edges fade into the backdrop.
+
+   The handover, in three steps. The poster stays hidden until the page script has
+   placed it (data-placed), so it never shows in the middle of the stage and jumps.
+   The scene draws the same shot under it and fades in over it (data-ready): the
+   poster keeps its full opacity meanwhile, or the dark stage would show through both
+   halfway. Then the poster goes. The scene sets the fade time (--wt-reveal) before it
+   sets data-ready. */
 .wt[data-mode="scene"] .wt-poster {
   right: auto;
   left: 50%;
@@ -1102,10 +1108,25 @@
     linear-gradient(to right, transparent, #000 16%, #000 84%, transparent),
     linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent);
   mask-composite: intersect;
+  transition: opacity 300ms ease;
 }
 
-.wt[data-ready] .wt-poster {
+.wt[data-mode="scene"]:not([data-placed]) .wt-poster {
   opacity: 0;
+}
+
+.wt[data-mode="scene"] .wt-view {
+  opacity: 0;
+  transition: opacity var(--wt-reveal) ease;
+}
+
+.wt[data-mode="scene"][data-ready] .wt-view {
+  opacity: 1;
+}
+
+.wt[data-mode="scene"][data-ready] .wt-poster {
+  visibility: hidden;
+  transition: visibility 0s var(--wt-reveal);
 }
 
 /* Keeps the chapter text readable over the scene. */
@@ -1731,7 +1752,7 @@
 }
 
 /* Text placed in the 3D scene: screen-space labels (scene/labels.ts) that follow points
-   in the scene, on whole pixels at a fixed size. */
+   in the scene, on whole device pixels at a fixed size. */
 .wt-labels {
   position: absolute;
   inset: 0;

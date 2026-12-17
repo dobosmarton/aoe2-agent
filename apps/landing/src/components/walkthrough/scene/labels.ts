@@ -1,8 +1,8 @@
 import * as THREE from "three";
 
 // Text in the scene is real DOM in screen space: each label follows a point in the 3D
-// scene, is placed on whole pixels at a fixed type size (so it stays sharp at every
-// zoom), and can hang off its point on a hairline leader. Styles: `.wt3d-*` in
+// scene, is placed on whole device pixels at a fixed type size (so it stays sharp at
+// every zoom), and can hang off its point on a hairline leader. Styles: `.wt3d-*` in
 // globals.css.
 
 export type LabelOptions = {
@@ -180,13 +180,19 @@ export const createLabels = (container: HTMLElement): Labels => {
     const anchorY = (-point.y * 0.5 + 0.5) * height;
     const [offsetX, offsetY] = item.options.offset;
     const [alignX, alignY] = item.options.align;
-    let x = Math.round(anchorX + offsetX + item.shift[0] - alignX * size[0]);
-    let y = Math.round(anchorY + offsetY + item.shift[1] - alignY * size[1]);
+
+    // Device pixels, not CSS pixels: on a 2x screen a label that follows a moving point
+    // steps half as far each time, and its text is as sharp.
+    const dpr = window.devicePixelRatio || 1;
+    const snap = (v: number): number => Math.round(v * dpr) / dpr;
+
+    let x = snap(anchorX + offsetX + item.shift[0] - alignX * size[0]);
+    let y = snap(anchorY + offsetY + item.shift[1] - alignY * size[1]);
     const margin = item.options.keepInView;
 
     if (margin != null) {
-      x = Math.round(THREE.MathUtils.clamp(x, margin, Math.max(margin, width - margin - size[0])));
-      y = Math.round(THREE.MathUtils.clamp(y, insetTop + margin, Math.max(insetTop + margin, height - margin - size[1])));
+      x = snap(THREE.MathUtils.clamp(x, margin, Math.max(margin, width - margin - size[0])));
+      y = snap(THREE.MathUtils.clamp(y, insetTop + margin, Math.max(insetTop + margin, height - margin - size[1])));
     }
 
     if (x !== item.x || y !== item.y) {

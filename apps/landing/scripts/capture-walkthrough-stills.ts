@@ -101,7 +101,8 @@ const open = async (page: Page): Promise<void> => {
 const isolateScene = async (page: Page): Promise<void> => {
   await page.addStyleTag({
     content: `.wt-chapters > *, .wt-chapters .wt-card { visibility: hidden !important; }
-      .wt-shade, .wt-progress, [data-site-header] { display: none !important; }`,
+      .wt-shade, .wt-progress, .wt-poster, [data-site-header] { display: none !important; }
+      .wt-view { opacity: 1 !important; transition: none !important; }`,
   });
 
   await page.evaluate(() => {

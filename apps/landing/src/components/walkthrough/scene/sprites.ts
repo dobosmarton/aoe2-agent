@@ -27,7 +27,7 @@ export type SpriteHandle = {
 const DEFAULT_CAPACITY = 1200;
 
 /** Shared ground uniforms: the recorded frame's fog of war, where the frame shows the
- * map, drifting cloud shadows and how far the map has opened (the hero intro). */
+ * map and drifting cloud shadows. */
 export type Fog = {
   map: THREE.Texture;
   /** (frame width, frame height, tile width) in px. */
@@ -35,7 +35,6 @@ export type Fog = {
   /** Top and bottom of the map area in the frame (resource bar and panel excluded), px. */
   play: THREE.Vector2;
   time: { value: number };
-  open: { value: number };
 };
 
 export type FogUniforms = {
@@ -43,7 +42,6 @@ export type FogUniforms = {
   uFrame: { value: THREE.Vector3 };
   uPlay: { value: THREE.Vector2 };
   uTime: { value: number };
-  uOpen: { value: number };
 };
 
 export type SpriteLayer = {
@@ -54,13 +52,12 @@ export type SpriteLayer = {
   update: (camera: THREE.Camera, light: number) => void;
 };
 
-/** `time` and `open` are shared by reference, so one write moves every ground material. */
+/** `time` is shared by reference, so one write moves every ground material. */
 export const fogUniforms = (fog: Fog): FogUniforms => ({
   uFog: { value: fog.map },
   uFrame: { value: fog.frame },
   uPlay: { value: fog.play },
   uTime: fog.time,
-  uOpen: fog.open,
 });
 
 /** GLSL for ground points: the fog of war, the map edge and cloud shadows. */
@@ -68,7 +65,7 @@ export const FOG_GLSL = /* glsl */ `
   uniform sampler2D uFog;
   uniform vec3 uFrame;
   uniform vec2 uPlay;
-  uniform float uTime, uOpen;
+  uniform float uTime;
   vec2 framePx(vec3 p) {
     return vec2(uFrame.x * 0.5 + (p.x - p.z) * uFrame.z * 0.5, uFrame.y * 0.5 + (p.x + p.z) * uFrame.z * 0.25);
   }
@@ -86,12 +83,12 @@ export const FOG_GLSL = /* glsl */ `
     return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
   }
   // 1 inside the map, 0 past its edge. The edge is ragged, like the border of explored
-  // ground, and recedes as the map opens.
+  // ground.
   float mapEdge(vec3 p) {
     vec2 s = framePx(p);
     float e = min(min(s.x, uFrame.x - s.x), min(s.y - uPlay.x, uPlay.y - s.y)) / uFrame.z;
     float n = vnoise(p.xz * 0.45) * 1.6 + vnoise(p.xz * 1.7 + 7.0) * 0.6;
-    return smoothstep(-0.5, 1.6, e + n - 1.1 + (1.0 - uOpen) * 5.0 * (n - 1.6));
+    return smoothstep(-0.5, 1.6, e + n - 1.1);
   }
   // Slow cloud shadows drifting over the map.
   float clouds(vec3 p) {

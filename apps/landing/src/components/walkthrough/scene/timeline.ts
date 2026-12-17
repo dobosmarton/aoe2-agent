@@ -9,9 +9,30 @@ import type { CameraPose } from "./rig";
 // its action and then holds for the last stretch, so a reader can look before the next
 // one starts.
 
+/**
+ * The camera pose as the shots tween it. `zoom` is the natural log of the pose's size:
+ * tweened that way a zoom runs at an even rate on screen (halving the view takes as
+ * long at any size). Tweening the size itself makes a zoom out lurch at its start and a
+ * zoom in rush at its end.
+ */
+export type CamState = Omit<CameraPose, "size"> & { zoom: number };
+
+const toCamState = ({ size, ...rest }: CameraPose): CamState => ({ ...rest, zoom: Math.log(size) });
+
+/** Writes the tweened camera into `out` as a pose. */
+export const readCam = (cam: CamState, out: CameraPose): void => {
+  out.tx = cam.tx;
+  out.ty = cam.ty;
+  out.tz = cam.tz;
+  out.az = cam.az;
+  out.el = cam.el;
+  out.fov = cam.fov;
+  out.size = Math.exp(cam.zoom);
+};
+
 export type SceneState = {
   /** The camera pose the shots tween. */
-  cam: CameraPose;
+  cam: CamState;
   /** `cursor`: 0 at the start, 1 to 3 on the hovered house spots; `build`: construction stage 0..5. */
   world: { dim: number; ghost: number; build: number; cursor: number; track: number };
   /** `mix`: the game camera's render (0) to the real frame (1). */
@@ -36,7 +57,7 @@ export type SceneState = {
 };
 
 export const createState = (hero: CameraPose): SceneState => ({
-  cam: { ...hero },
+  cam: toCamState(hero),
   world: { dim: 0, ghost: 0, build: 0, cursor: 0, track: 0 },
   pane: { on: 0, mix: 0, flash: 0, finder: 0, impact: 0 },
   slab: { on: 0, peel: 0, travel: 0 },
@@ -223,7 +244,7 @@ export const buildTimeline = (state: SceneState, poses: Poses): gsap.core.Timeli
     timeline.to(target, { ...vars, duration }, at);
   };
 
-  const cam: Tweens["cam"] = (at, duration, pose, ease = MOVE) => to(state.cam, at, duration, { ...poses[pose], ease });
+  const cam: Tweens["cam"] = (at, duration, pose, ease = MOVE) => to(state.cam, at, duration, { ...toCamState(poses[pose]), ease });
   const tweens = { state, to, cam };
 
   captureTweens(tweens);

@@ -25,8 +25,6 @@ export type WorldTextures = {
 export type WorldState = {
   /** Scene light, 1 at full brightness. */
   light: number;
-  /** How far the map has opened (the hero intro). */
-  open: number;
   /** The house placement preview: its strength, its ground point and whether it fits. */
   ghost: number;
   ghostX: number;
@@ -320,7 +318,6 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
     frame: new THREE.Vector3(layout.W, layout.H, layout.tw),
     play: new THREE.Vector2(layout.playTop, layout.playBottom),
     time: { value: 0 },
-    open: { value: 1 },
   };
 
   const terrain = createTerrain(layout, textures, fog);
@@ -363,7 +360,6 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
   const update = (time: number, camera: THREE.Camera, s: WorldState): void => {
     terrain.uniforms.uLight.value = s.light;
     fog.time.value = time;
-    fog.open.value = s.open;
 
     villagers.update(time);
 
