@@ -12,13 +12,17 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
+from ..players import ENEMY_COLORS, EnemyColor
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 Resource = Literal["food", "wood", "gold", "stone"]
 Cost: TypeAlias = tuple[tuple[Resource, int], ...]
 Age = Literal["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"]
-ActionKind = Literal["wait", "build", "research", "train", "assign", "reassign", "handoff"]
+ActionKind = Literal[
+    "wait", "build", "research", "train", "assign", "reassign", "attack", "handoff"
+]
 # The kinds that buy something from the game, as the planner and each civilization see them.
 PURCHASE_KINDS: frozenset[ActionKind] = frozenset({"build", "train", "research"})
 
@@ -131,6 +135,11 @@ def _train(
         goto_key=_GOTO_KEY_BY_BUILDING[building],
         goto_modifiers=("ctrl",),
     )
+
+
+def attack_action(color: EnemyColor) -> str:
+    """The id of the action that sends the army against `color`."""
+    return f"attack_{color}"
 
 
 SPECS: tuple[ActionSpec, ...] = (
@@ -974,6 +983,16 @@ SPECS: tuple[ActionSpec, ...] = (
             subject=kind,
         )
         for kind in _GATHERED
+    ),
+    *(
+        ActionSpec(
+            attack_action(color),
+            f"Send every idle soldier, 60 at a time, to attack-move to the {color} player's "
+            "largest group on the minimap. They fight what they meet on the way.",
+            "attack",
+            subject=color,
+        )
+        for color in ENEMY_COLORS
     ),
     ActionSpec(
         "tactical_handoff", "Ask the deliberate controller to use the existing army.", "handoff"

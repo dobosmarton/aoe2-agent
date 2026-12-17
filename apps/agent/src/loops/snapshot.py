@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from ..entity_snapshot import EntitySnapshot
     from ..entity_utils import ResourceKind
+    from ..players import PlayerGroup
     from ..policy.state import PolicyState
     from .source import Sighting
 
@@ -48,6 +49,8 @@ class Perception:
     entities: tuple[object, ...] = ()
     entity_summary: str = ""
     hud_readings: ResourceReadings = field(default_factory=ResourceReadings)
+    # The players' groups on the minimap, read with the HUD; None when not read.
+    minimap: tuple[PlayerGroup, ...] | None = None
     world: PolicyState | None = None
     ownership: tuple[tuple[str, str, float], ...] = ()
     input_revision: int = 0

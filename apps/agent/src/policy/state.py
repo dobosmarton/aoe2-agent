@@ -15,7 +15,9 @@ if TYPE_CHECKING:
 
     from core import WorldState
 
+    from ..game_profile import PlayerColor
     from ..memory import GameState
+    from ..players import PlayerGroup
     from .allocation import Allocation
     from .catalog import Resource
 
@@ -74,6 +76,8 @@ class PolicyState:
     idle_present: bool | None = None
     idle_count: int | None = None
     idle_streak: int = 0
+    # Every player's groups on the minimap; empty until it is read.
+    minimap_groups: tuple[PlayerGroup, ...] = ()
     villager_jobs: Mapping[str, int] = field(default_factory=_no_jobs)
     # The villagers wanted on each resource, with the famine and bank overrides
     # applied; None where no allocation is known, as in the executor's own checks.
@@ -99,6 +103,24 @@ class PolicyState:
             return None
         return military_count(self.population, self.villagers)
 
+    @property
+    def own_base(self) -> PlayerGroup | None:
+        """The largest group of the player's own colour on the minimap."""
+        own = (group for group in self.minimap_groups if not group.is_enemy)
+        return max(own, key=_group_area, default=None)
+
+    def largest_group(self, color: PlayerColor) -> PlayerGroup | None:
+        """The largest group of one player's colour on the minimap, if it shows."""
+        groups = (group for group in self.minimap_groups if group.color == color)
+        return max(groups, key=_group_area, default=None)
+
+    def distance_from_base(self, color: PlayerColor) -> float | None:
+        """Map widths from the own base to a player's largest group, if both show."""
+        base, group = self.own_base, self.largest_group(color)
+        if base is None or group is None:
+            return None
+        return base.distance_to(group)
+
     def banked(self, kind: Resource) -> int:
         """The HUD amount of one resource."""
         match kind:
@@ -116,6 +138,10 @@ class PolicyState:
     def uncommitted(self, kind: Resource) -> int:
         """What is banked of one resource and not yet owed to an unsettled purchase."""
         return self.banked(kind) - self.reserved_resources.get(kind, 0)
+
+
+def _group_area(group: PlayerGroup) -> int:
+    return group.area
 
 
 def military_count(population: int, villagers: int) -> int:

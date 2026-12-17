@@ -23,6 +23,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from .camera_motion import MOBILE_CLASSES
+from .command_grid import CommandIcon, icon_point, shows
 from .config import config
 from .detector_scale import REFERENCE_TC_WIDTH
 from .entity_snapshot import (
@@ -43,6 +44,7 @@ from .help_panel import ButtonHelp, Unread, button_point, read_help_panel
 from .hud_layout import HudLayout, Rect, hud_layout_for
 from .models import Action, validate_action
 from .placement_preview import PreviewKind, PreviewRegion, read_preview
+from .players import ENEMY_COLORS, EnemyColor, MinimapReading, PlayerGroup
 from .policy.candidates import eligible
 from .policy.catalog import (
     BUILDINGS,
@@ -57,6 +59,7 @@ from .policy.catalog import (
     ActionSpec,
     Cost,
     Resource,
+    attack_action,
 )
 from .policy.civilization import BASE_GAME, Civilization, UniqueUnit
 from .policy.reading import READ_UNIQUE_UNIT, elite_upgrade_unread
@@ -559,6 +562,8 @@ class ActionLedger:
     # it — see _select_villager_step, which owns both.
     idle_present: bool | None = None
     idle_count: int | None = None
+    # The players' groups on the minimap, from the newest frame that read it.
+    minimap: MinimapReading | None = None
     pending_assignment: _PendingAssignment | None = None
     food_progress_at: float | None = None
     selected_by: SelectionMode = "unknown"
@@ -768,6 +773,12 @@ class ActionLedger:
         if held_for < seconds - _HOLD_TOLERANCE_SECONDS:
             self.defer_action(action, seconds, "failed again")
 
+    def observe_minimap(self, groups: tuple[PlayerGroup, ...], captured_at: float) -> None:
+        """Keep the players' groups from the newest minimap reading."""
+        if self.minimap is not None and captured_at < self.minimap.captured_at:
+            return
+        self.minimap = MinimapReading(groups, captured_at)
+
     def forget_failures(self, action: str) -> None:
         """Start the count of failures in a row again after an attempt that worked."""
         self.failures_in_a_row.pop(action, None)
@@ -944,6 +955,7 @@ def ledger_policy_state(
         known_resources=ledger.known_resources,
         idle_present=ledger.idle_present,
         idle_count=ledger.idle_count,
+        minimap_groups=ledger.minimap.groups if ledger.minimap is not None else (),
         visible_classes=frozenset(str(entity.get("class", "")) for entity in _detected_entities),
         spatial_valid=ledger.spatial_valid,
         captured_at=now if captured_at is None else captured_at,
@@ -4326,6 +4338,146 @@ async def _order_to_gather(
     return ActionResult(True, "assignment pending workforce confirmation")
 
 
+# Keys of the default hotkeys: ctrl with this selects up to 60 idle soldiers without
+# moving the camera, and this one makes the selection wait for an attack-move target.
+_IDLE_ARMY_KEY = ","
+_ATTACK_MOVE_KEY = "r"
+# The game selects at most 60 units at once; four selections hold the population limit.
+_ARMY_SELECTION_LIMIT = 4
+# How often, and how long after an input, the command grid is looked at for its answer.
+_GRID_LOOKS = 3
+_GRID_SETTLE_SECONDS = 0.25
+# A minimap reading older than this may no longer show where a player is.
+_MINIMAP_MAX_AGE_SECONDS = 10.0
+# Hold every attack this long after an order: the army needs the time to arrive.
+_ATTACK_HOLD_SECONDS = 30.0
+_NO_IDLE_ARMY_RETRY_SECONDS = 20.0
+_ATTACK_ACTIONS = frozenset(spec.id for spec in BY_ID.values() if spec.kind == "attack")
+
+
+@dataclass(frozen=True, slots=True)
+class _ArmyOrders:
+    """How many selections of soldiers were ordered, and why ordering stopped early."""
+
+    selections: int
+    failure: str | None = None
+
+
+async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> ActionResult:
+    """Attack-move every idle soldier to a player's largest group on the minimap.
+
+    Ctrl+comma selects up to 60 idle soldiers without moving the camera, and an
+    empty grid after it means none is left. R waits for a target, shown by the
+    grid's cancel X; a click on the minimap then gives the order without moving the
+    camera, shown by the Stop button (army probe, 2026-12-17).
+    """
+    color = action_dict.get("color")
+    if color not in ENEMY_COLORS:
+        return ActionResult(False, f"no attack on {color!r}")
+    capture = _preview_capture_fn
+    if capture is None:
+        return ActionResult(False, "no frame capture to check the command grid with")
+    target = _attack_target(color)
+    if isinstance(target, ActionResult):
+        return target
+    orders = await _order_idle_army(target, capture)
+    return _settle_attack(attack_action(color), target, orders)
+
+
+def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
+    """The largest group of `color` on a fresh minimap reading, or the refusal."""
+    ledger = current_ledger()
+    reading = ledger.minimap
+    if reading is None or _now() - reading.captured_at > _MINIMAP_MAX_AGE_SECONDS:
+        return ActionResult(False, "the minimap was not read recently")
+    state = ledger_policy_state(ledger)
+    target = state.largest_group(color)
+    if target is None or not eligible(BY_ID[attack_action(color)], state):
+        return ActionResult(False, f"no army, or no {color} group on the minimap")
+    return target
+
+
+def _settle_attack(action: str, target: PlayerGroup, orders: _ArmyOrders) -> ActionResult:
+    """Confirm an attack that ordered soldiers, and hold every attack while they go."""
+    ledger = current_ledger()
+    if orders.selections == 0:
+        if orders.failure is None:
+            ledger.defer_action(action, _NO_IDLE_ARMY_RETRY_SECONDS, "no idle soldier")
+        return ActionResult(False, orders.failure or "no idle soldier to send")
+    detail = (
+        f"{orders.selections} selection(s) of soldiers sent to {target.color} at {target.point}"
+    )
+    if orders.failure is not None:
+        detail = f"{detail}; then {orders.failure}"
+    ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "confirmed", detail))
+    for attack in _ATTACK_ACTIONS:
+        ledger.defer_action(attack, _ATTACK_HOLD_SECONDS, "army ordered to attack")
+    log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
+    return ActionResult(True, detail)
+
+
+async def _order_idle_army(target: PlayerGroup, capture: PreviewCapture) -> _ArmyOrders:
+    """Order idle soldiers to `target` a selection at a time, until none is idle."""
+    for selections in range(_ARMY_SELECTION_LIMIT):
+        current_ledger().note_selection_input()
+        selected = await execute_action(
+            {
+                "type": "press",
+                "key": _IDLE_ARMY_KEY,
+                "modifiers": ["ctrl"],
+                "intent": "Select idle soldiers",
+            }
+        )
+        if not selected.success:
+            return _ArmyOrders(selections, selected.detail)
+        if not await _grid_shows("patrol", capture):
+            return _ArmyOrders(selections)
+        if failure := await _attack_move(target.point, capture):
+            return _ArmyOrders(selections, failure)
+    return _ArmyOrders(_ARMY_SELECTION_LIMIT)
+
+
+async def _attack_move(point: tuple[int, int], capture: PreviewCapture) -> str | None:
+    """Order the selected soldiers to attack-move to a minimap point; why not, or None."""
+    armed = await execute_action(
+        {"type": "press", "key": _ATTACK_MOVE_KEY, "intent": "Wait for an attack-move target"}
+    )
+    if not armed.success:
+        return armed.detail
+    if not await _grid_shows("cancel", capture):
+        return "attack-move did not wait for a target"
+    await _click_frame_point(point)
+    log.info("attack_move_click", x=point[0], y=point[1])
+    if await _grid_shows("stop", capture):
+        return None
+    await _cancel_attack_move(capture)
+    return "no Stop button after the minimap click"
+
+
+async def _grid_shows(icon: CommandIcon, capture: PreviewCapture) -> bool:
+    """Whether the command grid comes to show `icon` within a few looks."""
+    for _ in range(_GRID_LOOKS):
+        if shows(await capture(time.monotonic() + _GRID_SETTLE_SECONDS), icon):
+            return True
+    return False
+
+
+async def _cancel_attack_move(capture: PreviewCapture) -> None:
+    """Click the cancel X if attack-move still waits for a target. Never Escape."""
+    frame = await capture(time.monotonic())
+    point = icon_point("cancel", len(frame))
+    if point is None or not shows(frame, "cancel"):
+        return
+    await _click_frame_point(point)
+    log.info("attack_move_cancelled")
+
+
+async def _click_frame_point(point: tuple[int, int]) -> None:
+    """Left-click a frame point that moves no camera, such as the minimap or a button."""
+    current_ledger().note_input()
+    await _mouse_click(*_translate(*point), "left")
+
+
 # Dispatch table: action type -> handler
 _ACTION_HANDLERS: dict[
     str,
@@ -4340,6 +4492,7 @@ _ACTION_HANDLERS: dict[
     "train_unit": _handle_train_unit,
     "assign_idle": _handle_assign_idle,
     "reassign": _handle_reassign,
+    "attack_army": _handle_attack_army,
     "read_unique_unit": _handle_read_unique_unit,
     "drag": _handle_drag,
     "scroll": _handle_scroll,

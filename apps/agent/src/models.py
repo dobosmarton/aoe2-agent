@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from .players import EnemyColor
+
 # Screen-coordinate and wait ceilings. These are enforced by field_validators
 # (below) rather than Field(ge=, le=) ON PURPOSE: a bounded integer in a
 # pydantic Field emits minimum/maximum into the JSON schema, and the executor's
@@ -388,6 +390,15 @@ class ReassignAction(BaseModel):
     intent: str = ""
 
 
+class AttackArmyAction(BaseModel):
+    """Select the idle soldiers, 60 at a time, and attack-move them to a player's
+    largest group on the minimap."""
+
+    type: Literal["attack_army"]
+    color: EnemyColor
+    intent: str = ""
+
+
 # A PLAIN union, not Discriminator("type"): a discriminator renders as `oneOf`,
 # which OpenAI strict mode rejects — 98 of 98 executor calls 400'd in run
 # 2026_08_21_1. Plain, pydantic emits the supported `anyOf`, and `type` stays a
@@ -402,6 +413,7 @@ Action = (
     | TrainUnitAction
     | AssignIdleAction
     | ReassignAction
+    | AttackArmyAction
     | ReadUniqueUnitAction
     | DragAction
     | WaitAction
@@ -434,6 +446,7 @@ _ACTION_TYPE_MAP: dict[str, type[Action]] = {
     "train_unit": TrainUnitAction,
     "assign_idle": AssignIdleAction,
     "reassign": ReassignAction,
+    "attack_army": AttackArmyAction,
     "read_unique_unit": ReadUniqueUnitAction,
     "drag": DragAction,
     "wait": WaitAction,

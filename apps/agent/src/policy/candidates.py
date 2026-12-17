@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeAlias, cast
 
 from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
+from ..players import ENEMY_COLORS
 from .allocation import gatherable_kinds, move_source
 from .catalog import AGE_UPS, BY_ID, POPULATION_LIMIT, RESEARCH, SPECS, ActionSpec, age_reached
 
@@ -114,6 +115,8 @@ def eligible(spec: ActionSpec, state: PolicyState) -> bool:
         or _reassignment_source(cast("ResourceKind", spec.subject), state) is None
     ):
         return False
+    if spec.kind == "attack" and not _can_attack(spec.subject, state):
+        return False
     return spec.kind != "handoff" or state.own_army_present
 
 
@@ -121,6 +124,11 @@ def _line_reached(earlier: str, state: PolicyState) -> bool:
     """Whether research `earlier` is done, or the civilization got it free: either
     way the next upgrade of its line takes its slot."""
     return earlier in state.research_time_elapsed or RESEARCH[earlier].id in state.civilization.free
+
+
+def _can_attack(color: str, state: PolicyState) -> bool:
+    """Whether there are soldiers to send, and an enemy group of `color` to send them to."""
+    return bool(state.military) and color in ENEMY_COLORS and state.largest_group(color) is not None
 
 
 def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKind | None:
@@ -198,6 +206,11 @@ def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
         commands = (
             {"type": "reassign", "source": source, "resource": spec.subject, "intent": spec.id},
         )
+    elif spec.kind == "attack" and spec.subject in ENEMY_COLORS:
+        distance = state.distance_from_base(spec.subject)
+        if distance is not None:
+            description = f"{description} It is {distance:.2f} map widths from your base."
+        commands = ({"type": "attack_army", "color": spec.subject, "intent": spec.id},)
     else:
         commands = ()
     return ActionCandidate(

@@ -284,6 +284,8 @@ def _publish_hud(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
     frame = sighting.frame
     if ctx.ledger is not None and frame.economic_revision != ctx.ledger.economic_revision:
         return
+    if ctx.ledger is not None and frame.minimap is not None:
+        ctx.ledger.observe_minimap(frame.minimap, frame.captured_at)
     if not frame.hud_readings:
         return
     if not sync_world_state(
@@ -378,6 +380,8 @@ def _publish_spatial(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
     if ledger is not None:
         save_action_evidence(ctx, frame.screenshot)
         ledger.spatial_valid = True
+        if frame.minimap is not None:
+            ledger.observe_minimap(frame.minimap, frame.captured_at)
     entities = list(frame.entities)
     alarm = ctx.goal_manager.check_alarm(entities, sighting.ownership) if entities else False
     ctx.memory.game_state.under_attack = alarm

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS
+from .players import ENEMY_COLORS
 from .policy.allocation import gatherable_kinds
 from .policy.catalog import (
     AGE_ORDER,
@@ -50,6 +51,7 @@ def _situation_lines(state: PolicyState, recent_failures: Sequence[str]) -> list
         _villager_line(state),
         _population_line(state),
         _army_line(state),
+        _enemy_line(state),
     ]
     lines.append(f"Buildings standing: {_names(state.buildings_seen)}.")
     lines.append(f"Researched: {_names(state.researched | state.research_purchases)}.")
@@ -105,6 +107,19 @@ def _army_line(state: PolicyState) -> str:
         f"Military units: {state.military} (population minus villagers). "
         f"{free} population slots are left before the limit."
     )
+
+
+def _enemy_line(state: PolicyState) -> str:
+    """How far each enemy's largest group on the minimap is from the own base."""
+    distances = {color: state.distance_from_base(color) for color in ENEMY_COLORS}
+    places = [
+        f"{color} {distance:.2f} map widths from your base"
+        for color, distance in distances.items()
+        if distance is not None
+    ]
+    if not places:
+        return "Enemies on the minimap: none seen."
+    return f"Enemies on the minimap (largest group of each): {'; '.join(places)}."
 
 
 def _age_gap_line(state: PolicyState) -> str:

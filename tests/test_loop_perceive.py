@@ -24,6 +24,7 @@ from gameplay_agent.loops.source import (
     frame_refresh,
 )
 from gameplay_agent.memory import AgentMemory
+from gameplay_agent.players import PlayerGroup
 from gameplay_agent.screen import NativeCapture
 from gameplay_agent.turn_timing import PERCEIVE_LOOP, TickTimings
 
@@ -851,3 +852,52 @@ def test_a_slow_frame_with_a_still_camera_keeps_its_history() -> None:
     asyncio.run(source.integrate_spatial(raw(1, 10.0)))
     asyncio.run(source.integrate_spatial(raw(2, 12.5)))
     assert source._camera_resets == 1  # Only the first frame, which has nothing before it.
+
+
+_RED_BASE = PlayerGroup("red", (2846, 1713), 305, (0.58, 0.13))
+
+
+def _minimap_groups(ledger: ex.ActionLedger) -> tuple[PlayerGroup, ...]:
+    return ledger.minimap.groups if ledger.minimap is not None else ()
+
+
+def _publish_hud_with_minimap(
+    tmp_path, ledger: ex.ActionLedger, minimap: tuple[PlayerGroup, ...] | None
+) -> None:
+    """One HUD publication carrying `minimap`, into `ledger`."""
+    source = FakeSource()
+    ctx = dataclasses.replace(_context(tmp_path, source), ledger=ledger)
+
+    async def capture_hud(tick, _timings):
+        return Sighting(
+            Perception(
+                tick=tick,
+                hud_readings={"food": 200, "population": "4/5"},
+                minimap=minimap,
+                spatial_valid=False,
+                hud_only=True,
+            )
+        )
+
+    source.capture_hud = capture_hud
+    _run(perceive.perceive_hud_once(ctx, 1))
+
+
+def test_a_minimap_reading_reaches_the_ledger(tmp_path, gates) -> None:
+    ledger = ex.ActionLedger()
+    _publish_hud_with_minimap(tmp_path, ledger, (_RED_BASE,))
+    assert _minimap_groups(ledger) == (_RED_BASE,)
+
+
+def test_a_frame_without_a_minimap_reading_keeps_the_last(tmp_path, gates) -> None:
+    ledger = ex.ActionLedger()
+    ledger.observe_minimap((_RED_BASE,), captured_at=0.0)
+    _publish_hud_with_minimap(tmp_path, ledger, None)
+    assert _minimap_groups(ledger) == (_RED_BASE,)
+
+
+def test_an_older_minimap_reading_does_not_replace_a_newer() -> None:
+    ledger = ex.ActionLedger()
+    ledger.observe_minimap((_RED_BASE,), captured_at=10.0)
+    ledger.observe_minimap((), captured_at=9.0)
+    assert _minimap_groups(ledger) == (_RED_BASE,)
