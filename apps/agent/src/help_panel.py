@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Final, NamedTuple, Protocol, TypeVar, cast
 
 import cv2
 import numpy as np
@@ -95,6 +95,10 @@ class Unread:
     """Why no help could be read from a frame."""
 
     reason: str
+
+
+# The frame shows no help panel at all: the hovered button, if there is one, drew none.
+NO_PANEL: Final = Unread("no help panel")
 
 
 class _Boxed(Protocol):
@@ -183,7 +187,7 @@ def _without(icons: Sequence[_Icon], region: np.ndarray) -> np.ndarray:
 def _parse(rows: Sequence[_Row], icons: Sequence[_Icon], region: np.ndarray) -> ButtonHelp | Unread:
     hotkey = _hotkey(rows)
     if hotkey is None:
-        return Unread("no help panel")
+        return NO_PANEL
     hotkey_at, key = hotkey
     cost_at = next((i for i, row in enumerate(rows[:hotkey_at]) if _COST.search(row.text)), None)
     if cost_at is None:
@@ -347,4 +351,4 @@ def _templates(scale: float) -> Mapping[Resource, np.ndarray]:
     return MappingProxyType(templates)
 
 
-__all__ = ["ButtonHelp", "Unread", "button_point", "read_help_panel"]
+__all__ = ["NO_PANEL", "ButtonHelp", "Unread", "button_point", "read_help_panel"]

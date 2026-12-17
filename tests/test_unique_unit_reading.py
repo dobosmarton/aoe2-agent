@@ -201,8 +201,70 @@ def test_another_buttons_panel_is_not_taken(
 def test_a_unit_read_before_a_failed_elite_reading_is_kept(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    _read(monkeypatch, {"q": "castle_q"}, "Imperial Age")
+    """The elite button shows another button's panel: that reading fails."""
+    _read(monkeypatch, {"q": "castle_q", "a": "castle_s"}, "Imperial Age")
     assert ledger.civilization.unique_unit == HUSZAR
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_wrong_panel_on_the_elite_button_fails_the_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, _game = _read(monkeypatch, {"q": "castle_q", "a": "castle_s"}, "Imperial Age")
+    assert not result.success
+
+
+# The castle in the Imperial Age once its elite upgrade is bought: no panel on A.
+_ELITE_BOUGHT = {"q": "castle_q"}
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_missing_elite_button_ends_the_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, _game = _read(monkeypatch, _ELITE_BOUGHT, "Imperial Age")
+    assert result.success
+
+
+def test_a_missing_elite_button_counts_as_bought(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _read(monkeypatch, _ELITE_BOUGHT, "Imperial Age")
+    assert "elite_unique_unit" in ledger.researched
+
+
+def test_a_missing_elite_button_keeps_the_unit(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _read(monkeypatch, _ELITE_BOUGHT, "Imperial Age")
+    assert ledger.civilization.unique_unit == HUSZAR
+
+
+@pytest.fixture
+def known_unit(ledger: ex.ActionLedger) -> ex.ActionLedger:
+    """The ledger with the unit read in the Castle Age."""
+    ledger.civilization = ledger.civilization.with_unique_unit(HUSZAR)
+    return ledger
+
+
+def test_a_missing_elite_button_is_checked_against_the_unit_button(
+    monkeypatch: pytest.MonkeyPatch, known_unit: ex.ActionLedger
+) -> None:
+    _result, game = _read(monkeypatch, _ELITE_BOUGHT, "Imperial Age")
+    assert game.cursor[-1] == button_point("q", FRAME_HEIGHT)
+
+
+def test_a_known_unit_with_no_elite_button_counts_as_bought(
+    monkeypatch: pytest.MonkeyPatch, known_unit: ex.ActionLedger
+) -> None:
+    _read(monkeypatch, _ELITE_BOUGHT, "Imperial Age")
+    assert "elite_unique_unit" in known_unit.researched
+
+
+def test_no_panel_on_either_button_proves_nothing(
+    monkeypatch: pytest.MonkeyPatch, known_unit: ex.ActionLedger
+) -> None:
+    """The castle may not be selected, or may still be going up."""
+    result, _game = _read(monkeypatch, {}, "Imperial Age")
+    assert (result.success, "elite_unique_unit" in known_unit.researched) == (False, False)
 
 
 @pytest.mark.usefixtures("ledger")

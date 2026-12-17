@@ -40,7 +40,7 @@ from .entity_utils import (
     nearest_center_of_classes,
 )
 from .ground_search import Ground, free_spots, spread
-from .help_panel import ButtonHelp, Unread, button_point, read_help_panel
+from .help_panel import NO_PANEL, ButtonHelp, Unread, button_point, read_help_panel
 from .hud_layout import HudLayout, Rect, hud_layout_for
 from .models import Action, validate_action
 from .placement_preview import PreviewKind, PreviewRegion, read_preview
@@ -4088,7 +4088,12 @@ async def _handle_read_unique_unit(_action_dict: dict[str, object], _intent: str
 
 
 async def _read_castle_panels(capture: PreviewCapture) -> ActionResult:
-    """Read the unique unit's panel unless it is known, then the elite upgrade's."""
+    """Read the unique unit's panel unless it is known, then the elite upgrade's.
+
+    In its age the castle shows the elite upgrade's button until it is bought, so
+    a castle that answers on the unit's button but shows no panel on the upgrade's
+    has it already: game 16's save did, and the reading failed 29 times.
+    """
     unit = current_ledger().civilization.unique_unit
     if unit is None:
         unit = await _read_unique_unit(capture)
@@ -4098,10 +4103,28 @@ async def _read_castle_panels(capture: PreviewCapture) -> ActionResult:
     if not elite_upgrade_unread(ledger_policy_state()):
         return ActionResult(True, f"read the {unit.name}")
     elite = await _read_button(ELITE_UNIQUE_UNIT.key, capture)
+    if elite == NO_PANEL and await _unit_button_answers(capture):
+        _record_elite_upgrade_bought()
+        return ActionResult(True, f"read the {unit.name}; its elite upgrade is already bought")
     if isinstance(elite, Unread):
         return _reading_failed(f"the elite upgrade's panel: {elite.reason}")
     _remember_unique_unit(replace(unit, elite_cost=elite.cost))
     return ActionResult(True, f"read the {unit.name} and its elite upgrade")
+
+
+async def _unit_button_answers(capture: PreviewCapture) -> bool:
+    """Whether the castle's unique-unit button shows its help panel now.
+
+    Without it, a missing elite-upgrade panel proves nothing: the castle may not be
+    selected, or still going up.
+    """
+    return isinstance(await _read_button(UNIQUE_UNIT.key, capture), ButtonHelp)
+
+
+def _record_elite_upgrade_bought() -> None:
+    """Count the elite upgrade as researched, so it is neither read nor offered again."""
+    current_ledger().researched.add(ELITE_UNIQUE_UNIT.subject)
+    log.info("elite_upgrade_not_offered", upgrade=ELITE_UNIQUE_UNIT.subject)
 
 
 async def _select_building(spec: ActionSpec, intent: str) -> str | None:
