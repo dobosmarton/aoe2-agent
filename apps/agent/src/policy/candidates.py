@@ -139,7 +139,9 @@ def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKi
         or not GATHER_CLASSES_BY_KIND[target] & state.visible_classes
     ):
         return None
-    in_view = [kind for kind in kinds if CLASSES_BY_KIND[kind] & state.visible_classes]
+    in_view: list[ResourceKind] = [
+        kind for kind in kinds if CLASSES_BY_KIND[kind] & state.visible_classes
+    ]
     return move_source(state.allocation, state.villager_jobs, target, in_view)
 
 

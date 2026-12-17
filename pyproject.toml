@@ -120,14 +120,16 @@ indent-style = "space"
 
 
 # ---------------------------------------------------------------------------
-# basedpyright — applies repo-wide. Discovers each package via the workspace
-# install (uv puts editable shims under .venv/lib/.../site-packages).
+# basedpyright — applies repo-wide. Third-party packages come from the workspace
+# venv; first-party ones resolve through `extraPaths` below.
 # ---------------------------------------------------------------------------
 
 [tool.pyright]
 # Scope to first-party source only — tests were never typechecked under
 # the previous setup either (matches the pre-workspace CI scope).
-include = ["apps/*/src", "packages/*/src"]
+# `**`, not `*`: basedpyright 1.39 matches no file with `apps/*/src`, so the
+# check passed on zero files until 2026-12-17.
+include = ["apps/**/src", "packages/**/src"]
 exclude = [
     ".venv",
     "**/__pycache__",
@@ -142,6 +144,11 @@ typeCheckingMode = "basic"
 pythonVersion = "3.11"
 venvPath = "."
 venv = ".venv"
+# Each package maps its import name to a directory called `src`, and setuptools
+# installs it in editable mode through an import hook that pyright cannot follow.
+# These links give pyright each import name as a directory, so `core`,
+# `detection` and the rest resolve to their source.
+extraPaths = [".basedpyright/import-roots"]
 reportMissingTypeStubs = false
 reportMissingImports = "warning"
 reportMissingModuleSource = "none"

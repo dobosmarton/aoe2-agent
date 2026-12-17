@@ -41,6 +41,8 @@ from PIL import Image, ImageFilter
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from numpy.typing import NDArray
+
 Box = tuple[float, float, float, float]
 
 # Capture width at which a sprite renders at its native size times the zoom.
@@ -174,9 +176,14 @@ def load_backgrounds(dataset: Path) -> list[Background]:
 
 def crop_to_alpha(sprite: Image.Image) -> Image.Image | None:
     """Trim transparent padding so the label box is the visible sprite."""
-    alpha = sprite.getchannel("A").point(lambda value: 255 if value > _ALPHA_THRESHOLD else 0)
+    alpha = sprite.getchannel("A").point(_opaque_or_clear)
     bounds = alpha.getbbox()
     return sprite.crop(bounds) if bounds else None
+
+
+def _opaque_or_clear(alpha: int) -> int:
+    """Full alpha above the threshold and none below it: the visible sprite's mask."""
+    return 255 if alpha > _ALPHA_THRESHOLD else 0
 
 
 def load_sprites(directory: Path, labels: Sequence[str]) -> dict[str, list[Image.Image]]:
@@ -220,14 +227,14 @@ def in_playfield(box: Box, size: tuple[int, int]) -> bool:
     return all(overlap(normalized, region) == 0.0 for region in HUD_REGIONS[size])
 
 
-def on_visible_ground(luminance: np.ndarray, box: Box) -> bool:
+def on_visible_ground(luminance: NDArray[np.float32], box: Box) -> bool:
     """Reject unexplored black and fog: units are drawn only on lit ground."""
     patch = luminance[int(box[1]) : int(box[3]), int(box[0]) : int(box[2])]
     if patch.size == 0:
         return False
     return (
-        float(patch.mean()) >= _MIN_GROUND_LUMINANCE
-        and float((patch < _DARK_LUMINANCE).mean()) <= _MAX_DARK_FRACTION
+        float(np.mean(patch)) >= _MIN_GROUND_LUMINANCE
+        and float(np.mean(patch < _DARK_LUMINANCE)) <= _MAX_DARK_FRACTION
     )
 
 

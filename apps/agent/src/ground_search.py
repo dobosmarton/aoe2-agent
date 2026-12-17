@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
@@ -55,7 +55,10 @@ def free_spots(
     boxes = np.asarray(obstacles, dtype=np.float64).reshape(-1, 4)
     free = ~_overlapping(points, ground.half_width, ground.half_height, boxes)
     distance = np.hypot(points[:, 0] - anchor[0], points[:, 1] - anchor[1])
-    ranked = [(int(points[i, 0]), int(points[i, 1])) for i in np.argsort(distance) if free[i]]
+    nearest_first = np.argsort(distance)
+    free_points = points[nearest_first][free[nearest_first]]
+    # numpy's stubs type tolist() as Any.
+    ranked = [(x, y) for x, y in cast("list[list[int]]", free_points.tolist())]
     return [point for point in ranked if allowed(point)]
 
 
@@ -98,4 +101,5 @@ def _overlapping(
         & (y - half_height < boxes[:, 3])
         & (boxes[:, 1] < y + half_height)
     )
-    return meets.any(axis=1)
+    # numpy's stubs allow a scalar here, though an axis was given.
+    return cast("NDArray[np.bool_]", meets.any(axis=1))

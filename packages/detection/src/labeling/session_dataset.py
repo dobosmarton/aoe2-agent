@@ -161,8 +161,7 @@ def _relative_path(directory: Path, name: str) -> Path:
 
 
 def _read_json(path: Path) -> dict[str, object]:
-    data: object = json.loads(path.read_text(encoding="utf-8"))
-    return _mapping(data)
+    return _mapping(cast("object", json.loads(path.read_text(encoding="utf-8"))))
 
 
 def _write_json(path: Path, value: object) -> None:

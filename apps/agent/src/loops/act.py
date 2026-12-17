@@ -289,9 +289,12 @@ def _choose_action(
     if unique_unit_reading_due(state):
         return READ_UNIQUE_UNIT_CANDIDATE, "reading", "reading_due"
     stale = _stale_reason(request, advice, latest, state, ctx.goal_manager.revision)
-    usable = advice is not None and failure is None and stale is None
-    if usable and advice.allocation_confidence >= config.policy_min_confidence:
-        ctx.goal_manager.set_allocation(focused(state.age, advice.allocation_focus))
+    usable_advice = advice if failure is None and stale is None else None
+    if (
+        usable_advice is not None
+        and usable_advice.allocation_confidence >= config.policy_min_confidence
+    ):
+        ctx.goal_manager.set_allocation(focused(state.age, usable_advice.allocation_focus))
     judgment = _judge(advice, failure or stale, candidates)
     if judgment.confident_choice is not None:
         return judgment.confident_choice, "applied", judgment.reason

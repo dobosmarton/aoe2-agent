@@ -217,7 +217,7 @@ def _run_sahi_detection(
             {
                 "bbox": (bbox.minx, bbox.miny, bbox.maxx, bbox.maxy),
                 "class_id": pred.category.id,
-                "confidence": pred.score.value,
+                "confidence": float(pred.score.value),
                 "img_size": (img_w, img_h),
             }
         )

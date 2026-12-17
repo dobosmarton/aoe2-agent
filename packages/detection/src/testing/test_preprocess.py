@@ -20,8 +20,8 @@ def test_letterbox_produces_normalized_square_chw() -> None:
     box = letterbox(_solid(SCREENSHOT_W, SCREENSHOT_H), TARGET)
     assert box.chw.shape == (3, TARGET, TARGET)
     assert box.chw.dtype == np.float32
-    assert float(box.chw.min()) >= 0.0
-    assert float(box.chw.max()) <= 1.0
+    assert float(np.min(box.chw)) >= 0.0
+    assert float(np.max(box.chw)) <= 1.0
 
 
 def test_letterbox_preserves_aspect_with_symmetric_padding() -> None:

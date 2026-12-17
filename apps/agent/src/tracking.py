@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import numpy as np
 import structlog
@@ -81,7 +81,8 @@ def native_prepare(
 
     boxed = [item for item in entities if item.bbox is not None]
     boxes = np.array([item.bbox for item in boxed], dtype=np.float64).reshape(-1, _BOX_LENGTH)
-    signatures = screentrack.rgb_mean_std(np.ascontiguousarray(pixels), boxes).tolist()
+    native = screentrack.rgb_mean_std(np.ascontiguousarray(pixels), boxes)
+    signatures = cast("list[list[float]]", native.tolist())  # numpy's stubs type tolist() as Any
     return tuple(
         PreparedDetection(item, tuple(signature))
         for item, signature in zip(boxed, signatures, strict=True)
@@ -165,6 +166,9 @@ class NativeTemporalEntities:
         if result is None:
             return ()
         track_ids, labels, agreements = result
+        # numpy's stubs type tolist() as Any.
+        ids = cast("list[int]", track_ids.tolist())
+        agreement_values = cast("list[float]", agreements.tolist())
         return tuple(
             _stamp(
                 item,
@@ -176,7 +180,7 @@ class NativeTemporalEntities:
                 captured_at=captured_at,
             )
             for item, track_id, label, agreement in zip(
-                fresh, track_ids.tolist(), labels, agreements.tolist(), strict=True
+                fresh, ids, labels, agreement_values, strict=True
             )
         )
 

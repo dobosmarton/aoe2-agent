@@ -213,7 +213,7 @@ async def read_hud_readings(
     except (OSError, ValueError) as exc:
         log.warning("hud_read_failed", error=repr(exc))
         return {}, None
-    height, width = rgb.shape[:2]
+    height, width = cast("tuple[int, int]", rgb.shape[:2])
     return await read_hud_pixels(
         rgb,
         turn=turn,

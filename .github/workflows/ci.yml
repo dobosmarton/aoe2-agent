@@ -57,7 +57,7 @@ jobs:
 
       - name: basedpyright type-check
         # `[tool.pyright]` in the root pyproject scopes the check to
-        # packages/*/src + tests.
+        # apps/**/src and packages/**/src.
         run: uv run basedpyright
 
       - name: Pytest

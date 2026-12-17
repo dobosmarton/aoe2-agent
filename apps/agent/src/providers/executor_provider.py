@@ -362,7 +362,9 @@ class ExecutorProvider:
         if rejection is not None:
             action_dict = {"type": "build", **inp}
             return action_dict, self._make_tool_result(block, False, rejection)
-        steps = [{"type": "build", "building_key": building_key, "menu": menu, "intent": intent}]
+        steps: list[dict[str, object]] = [
+            {"type": "build", "building_key": building_key, "menu": menu, "intent": intent}
+        ]
         return await self._run_composite(block, "build", steps)
 
     def _refuse_raw_send(self, block: ToolCall, name: str) -> tuple[dict, ToolOutcome]:
@@ -381,7 +383,9 @@ class ExecutorProvider:
         )
         if kind is None:
             return self._refuse_raw_send(block, "send_villager")
-        steps = [{"type": "assign_idle", "resource": kind, "intent": str(inp.get("intent", ""))}]
+        steps: list[dict[str, object]] = [
+            {"type": "assign_idle", "resource": kind, "intent": str(inp.get("intent", ""))}
+        ]
         return await self._run_composite(block, "send_villager", steps)
 
     async def _execute_send_all_idle(self, block: ToolCall) -> tuple[dict, ToolOutcome]:
@@ -393,7 +397,7 @@ class ExecutorProvider:
         )
         if kind is None:
             return self._refuse_raw_send(block, "send_all_idle")
-        steps = [
+        steps: list[dict[str, object]] = [
             {
                 "type": "assign_idle",
                 "resource": kind,

@@ -15,7 +15,7 @@ import json
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from PIL import Image
@@ -75,7 +75,8 @@ def inspect_pixels(profile: GameProfile, capture: NativeCapture) -> tuple[Prefli
 
 
 def _inspect_pixels(profile: GameProfile, rgb: np.ndarray) -> tuple[PreflightCheck, ...]:
-    size = (int(rgb.shape[1]), int(rgb.shape[0]))
+    height, width = cast("tuple[int, int]", rgb.shape[:2])
+    size = (width, height)
     correct_size = size == (profile.capture_width, profile.capture_height)
     checks = [
         PreflightCheck(

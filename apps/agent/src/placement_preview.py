@@ -102,7 +102,7 @@ def red_share(pixels: np.ndarray, region: PreviewRegion) -> float:
         return 0.0
     red, green, blue = crop[..., 0], crop[..., 1], crop[..., 2]
     strong = (red >= _RED_MIN) & (green <= _OTHER_MAX) & (blue <= _OTHER_MAX)
-    return float(strong.mean())
+    return float(np.mean(strong))
 
 
 def changed_share(without: np.ndarray, with_preview: np.ndarray, region: PreviewRegion) -> float:
@@ -111,7 +111,9 @@ def changed_share(without: np.ndarray, with_preview: np.ndarray, region: Preview
     after = region.crop(with_preview).astype(np.int16)
     if before.size == 0 or before.shape != after.shape:
         return 0.0
-    return float((np.abs(after - before).max(axis=2) > _CHANGED_LEVEL).mean())
+    # A pixel changed when any of its channels changed by more than the level.
+    changed = np.abs(after - before) > _CHANGED_LEVEL
+    return float(np.mean(changed.any(axis=2)))
 
 
 @dataclass(frozen=True, slots=True)

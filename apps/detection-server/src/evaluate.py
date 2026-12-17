@@ -235,7 +235,7 @@ def build_report(
         "class": CLASS_THRESHOLDS,
         "building_false_positive_floors": BUILDING_FALSE_POSITIVE_FLOORS,
     }
-    return {
+    report: dict[str, object] = {
         "evaluation_kind": (
             "independent_real_frame_test"
             if independent_test
@@ -269,11 +269,10 @@ def build_report(
             name: asdict(metrics_for(by_class.get(index, Tally())))
             for index, name in enumerate(get_classes_for_cvat())
         },
-    } | (
-        {"fine_labels": fine_label_recall(cases, samples)}
-        if any(c.fine_labels for c in cases)
-        else {}
-    )
+    }
+    if any(c.fine_labels for c in cases):
+        report["fine_labels"] = fine_label_recall(cases, samples)
+    return report
 
 
 def matched_ground_truth(

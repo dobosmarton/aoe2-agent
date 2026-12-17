@@ -23,9 +23,12 @@ loudly instead of being silently mis-parsed. Coordinates are returned in
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 # Same IoU as the client-side `postprocess.nms`, so a second pass changes nothing.
 RAW_NMS_IOU = 0.5
@@ -54,7 +57,7 @@ class UnknownOnnxLayoutError(ValueError):
 
 
 def decode_example(
-    example: np.ndarray, min_confidence: float, num_classes: int | None = None
+    example: NDArray[np.float32], min_confidence: float, num_classes: int | None = None
 ) -> list[DetectionRow]:
     """Decode one image's or tile's YOLO26 output into detection rows.
 
@@ -75,13 +78,14 @@ def decode_example(
     raise UnknownOnnxLayoutError(example.shape)
 
 
-def _decode_one_to_many(example: np.ndarray, min_confidence: float) -> list[DetectionRow]:
+def _decode_one_to_many(example: NDArray[np.float32], min_confidence: float) -> list[DetectionRow]:
     """Best class per anchor, confidence filter, xywh → xyxy, class-wise NMS."""
     scores = example[4:]
-    class_ids = scores.argmax(axis=0)
-    confidences = scores.max(axis=0)
+    # numpy's stubs type a reduction over an axis as Any.
+    class_ids = cast("NDArray[np.intp]", scores.argmax(axis=0))
+    confidences = cast("NDArray[np.float32]", scores.max(axis=0))
     keep = confidences >= min_confidence
-    xc, yc, w, h = (example[i][keep] for i in range(4))
+    xc, yc, w, h = (example[i, keep] for i in range(4))
     boxes = np.stack((xc - w / 2, yc - h / 2, xc + w / 2, yc + h / 2), axis=1)
     class_ids = class_ids[keep]
     confidences = confidences[keep]
@@ -97,30 +101,34 @@ def _decode_one_to_many(example: np.ndarray, min_confidence: float) -> list[Dete
 
 
 def _class_wise_nms(
-    boxes: np.ndarray, scores: np.ndarray, class_ids: np.ndarray, iou_threshold: float
-) -> np.ndarray:
+    boxes: NDArray[np.float64],
+    scores: NDArray[np.float32],
+    class_ids: NDArray[np.intp],
+    iou_threshold: float,
+) -> NDArray[np.int64]:
     """Indices kept by greedy NMS, highest score first; classes never suppress each other.
 
     Matches `postprocess.nms`: a box is dropped when its IoU with a kept box of
     the same class is at least `iou_threshold`. Each class is moved to its own
     region of the plane so one pass over all boxes is class-wise.
     """
-    if boxes.shape[0] == 0:
+    if not len(boxes):
         return np.zeros(0, dtype=np.int64)
-    offset = class_ids[:, None] * (float(np.abs(boxes).max()) + 1.0) * 2.0
+    offset = class_ids[:, None] * (float(np.max(abs(boxes))) + 1.0) * 2.0
     shifted = boxes + offset
-    x1, y1, x2, y2 = shifted.T
+    x1, y1, x2, y2 = (shifted[:, i] for i in range(4))
     areas = np.clip(x2 - x1, 0, None) * np.clip(y2 - y1, 0, None)
     order = scores.argsort(kind="stable")[::-1]
     keep: list[int] = []
     while order.size:
-        best = int(order[0])
+        best = order.item(0)
         keep.append(best)
         rest = order[1:]
-        inter_w = np.clip(np.minimum(x2[best], x2[rest]) - np.maximum(x1[best], x1[rest]), 0, None)
-        inter_h = np.clip(np.minimum(y2[best], y2[rest]) - np.maximum(y1[best], y1[rest]), 0, None)
+        left, top, right, bottom = x1.item(best), y1.item(best), x2.item(best), y2.item(best)
+        inter_w = np.clip(np.minimum(right, x2[rest]) - np.maximum(left, x1[rest]), 0, None)
+        inter_h = np.clip(np.minimum(bottom, y2[rest]) - np.maximum(top, y1[rest]), 0, None)
         inter = inter_w * inter_h
-        union = areas[best] + areas[rest] - inter
+        union = areas.item(best) + areas[rest] - inter
         overlap = np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
         order = rest[overlap < iou_threshold]
     return np.array(keep, dtype=np.int64)

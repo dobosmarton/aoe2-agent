@@ -761,7 +761,7 @@ class ActionLedger:
         """
         self.failures_in_a_row[action] += 1
         seconds = min(
-            _FAILURE_BACKOFF_SECONDS * 2 ** (self.failures_in_a_row[action] - 1),
+            _FAILURE_BACKOFF_SECONDS * 2.0 ** (self.failures_in_a_row[action] - 1),
             _FAILURE_BACKOFF_LIMIT_SECONDS,
         )
         held_for = self.retry_after.get(action, 0.0) - _now()
@@ -1935,7 +1935,7 @@ def _reconcile_queued_training(
 
 
 def _cost_verdict(
-    cost: tuple[tuple[str, int], ...],
+    cost: Cost,
     before: Mapping[str, int],
     resources: Mapping[str, int],
     snapshot_count: int,
@@ -2398,7 +2398,7 @@ _STILL_ANIMALS = frozenset({"sheep", "goat", "cow", "buffalo"})
 _MOVING_TARGETS = MOBILE_CLASSES - _STILL_ANIMALS
 
 
-def _static_click(action_dict: dict[str, object]) -> bool:
+def _static_click(action_dict: Mapping[str, object]) -> bool:
     """A building placement, or a click on a target that stays where it is."""
     if action_dict.get("auto_placement"):
         return True

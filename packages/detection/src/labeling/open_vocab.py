@@ -47,10 +47,10 @@ class YoloeBackend:
         self._model_path = model_path
 
     def detect(self, image_path: Path, prompts: Sequence[str]) -> list[OpenVocabDetection]:
-        from detection._ultralytics_compat import YOLO
+        from detection._ultralytics_compat import YOLOE
 
         names = list(prompts)
-        model = YOLO(self._model_path)
+        model = YOLOE(self._model_path)
         # YOLOE text-prompt flow: register the vocabulary, then predict.
         model.set_classes(names, model.get_text_pe(names))
         results = model(str(image_path), verbose=False)

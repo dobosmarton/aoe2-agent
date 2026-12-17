@@ -65,7 +65,9 @@ def _gatherable(allocation: Allocation, age: str) -> Allocation:
     idle villagers were routed past food and farms.
     """
     kinds = gatherable_kinds(age)
-    targets = {kind: count for kind, count in allocation.targets.items() if kind in kinds}
+    targets: dict[ResourceKind, int] = {
+        kind: count for kind, count in allocation.targets.items() if kind in kinds
+    }
     return Allocation(targets=targets) if any(targets.values()) else seeded(age)
 
 
@@ -164,7 +166,9 @@ def move_source(
 
     if excess(target) > -_MOVE_GAP:
         return None
-    over = [kind for kind in sources if kind != target and excess(kind) >= _MOVE_GAP]
+    over: list[ResourceKind] = [
+        kind for kind in sources if kind != target and excess(kind) >= _MOVE_GAP
+    ]
     if not over:
         return None
     return max(over, key=lambda kind: (excess(kind), -RESOURCE_KINDS.index(kind)))

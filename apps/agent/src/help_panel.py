@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar, cast
 
 import cv2
 import numpy as np
@@ -35,6 +35,8 @@ from .resource_ocr import Box, TextPiece, read_text_lines
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
+
+    from numpy.typing import NDArray
 
     from .policy.catalog import Cost, Resource
 
@@ -153,7 +155,7 @@ def button_point(key: str, frame_height: int) -> tuple[int, int] | None:
 
 def read_help_panel(frame: np.ndarray) -> ButtonHelp | Unread:
     """The help panel in an RGB frame, or why it couldn't be read."""
-    scale = frame.shape[0] / REFERENCE_HEIGHT
+    scale = len(frame) / REFERENCE_HEIGHT
     region = _panel_region(frame)
     icons = _find_icons(region, scale)
     pieces = [
@@ -165,7 +167,7 @@ def read_help_panel(frame: np.ndarray) -> ButtonHelp | Unread:
 
 def _panel_region(frame: np.ndarray) -> np.ndarray:
     """The part of the frame the panel can be in."""
-    height, width = frame.shape[:2]
+    height, width = cast("tuple[int, int]", frame.shape[:2])
     area = _PANEL_AREA.on(width, height)
     return np.ascontiguousarray(frame[int(area.y0) : int(area.y1), int(area.x0) : int(area.x1)])
 
@@ -220,9 +222,9 @@ def _header(
     parsed = _HEADER.match(text)
     if parsed is None:
         return Unread(f"unreadable cost line: {text!r}")
-    amounts = [int(amount.replace(",", "")) for amount in _AMOUNT.findall(parsed["amounts"])]
+    amounts = [int(found[0].replace(",", "")) for found in _AMOUNT.finditer(parsed["amounts"])]
     priced = _icons_between(icons, rows[cost_at].top, rows[described_at].top)
-    kinds = [icon.kind for icon in priced]
+    kinds: list[Resource] = [icon.kind for icon in priced]
     if not _one_icon_each(amounts, kinds):
         return Unread(f"{len(amounts)} amounts but icons {kinds} in {text!r}")
     return _Header(parsed["title"].strip(), tuple(zip(kinds, amounts, strict=True)))
@@ -291,7 +293,8 @@ def _is_white(row: _Row, region: np.ndarray) -> bool:
 
 
 def _brightness(region: np.ndarray, box: Box) -> float:
-    pixels = region[box.y0 : box.y1, box.x0 : box.x1].max(axis=2)
+    # numpy's stubs type a reduction over an axis as Any.
+    pixels = cast("NDArray[np.uint8]", region[box.y0 : box.y1, box.x0 : box.x1].max(axis=2))
     return float(np.percentile(pixels, _GLYPH_PERCENTILE))
 
 
@@ -302,14 +305,19 @@ def _find_icons(region: np.ndarray, scale: float) -> list[_Icon]:
     )
     matches: list[_Match] = []
     # Rounded so that one window size shares one set of templates.
+    small_height, small_width = cast("tuple[int, int]", small.shape[:2])
     for kind, template in _templates(round(scale * _ICON_SEARCH_SCALE, 3)).items():
-        height, width = template.shape[:2]
-        if small.shape[0] < height or small.shape[1] < width:
+        height, width = cast("tuple[int, int]", template.shape[:2])
+        if small_height < height or small_width < width:
             continue
-        scores = cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED)
-        for y, x in zip(*np.nonzero(scores >= _ICON_MATCH), strict=True):
-            box = _full_size(Box(int(x), int(y), int(x) + width, int(y) + height))
-            matches.append(_Match(float(scores[y, x]), _Icon(kind, box)))
+        scores = np.asarray(
+            cv2.matchTemplate(small, template, cv2.TM_CCOEFF_NORMED), dtype=np.float32
+        )
+        # numpy's stubs type tolist() as Any.
+        hits = cast("list[list[int]]", np.argwhere(scores >= _ICON_MATCH).tolist())
+        for y, x in hits:
+            box = _full_size(Box(x, y, x + width, y + height))
+            matches.append(_Match(scores.item(y, x), _Icon(kind, box)))
     return _strongest_apart(matches)
 
 

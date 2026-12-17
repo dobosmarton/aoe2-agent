@@ -192,8 +192,7 @@ def import_corrected_coco(
     directory, session = _session(root, session_id)
     if (directory / REVIEWED_MANIFEST).exists():
         raise ValueError("This session is already sealed; do not overwrite reviewed labels")
-    data: object = json.loads(coco_path.read_text(encoding="utf-8"))
-    coco = _object(data)
+    coco = _object(cast("object", json.loads(coco_path.read_text(encoding="utf-8"))))
     classes = load_classes_yaml()
     name_to_id = {name: class_id for class_id, name in classes.items()}
     categories: dict[int, int] = {}
@@ -235,11 +234,14 @@ def import_corrected_coco(
         if image_id not in images_by_id or category_id not in categories:
             raise ValueError("Annotation references an unknown image or category")
         box = _array(annotation.get("bbox"))
-        if len(box) != 4 or not all(
-            isinstance(value, (int, float)) and not isinstance(value, bool) for value in box
-        ):
+        numbers = [
+            float(value)
+            for value in box
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        ]
+        if len(box) != 4 or len(numbers) != 4:
             raise ValueError("COCO annotation requires a four-number bbox")
-        x, y, width, height = (float(value) for value in box)
+        x, y, width, height = numbers
         if not all(math.isfinite(value) for value in (x, y, width, height)) or not (
             0 <= x < x + width <= session.width and 0 <= y < y + height <= session.height
         ):

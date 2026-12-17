@@ -150,10 +150,10 @@ async def _invoke_strategist_async(screenshot_bytes: bytes, model: str | None = 
             turn=1,
             screenshot_bytes=screenshot_bytes,
         )
-        return readings or {}
+        return dict(readings or {})
     finally:
         with contextlib.suppress(Exception):
-            await provider.client.close()
+            await provider.aclose()
 
 
 def run_vision_check(fixture_path: Path, *, model: str | None = None) -> VisionResult:

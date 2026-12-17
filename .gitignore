@@ -7,9 +7,11 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# basedpyright: track the baseline (grandfathered errors), ignore caches.
+# basedpyright: track the baseline (grandfathered errors) and the import roots,
+# ignore caches.
 .basedpyright/*
 !.basedpyright/baseline.json
+!.basedpyright/import-roots
 
 .coverage
 .coverage.*

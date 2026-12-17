@@ -256,7 +256,7 @@ def prepare_hud_pixels(rgb: np.ndarray, full_size: tuple[int, int]) -> HudPixels
     import cv2
 
     width, height = full_size
-    band = rgb[: min(rgb.shape[0], 300), :width].view()
+    band = rgb[: min(len(rgb), 300), :width].view()
     band.setflags(write=False)
     gray = cast("np.ndarray", cv2.cvtColor(band, cv2.COLOR_RGB2GRAY))
     gray.setflags(write=False)
@@ -1171,7 +1171,7 @@ def age_up_in_progress(rgb: np.ndarray, age_box: FieldBox) -> bool:
         return False
     red, green, blue = strip[..., 0], strip[..., 1], strip[..., 2]
     bar = (red > _BAR_RED_MIN) & (red > 2 * green) & (red > 2 * blue)
-    return float(bar.mean()) >= _AGE_BAR_RED_SHARE
+    return float(np.mean(bar)) >= _AGE_BAR_RED_SHARE
 
 
 def read_age(screenshot_bytes: bytes, calibration: Calibration) -> str:

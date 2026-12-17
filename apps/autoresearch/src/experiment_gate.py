@@ -60,6 +60,11 @@ def check_row_at(sha: str | None = None) -> tuple[bool, str]:
     )
 
 
+class _GateArgs(argparse.Namespace):
+    sha: str | None
+    allow_any: bool
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Gate merges on a recorded experiment row")
     parser.add_argument("--sha", default=None, help="Git short SHA to require (default: HEAD)")
@@ -69,7 +74,7 @@ def main() -> None:
         dest="allow_any",
         help="Pass if the ledger has any data row at all (bootstrap mode)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=_GateArgs())
 
     ok, message = check_any_row() if args.allow_any else check_row_at(args.sha)
     print(("PASS: " if ok else "FAIL: ") + message)

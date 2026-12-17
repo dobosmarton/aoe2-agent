@@ -12,12 +12,13 @@ the local ONNX detector so both preprocess identically.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 import cv2
 import numpy as np
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
     from PIL import Image
 
 # YOLO's standard letterbox fill. Also used to pad partial SAHI tiles so edge tiles
@@ -32,7 +33,7 @@ class Letterboxed(NamedTuple):
     ``orig = (coord - pad) / scale``.
     """
 
-    chw: np.ndarray  # (3, target_h, target_w) float32 in [0, 1]
+    chw: NDArray[np.float32]  # (3, target_h, target_w) float32 in [0, 1]
     scale: float  # uniform resize factor applied before padding
     pad_x: int  # left padding in model-space pixels
     pad_y: int  # top padding in model-space pixels
@@ -55,7 +56,7 @@ def letterbox(image: Image.Image | np.ndarray, target_size: int | tuple[int, int
     """
     pixels = np.asarray(image)
     target_h, target_w = (target_size, target_size) if isinstance(target_size, int) else target_size
-    orig_h, orig_w = pixels.shape[:2]
+    orig_h, orig_w = cast("tuple[int, int]", pixels.shape[:2])
     scale = min(target_w / orig_w, target_h / orig_h)
     new_w, new_h = round(orig_w * scale), round(orig_h * scale)
     pad_x, pad_y = (target_w - new_w) // 2, (target_h - new_h) // 2
