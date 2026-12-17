@@ -163,3 +163,62 @@ def test_a_batch_unit_that_was_never_bought_stays_unpaid(clock: list[float]) -> 
     _gather_food(clock, per_second=10)
     clock[0] += 2.0
     assert _knights({"food": 830, "gold": 675}, 4) == ["confirmed"] * 3 + ["undecided"]
+
+
+def _press(tech: str, before: dict[str, int]) -> ex._PendingResearch:
+    """Press `tech` against a HUD showing `before`."""
+    ex.observe_hud(200, 200, before, villagers=99)
+    pending = ex._note_pending_research(tech, ex._TECHS[tech])
+    assert pending is not None
+    return pending
+
+
+def _read_each_second(clock: list[float], *amounts: dict[str, int]) -> None:
+    for reading in amounts:
+        clock[0] += 1.0
+        ex.observe_hud(200, 200, reading, villagers=99)
+
+
+def _gathering(food: int, gold: int, seconds: int) -> list[dict[str, int]]:
+    """The bank rising with income and nothing spent, as after game 17's Paladin."""
+    return [{"food": food + 13 * second, "gold": gold + 4 * second} for second in range(seconds)]
+
+
+def _research_statuses(tech: str) -> list[str]:
+    action = ex._research_action_id(tech)
+    return [o.status for o in ex.current_ledger().outcomes if o.action == action]
+
+
+def test_a_research_whose_cost_never_fell_is_missing_at_its_deadline(clock: list[float]) -> None:
+    _press("paladin", {"food": 9000, "gold": 763})
+    _read_each_second(clock, *_gathering(9013, 767, 31))
+    assert _research_statuses("paladin") == ["pending", "failed"]
+
+
+def test_a_missing_research_releases_what_it_reserved(clock: list[float]) -> None:
+    _press("paladin", {"food": 9000, "gold": 763})
+    _read_each_second(clock, *_gathering(9013, 767, 31))
+    assert ex.current_ledger().reservations() == {}
+
+
+def test_a_research_bought_under_income_is_bought_at_its_deadline(clock: list[float]) -> None:
+    # Horse Collar in game 17: food fell 55 of its 75 and wood 55, both hidden by
+    # income within seconds.
+    _press("horse_collar", {"food": 933, "wood": 300})
+    falls = {"food": 878, "wood": 245}
+    _read_each_second(clock, falls, *({"food": 940 + s, "wood": 310 + s} for s in range(31)))
+    assert _research_statuses("horse_collar") == ["pending", "purchased"]
+
+
+def test_a_later_spend_does_not_buy_a_missing_research(clock: list[float]) -> None:
+    # Loom in game 16 was "confirmed" eight minutes after a press that bought nothing.
+    _press("paladin", {"food": 9000, "gold": 763})
+    _read_each_second(clock, *_gathering(9013, 767, 31), {"food": 7000, "gold": 0})
+    assert "purchased" not in _research_statuses("paladin")
+
+
+def test_a_research_with_no_readings_to_judge_is_dropped(clock: list[float]) -> None:
+    _press("paladin", {"food": 9000, "gold": 763})
+    clock[0] += ex._RESEARCH_SETTLE_SECONDS + ex._RESEARCH_ABANDON_SECONDS
+    ex.observe_hud(200, 200, {"food": 9500, "gold": 900}, villagers=99)
+    assert ex.current_ledger().pending_research == []

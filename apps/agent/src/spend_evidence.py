@@ -30,6 +30,8 @@ _INCOME_MARGIN = 1.5
 # The most of what is owed income may account for: a drop under three quarters of
 # it proves nothing.
 _ALLOWANCE_SHARE = 0.25
+# A fall is judged on the reading before a purchase and at least three after it.
+_FALL_READINGS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,3 +84,27 @@ class ResourceTrace:
             return 0
         hidden = self.income_rate(kind, baseline.at) * max(now - baseline.at, 0.0)
         return min(int(hidden * _INCOME_MARGIN), int(owed * _ALLOWANCE_SHARE))
+
+    def largest_fall(self, kind: Resource, since_snapshot: int) -> int | None:
+        """The most `kind` fell between two readings in a row, from the reading
+        `since_snapshot` on; None with too few readings of it to tell.
+
+        A purchase shows as one fall of about its price, whatever income adds
+        before and after, so this is read where the net drop is hidden by income.
+        """
+        start = next(
+            (
+                index
+                for index, reading in enumerate(self.readings)
+                if reading.snapshot == since_snapshot
+            ),
+            None,
+        )
+        if start is None:
+            return None
+        amounts = [
+            reading.amounts[kind] for reading in self.readings[start:] if kind in reading.amounts
+        ]
+        if len(amounts) < _FALL_READINGS:
+            return None
+        return max(max(before - after for before, after in pairwise(amounts)), 0)

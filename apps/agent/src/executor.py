@@ -369,6 +369,13 @@ _FOOD_STALL_SECONDS = 30.0
 # so it stops blocking the next one. Live, one order the HUD couldn't confirm kept
 # the Town Center idle for the last two minutes of a game.
 _TRAINING_ABANDON_SECONDS = 15.0
+# A research still unjudged this long after its settle deadline (no readings of a
+# cost resource) is dropped with its reservation, as an unproven training is.
+_RESEARCH_ABANDON_SECONDS = 30.0
+# At its deadline a research counts as bought once each cost resource fell, from
+# one reading to the next, by this share of its price. In games 13 to 17 a bought
+# research fell by 73-100% of its price within 30 s and a refused one by 0-20%.
+_DEADLINE_FALL_SHARE = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -1664,12 +1671,20 @@ def _settle_pending_research(
             still_pending.append(pending)
             continue
         verdict = _research_verdict(pending, resources, claimed)
+        if verdict == "undecided" and _now() >= pending.settle_deadline:
+            verdict = _deadline_verdict(pending, current_ledger().resource_trace)
         if verdict == "undecided":
-            still_pending.append(pending)
-            if (
-                _now() >= pending.settle_deadline
-                and pending.operation_id not in current_ledger().uncertain_operations
-            ):
+            overdue = _now() - pending.settle_deadline
+            if overdue >= _RESEARCH_ABANDON_SECONDS:
+                log.warning(
+                    "research_pending_abandoned",
+                    action_id=pending.operation_id,
+                    tech=pending.name,
+                    overdue_s=round(overdue),
+                )
+            else:
+                still_pending.append(pending)
+            if overdue >= 0 and pending.operation_id not in current_ledger().uncertain_operations:
                 outcomes.append(
                     ActionOutcome(
                         pending.operation_id,
@@ -1968,6 +1983,24 @@ def _cost_verdict(
         baseline = before[kind]
         key = (kind, baseline, snapshot_count)
         claimed[key] = claimed.get(key, 0) + price
+    return "confirmed"
+
+
+def _deadline_verdict(pending: _PendingResearch, trace: ResourceTrace) -> Verdict:
+    """A research's verdict once its settle deadline has passed.
+
+    By then a purchase has shown as a fall of about its price, even where income
+    hid the net drop. Left undecided, an unbought research kept its reservation
+    to the end of game 17 (Paladin: 1,675 food and 750 gold), and a later
+    unrelated spend could confirm it minutes after the press (Loom in game 16).
+    """
+    falls = [
+        (trace.largest_fall(kind, pending.noted_at_snapshot), price) for kind, price in pending.cost
+    ]
+    if any(fall is not None and fall < price * _DEADLINE_FALL_SHARE for fall, price in falls):
+        return "missing"
+    if any(fall is None for fall, _ in falls):
+        return "undecided"
     return "confirmed"
 
 

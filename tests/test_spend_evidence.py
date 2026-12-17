@@ -49,3 +49,28 @@ def test_without_income_nothing_is_allowed() -> None:
 def test_readings_older_than_a_minute_are_dropped() -> None:
     trace = _trace((0.0, 0), (100.0, 0))
     assert [reading.at for reading in trace.readings] == [100.0]
+
+
+def test_the_largest_fall_is_one_purchase_within_rising_income() -> None:
+    # Horse Collar in game 17: food fell 55 between two readings, then rose past
+    # where it had been.
+    trace = _trace((0.0, 933), (1.0, 878), (2.0, 888), (3.0, 938), (4.0, 948))
+    assert trace.largest_fall("food", 0) == 55
+
+
+def test_a_rising_bank_has_fallen_by_nothing() -> None:
+    assert _GATHERING.largest_fall("food", 0) == 0
+
+
+def test_a_fall_needs_three_readings_after_the_baseline() -> None:
+    trace = _trace((0.0, 900), (1.0, 100), (2.0, 110))
+    assert trace.largest_fall("food", 0) is None
+
+
+def test_a_fall_before_the_baseline_does_not_count() -> None:
+    trace = _trace((0.0, 900), (1.0, 100), (2.0, 110), (3.0, 120), (4.0, 130), (5.0, 140))
+    assert trace.largest_fall("food", 1) == 0
+
+
+def test_without_the_baseline_reading_no_fall_is_known() -> None:
+    assert _GATHERING.largest_fall("food", 99) is None
