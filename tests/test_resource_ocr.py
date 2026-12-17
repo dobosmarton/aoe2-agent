@@ -910,17 +910,20 @@ def test_the_mac_calibration_loads_with_its_own_count_threshold() -> None:
 
 
 class _Engine:
-    """RapidOCR stand-in: records whether text detection was asked for."""
+    """RapidOCR stand-in: records whether text detection was asked for, and reads
+    `line` with recognition alone and `detected` with detection."""
 
-    def __init__(self) -> None:
+    def __init__(self, line: str = "Town Center", detected: str = "Villager") -> None:
+        self.line = line
+        self.detected = detected
         self.calls: list[dict[str, object]] = []
 
     def __call__(self, image: np.ndarray, **options: object) -> tuple[object, None]:
         del image
         self.calls.append(options)
         if options.get("use_det") is False:
-            return [("Town Center", 0.99)], None
-        return [([[0, 0], [1, 0], [1, 1], [0, 1]], "Villager", 0.99)], None
+            return [(self.line, 0.99)], None
+        return [([[0, 0], [1, 0], [1, 1], [0, 1]], self.detected, 0.99)], None
 
 
 def _selection_calibration(*, name_line: bool) -> Calibration:
@@ -947,6 +950,53 @@ def test_a_name_line_box_is_read_without_text_detection(
     calibration = _selection_calibration(name_line=name_line)
     assert resource_ocr.read_selected_unit_pixels(frame, calibration) == expected
     assert engine.calls[0].get("use_det") is detection
+
+
+def test_a_name_the_line_reader_gets_wrong_is_read_again_with_detection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gameplay_agent import resource_ocr
+
+    engine = _Engine(line="Ml", detected="Mill")  # as game 16 read the mill
+    monkeypatch.setattr(resource_ocr, "_field_engine", lambda: engine)
+    frame = np.full((20, 40, 3), 200, dtype=np.uint8)
+    calibration = _selection_calibration(name_line=True)
+    assert resource_ocr.read_selection_name_pixels(frame, calibration) == "mill"
+
+
+def test_a_known_name_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gameplay_agent import resource_ocr
+
+    engine = _Engine()
+    monkeypatch.setattr(resource_ocr, "_field_engine", lambda: engine)
+    frame = np.full((20, 40, 3), 200, dtype=np.uint8)
+    resource_ocr.read_selection_name_pixels(frame, _selection_calibration(name_line=True))
+    assert len(engine.calls) == 1
+
+
+_SELECTION_FIXTURES = Path(__file__).parent / "fixtures/selection"
+
+
+@pytest.mark.parametrize("name", ["mill", "militia"])
+def test_a_small_name_in_the_name_box_is_read(name: str) -> None:
+    """Cut from game frames, where recognition alone read "Ml" and "Militi"."""
+    from gameplay_agent.resource_ocr import FieldBox, read_selection_name_pixels
+
+    crop = np.asarray(Image.open(_SELECTION_FIXTURES / f"{name}.png").convert("RGB"))
+    height, width = crop.shape[:2]
+    calibration = Calibration(
+        width=width,
+        height=height,
+        fields={"selection_name": FieldBox(0, 0, width, height)},
+        template_dir=Path(),
+    )
+    assert read_selection_name_pixels(crop, calibration) == name
+
+
+def test_a_soldier_is_a_known_selection() -> None:
+    from gameplay_agent.resource_ocr import selection_name
+
+    assert selection_name("militi") == "militia"
 
 
 def test_the_mac_idle_count_uses_the_calibrations_count_threshold(

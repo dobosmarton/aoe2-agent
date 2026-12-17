@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict, c
 import numpy as np
 from PIL import Image
 
-from .policy.catalog import SPECS
+from .policy.catalog import SPECS, UNIQUE_UNIT
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1227,7 +1227,8 @@ def read_selection_name_pixels(rgb: np.ndarray, calibration: Calibration) -> str
     ("lumberjack") rather than "villager".
 
     A calibration with a `selection_name` box (the name line alone) is read with
-    recognition only; otherwise the `selection` box is read with full OCR.
+    recognition only, and read again with full OCR when that names nothing known;
+    otherwise the `selection` box is read with full OCR.
     """
     import cv2
 
@@ -1236,11 +1237,42 @@ def read_selection_name_pixels(rgb: np.ndarray, calibration: Calibration) -> str
     if box is None:
         return None
     gray = cast("np.ndarray", cv2.cvtColor(box.crop(rgb), cv2.COLOR_RGB2GRAY))
-    if name_box is not None:
-        text = _read_line_rapidocr(gray, whitelist=_LETTERS)
-    else:
-        text = _read_field_rapidocr(gray, whitelist=_LETTERS, binarize=False)
-    return selection_name(text.strip().lower().replace(" ", "_"))
+    if name_box is None:
+        return _selection_name_by_full_ocr(gray)
+    fast = selection_name(_label(_read_line_rapidocr(gray, whitelist=_LETTERS)))
+    if fast is None or fast in _KNOWN_SELECTIONS:
+        return fast
+    return _reread_selection_name(gray, fast)
+
+
+def _reread_selection_name(gray: np.ndarray, fast: str) -> str:
+    """The name read again with text detection, after recognition alone gave `fast`.
+
+    The name is small in its wide box, and recognition alone drops thin letters:
+    it read "Mill" as "Ml" 26 times in game 16, where full OCR reads "Mill".
+    """
+    import time
+
+    import structlog
+
+    started = time.perf_counter()
+    full = _selection_name_by_full_ocr(gray)
+    structlog.stdlib.get_logger().info(
+        "selection_name_reread",
+        fast=fast,
+        full=full,
+        ms=round((time.perf_counter() - started) * 1000),
+    )
+    return full or fast
+
+
+def _selection_name_by_full_ocr(gray: np.ndarray) -> str | None:
+    return selection_name(_label(_read_field_rapidocr(gray, whitelist=_LETTERS, binarize=False)))
+
+
+def _label(text: str) -> str:
+    """OCR text as a name: "Town Center" as "town_center"."""
+    return text.strip().lower().replace(" ", "_")
 
 
 # The resource a villager's role names.
@@ -1259,10 +1291,18 @@ _JOB_BY_ROLE: Mapping[str, ResourceKind] = MappingProxyType(
 # A builder, a repairer or an idle "villager" gathers none.
 _VILLAGER_ROLES = frozenset({"villager", "builder", "repairer", *_JOB_BY_ROLE})
 # Names the agent checks a selection against. A misread one is matched to the
-# closest of these: live, "Mill" was read as "mil" and Horse Collar failed 7 times.
+# closest of these (live, "Mill" was read as "mil" and Horse Collar failed 7 times),
+# and one that matches none is read again with full OCR. The trained units are here
+# so that a soldier in front of a builder needs no second read; the castle's unit is
+# named by the game, not the catalog.
 _KNOWN_SELECTIONS = tuple(
     sorted(
-        _VILLAGER_ROLES | {spec.subject for spec in SPECS if spec.kind == "build"} | {"town_center"}
+        (
+            _VILLAGER_ROLES
+            | {spec.subject for spec in SPECS if spec.kind in {"build", "train"}}
+            | {"town_center"}
+        )
+        - {UNIQUE_UNIT.subject}
     )
 )
 _SELECTION_MATCH_CUTOFF = 0.8  # "mil" scores 0.86 against "mill".
