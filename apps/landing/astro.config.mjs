@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import mdx from "@astrojs/mdx";
@@ -21,7 +23,8 @@ export default defineConfig({
     plugins: [tailwindcss()],
     resolve: {
       alias: {
-        "@": new URL("./src", import.meta.url).pathname,
+        // fileURLToPath, not URL.pathname: a checkout path with a space stays unescaped.
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
       },
     },
   },
