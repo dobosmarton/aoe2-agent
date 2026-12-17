@@ -44,7 +44,16 @@ from .help_panel import NO_PANEL, ButtonHelp, Unread, button_point, read_help_pa
 from .hud_layout import HudLayout, Rect, hud_layout_for
 from .models import Action, validate_action
 from .placement_preview import PreviewKind, PreviewRegion, read_preview
-from .players import ENEMY_COLORS, EnemyColor, MinimapReading, PlayerGroup
+from .players import (
+    ENEMY_COLORS,
+    AttackOrder,
+    EnemyColor,
+    EnemySighting,
+    MinimapReading,
+    PlayerGroup,
+    enemy_sightings,
+    raised_peaks,
+)
 from .policy.candidates import eligible
 from .policy.catalog import (
     BUILDINGS,
@@ -571,6 +580,9 @@ class ActionLedger:
     idle_count: int | None = None
     # The players' groups on the minimap, from the newest frame that read it.
     minimap: MinimapReading | None = None
+    # The most minimap pixels each enemy colour covered in one reading this game.
+    enemy_peaks: dict[EnemyColor, int] = field(default_factory=dict)
+    last_attack: AttackOrder | None = None
     pending_assignment: _PendingAssignment | None = None
     food_progress_at: float | None = None
     selected_by: SelectionMode = "unknown"
@@ -785,6 +797,7 @@ class ActionLedger:
         if self.minimap is not None and captured_at < self.minimap.captured_at:
             return
         self.minimap = MinimapReading(groups, captured_at)
+        self.enemy_peaks = raised_peaks(self.enemy_peaks, groups)
 
     def forget_failures(self, action: str) -> None:
         """Start the count of failures in a row again after an attempt that worked."""
@@ -963,6 +976,8 @@ def ledger_policy_state(
         idle_present=ledger.idle_present,
         idle_count=ledger.idle_count,
         minimap_groups=ledger.minimap.groups if ledger.minimap is not None else (),
+        enemy_peaks=ledger.enemy_peaks,
+        last_attack=ledger.last_attack,
         visible_classes=frozenset(str(entity.get("class", "")) for entity in _detected_entities),
         spatial_valid=ledger.spatial_valid,
         captured_at=now if captured_at is None else captured_at,
@@ -2183,6 +2198,13 @@ def confirmed_buildings() -> frozenset[str]:
     evidence) — copied into GameState each turn so the reactive tier can gate
     Feudal prep and the age-up press on the two-building requirement."""
     return frozenset(current_ledger().buildings_confirmed)
+
+
+def minimap_enemies() -> tuple[EnemySighting, ...]:
+    """Each enemy the minimap has shown this game, as the newest reading shows it."""
+    ledger = current_ledger()
+    groups = ledger.minimap.groups if ledger.minimap is not None else ()
+    return enemy_sightings(groups, ledger.enemy_peaks)
 
 
 def paid_research() -> frozenset[str]:
@@ -4437,7 +4459,7 @@ async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> A
     if isinstance(target, ActionResult):
         return target
     orders = await _order_idle_army(target, capture)
-    return _settle_attack(attack_action(color), target, orders)
+    return _settle_attack(color, target, orders)
 
 
 def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
@@ -4453,13 +4475,14 @@ def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
     return target
 
 
-def _settle_attack(action: str, target: PlayerGroup, orders: _ArmyOrders) -> ActionResult:
+def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) -> ActionResult:
     """Confirm an attack that ordered soldiers, and hold every attack while they go.
 
     With no idle soldier every attack waits too: which enemy was picked makes no
     difference to that (game 16 tried the next colour 32 times).
     """
     ledger = current_ledger()
+    action = attack_action(color)
     if orders.selections == 0:
         if orders.failure is None:
             _hold_attacks(_NO_IDLE_ARMY_RETRY_SECONDS, "no idle soldier")
@@ -4470,6 +4493,7 @@ def _settle_attack(action: str, target: PlayerGroup, orders: _ArmyOrders) -> Act
     if orders.failure is not None:
         detail = f"{detail}; then {orders.failure}"
     ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "confirmed", detail))
+    ledger.last_attack = AttackOrder(color, _now())
     _hold_attacks(_ATTACK_HOLD_SECONDS, "army ordered to attack")
     log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
     return ActionResult(True, detail)

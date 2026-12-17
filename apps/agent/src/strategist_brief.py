@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS
-from .players import ENEMY_COLORS
 from .policy.allocation import gatherable_kinds
 from .policy.catalog import (
     AGE_ORDER,
@@ -24,6 +23,7 @@ from .policy.catalog import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from .players import EnemySighting
     from .policy.catalog import ActionSpec, Cost, Resource
     from .policy.state import PolicyState
 
@@ -110,16 +110,25 @@ def _army_line(state: PolicyState) -> str:
 
 
 def _enemy_line(state: PolicyState) -> str:
-    """How far each enemy's largest group on the minimap is from the own base."""
-    distances = {color: state.distance_from_base(color) for color in ENEMY_COLORS}
-    places = [
-        f"{color} {distance:.2f} map widths from your base"
-        for color, distance in distances.items()
-        if distance is not None
-    ]
-    if not places:
+    """Where each enemy is and how much of it is left, as the minimap shows it."""
+    if not state.enemies:
         return "Enemies on the minimap: none seen."
-    return f"Enemies on the minimap (largest group of each): {'; '.join(places)}."
+    places = "; ".join(_sighting_text(enemy) for enemy in state.enemies)
+    order = state.last_attack
+    if order is None:
+        return f"Enemies on the minimap: {places}."
+    return (
+        f"Enemies on the minimap: {places}. The army was last sent against "
+        f"{order.color} {order.seconds_ago(state.captured_at)} s ago."
+    )
+
+
+def _sighting_text(enemy: EnemySighting) -> str:
+    place = "" if enemy.distance is None else f" {enemy.distance:.2f} map widths from your base"
+    return (
+        f"{enemy.color}{place}, {enemy.area} of the {enemy.peak_area} minimap pixels "
+        "it covered at most"
+    )
 
 
 def _age_gap_line(state: PolicyState) -> str:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 from typesafe_sdk import (
     AsyncTypeSafeClient,
@@ -23,9 +23,11 @@ from .policy import PolicyAdvisorError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from ..players import EnemyColor, EnemySighting
     from ..policy.advice import PolicyRequest
     from ..policy.allocation import AllocationFocus
     from ..policy.candidates import ActionCandidate, CandidateId
+    from ..policy.state import PolicyState
 
 _ACTION_QUESTION = "gameplay_action"
 _ALLOCATION_QUESTION = "allocation_focus"
@@ -128,7 +130,8 @@ def _questions(request: PolicyRequest) -> dict[str, Question]:
                 "Choose the single available named action that best advances `active_goals` "
                 "from the current `game` state. Every option is executable now. Choose `wait` "
                 "when spending now would delay a more important goal. Consider age progression, "
-                "the army and its upgrades, and recent failed actions."
+                "the army and its upgrades, the enemies in `game.enemies` with the army's last "
+                "attack in `game.army`, and recent failed actions."
             ),
             criteria={
                 candidate.id: _candidate_description(candidate) for candidate in request.candidates
@@ -172,6 +175,8 @@ def _request_state(request: PolicyRequest) -> JSONContent:
                 None if state.allocation is None else dict(state.allocation.targets)
             ),
             "idle_villagers_present": state.idle_present,
+            "enemies": [_enemy_facts(enemy) for enemy in state.enemies],
+            "army": {"soldiers": state.military, "last_attack": _last_attack(state)},
         },
         "computed_signals": {
             "food_crisis": is_famine(state),
@@ -197,6 +202,36 @@ def _request_state(request: PolicyRequest) -> JSONContent:
     # Every nested value above is JSON-compatible; the cast bridges the SDK's
     # recursive JSON alias without weakening internal types to Any.
     return cast("JSONContent", payload)
+
+
+class _EnemyFacts(TypedDict):
+    color: EnemyColor
+    minimap_pixels: int
+    most_minimap_pixels_seen: int
+    share_still_showing: float
+    map_widths_from_base: float | None
+
+
+class _AttackFacts(TypedDict):
+    target: EnemyColor
+    seconds_ago: int
+
+
+def _enemy_facts(enemy: EnemySighting) -> _EnemyFacts:
+    return {
+        "color": enemy.color,
+        "minimap_pixels": enemy.area,
+        "most_minimap_pixels_seen": enemy.peak_area,
+        "share_still_showing": round(enemy.share_left, 2),
+        "map_widths_from_base": None if enemy.distance is None else round(enemy.distance, 2),
+    }
+
+
+def _last_attack(state: PolicyState) -> _AttackFacts | None:
+    order = state.last_attack
+    if order is None:
+        return None
+    return {"target": order.color, "seconds_ago": order.seconds_ago(state.captured_at)}
 
 
 def _candidate_description(candidate: ActionCandidate) -> str:

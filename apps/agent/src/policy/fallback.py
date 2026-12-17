@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..players import enemy_named
 from .allocation import Allocation, for_state, next_kind
 from .candidates import housing_needed
+from .catalog import attack_action
 
 if TYPE_CHECKING:
     from .advice import PolicyGoal
@@ -56,6 +58,18 @@ def priority_action(
     return None
 
 
+def _goal_actions(goal: PolicyGoal, state: PolicyState) -> tuple[str, ...]:
+    """The actions that advance `goal`, most direct first."""
+    if goal.metric == "enemy":
+        color = enemy_named(goal.target)
+        return () if color is None else (attack_action(color),)
+    return {
+        "villagers": ("queue_villager", "build_house", "assign_food"),
+        "food_workers": ("assign_food", "build_farm", "build_mill", "assign_wood"),
+        "age": _AGE_PATH.get(state.age, ()),
+    }.get(goal.metric, ())
+
+
 def select_fallback(
     candidates: tuple[ActionCandidate, ...],
     state: PolicyState,
@@ -74,12 +88,7 @@ def select_fallback(
             continue
         if metric == "food_workers" and "food" not in state.villager_jobs:
             continue
-        preferred = {
-            "villagers": ("queue_villager", "build_house", "assign_food"),
-            "food_workers": ("assign_food", "build_farm", "build_mill", "assign_wood"),
-            "age": _AGE_PATH.get(state.age, ()),
-        }.get(metric, ())
-        for action_id in preferred:
+        for action_id in _goal_actions(goal, state):
             if candidate := by_id.get(action_id):
                 return candidate
     if state.idle_present:

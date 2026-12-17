@@ -22,6 +22,7 @@ from ..executor import (
     get_detected_entities,
     hud_reading_superseded,
     ledger_policy_state,
+    minimap_enemies,
     observe_age,
     observe_hud,
     paid_research,
@@ -478,6 +479,7 @@ def sync_world_state(
     )
     game_state.buildings_seen = confirmed_buildings()
     game_state.research_paid = paid_research()
+    game_state.enemies = minimap_enemies()
     game_state.villagers_ordered = villagers_ordered()
     return True
 

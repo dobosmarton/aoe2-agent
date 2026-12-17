@@ -58,6 +58,8 @@ Metrics:
   "university". Met once it stands.
 - `research`: target is a technology or unit upgrade from the action list, such as
   "cavalier" or "bloodlines". Met once it is bought.
+- `enemy`: target is an enemy's colour, such as "red". Its progress is how much of
+  what that enemy showed on the minimap at its most is gone. Met once none shows.
 
 ## Allocation
 

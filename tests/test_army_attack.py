@@ -302,3 +302,17 @@ def test_a_player_gone_from_the_minimap_is_not_attacked(
     ledger.observe_minimap(no_red, ex._now())
     game = _Game(idle_groups=1)
     assert (_attack(monkeypatch, game).success, game.keys) == (False, [])
+
+
+def test_an_order_is_remembered_as_the_last_attack(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _attack(monkeypatch, _Game(idle_groups=1))
+    assert ledger.last_attack is not None and ledger.last_attack.color == "red"
+
+
+def test_no_idle_soldier_is_not_an_attack(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _attack(monkeypatch, _Game(idle_groups=0))
+    assert ledger.last_attack is None

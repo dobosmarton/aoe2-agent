@@ -7,13 +7,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeAlias, cast
 
 from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
-from ..players import ENEMY_COLORS
+from ..players import ENEMY_COLORS, sighting_of
 from .allocation import gatherable_kinds, move_source
 from .catalog import AGE_UPS, BY_ID, POPULATION_LIMIT, RESEARCH, SPECS, ActionSpec, age_reached
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from ..players import EnemySighting
     from .state import PolicyState
 
 CandidateId: TypeAlias = str
@@ -131,6 +132,16 @@ def _can_attack(color: str, state: PolicyState) -> bool:
     return bool(state.military) and color in ENEMY_COLORS and state.largest_group(color) is not None
 
 
+def _sighting_text(sighting: EnemySighting) -> str:
+    """Where an enemy is and how much of it is left, as the minimap shows it."""
+    size = (
+        f"It covers {sighting.area} minimap pixels, of the {sighting.peak_area} it covered at most."
+    )
+    if sighting.distance is None:
+        return size
+    return f"It is {sighting.distance:.2f} map widths from your base. {size}"
+
+
 def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKind | None:
     """The resource a working villager moved to `target` comes from, or None.
 
@@ -207,9 +218,9 @@ def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
             {"type": "reassign", "source": source, "resource": spec.subject, "intent": spec.id},
         )
     elif spec.kind == "attack" and spec.subject in ENEMY_COLORS:
-        distance = state.distance_from_base(spec.subject)
-        if distance is not None:
-            description = f"{description} It is {distance:.2f} map widths from your base."
+        sighting = sighting_of(spec.subject, state.enemies)
+        if sighting is not None:
+            description = f"{description} {_sighting_text(sighting)}"
         commands = ({"type": "attack_army", "color": spec.subject, "intent": spec.id},)
     else:
         commands = ()

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, assert_never
 
+from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
 from .civilization import BASE_GAME, Civilization
 
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 
     from ..game_profile import PlayerColor
     from ..memory import GameState
-    from ..players import PlayerGroup
+    from ..players import AttackOrder, EnemyColor, EnemySighting, PlayerGroup
     from .allocation import Allocation
     from .catalog import Resource
 
@@ -28,6 +29,14 @@ def _no_jobs() -> Mapping[str, int]:
     """Shared empty view. A factory because `mappingproxy` is an illegal
     dataclass default on Python 3.11, where it is still unhashable."""
     return _NO_JOBS
+
+
+_NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
+
+
+def _no_peaks() -> Mapping[EnemyColor, int]:
+    """Shared empty view, for the reason `_no_jobs` gives."""
+    return _NO_PEAKS
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +87,9 @@ class PolicyState:
     idle_streak: int = 0
     # Every player's groups on the minimap; empty until it is read.
     minimap_groups: tuple[PlayerGroup, ...] = ()
+    # The most minimap pixels each enemy colour covered in one reading this game.
+    enemy_peaks: Mapping[EnemyColor, int] = field(default_factory=_no_peaks)
+    last_attack: AttackOrder | None = None
     villager_jobs: Mapping[str, int] = field(default_factory=_no_jobs)
     # The villagers wanted on each resource, with the famine and bank overrides
     # applied; None where no allocation is known, as in the executor's own checks.
@@ -90,6 +102,7 @@ class PolicyState:
         object.__setattr__(
             self, "reserved_resources", MappingProxyType(dict(self.reserved_resources))
         )
+        object.__setattr__(self, "enemy_peaks", MappingProxyType(dict(self.enemy_peaks)))
 
     @property
     def age_ms(self) -> float:
@@ -106,20 +119,16 @@ class PolicyState:
     @property
     def own_base(self) -> PlayerGroup | None:
         """The largest group of the player's own colour on the minimap."""
-        own = (group for group in self.minimap_groups if not group.is_enemy)
-        return max(own, key=_group_area, default=None)
+        return own_base(self.minimap_groups)
+
+    @property
+    def enemies(self) -> tuple[EnemySighting, ...]:
+        """Each enemy the minimap has shown this game, as it shows now."""
+        return enemy_sightings(self.minimap_groups, self.enemy_peaks)
 
     def largest_group(self, color: PlayerColor) -> PlayerGroup | None:
         """The largest group of one player's colour on the minimap, if it shows."""
-        groups = (group for group in self.minimap_groups if group.color == color)
-        return max(groups, key=_group_area, default=None)
-
-    def distance_from_base(self, color: PlayerColor) -> float | None:
-        """Map widths from the own base to a player's largest group, if both show."""
-        base, group = self.own_base, self.largest_group(color)
-        if base is None or group is None:
-            return None
-        return base.distance_to(group)
+        return largest_group(self.minimap_groups, color)
 
     def banked(self, kind: Resource) -> int:
         """The HUD amount of one resource."""
@@ -138,10 +147,6 @@ class PolicyState:
     def uncommitted(self, kind: Resource) -> int:
         """What is banked of one resource and not yet owed to an unsettled purchase."""
         return self.banked(kind) - self.reserved_resources.get(kind, 0)
-
-
-def _group_area(group: PlayerGroup) -> int:
-    return group.area
 
 
 def military_count(population: int, villagers: int) -> int:

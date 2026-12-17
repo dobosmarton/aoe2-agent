@@ -9,6 +9,7 @@ import structlog
 
 from .entity_utils import extract_attrs
 from .memory import AGE_SCORES, AgentMemory, GameState
+from .players import enemy_named, sighting_of
 from .policy.state import military_count
 
 if TYPE_CHECKING:
@@ -67,6 +68,13 @@ class Goal:
     progress: float = 0.0  # 0.0 to 1.0
     completed: bool = False
     failed: bool = False
+
+
+def _enemy_progress(state: GameState, target: str) -> float | None:
+    """How much of the most the named enemy showed on the minimap is gone; unknown
+    while the minimap has not shown it."""
+    sighting = sighting_of(enemy_named(target), state.enemies)
+    return None if sighting is None else 1.0 - sighting.share_left
 
 
 def _share(count: float, target: int | float | str) -> float:
@@ -192,6 +200,9 @@ class GoalManager:
 
         if metric == "research":
             return float(target in state.research_paid)
+
+        if metric == "enemy":
+            return _enemy_progress(state, str(target))
 
         if metric == "age" and isinstance(target, str):
             if observed_keys is not None and "age" not in observed_keys:
