@@ -222,3 +222,34 @@ def test_a_research_with_no_readings_to_judge_is_dropped(clock: list[float]) -> 
     clock[0] += ex._RESEARCH_SETTLE_SECONDS + ex._RESEARCH_ABANDON_SECONDS
     ex.observe_hud(200, 200, {"food": 9500, "gold": 900}, villagers=99)
     assert ex.current_ledger().pending_research == []
+
+
+def _train(unit: str, cost: tuple[tuple[str, int], ...]) -> None:
+    ex.current_ledger().pending_training.append(
+        ex._PendingTraining(
+            unit=unit,
+            cost=cost,
+            before={"food": 1000, "gold": 900},
+            settle_deadline=ex._now() + 10.0,
+            operation_id=9,
+        )
+    )
+
+
+def test_a_settled_soldier_is_counted_as_bought(clock: list[float]) -> None:
+    _train("knight", (("food", 60), ("gold", 75)))
+    ex._settle_pending_training({"food": 940, "gold": 825})
+    assert ex.current_ledger().units_bought == {"knight": 1}
+
+
+def test_a_soldier_never_paid_for_is_not_counted(clock: list[float]) -> None:
+    _train("knight", (("food", 60), ("gold", 75)))
+    clock[0] += 60.0
+    ex._settle_pending_training({"food": 1000, "gold": 900})
+    assert ex.current_ledger().units_bought == {}
+
+
+def test_a_villager_is_not_counted_as_a_soldier(clock: list[float]) -> None:
+    _train("villager", (("food", 50),))
+    ex._settle_pending_training({"food": 950, "gold": 900})
+    assert ex.current_ledger().units_bought == {}

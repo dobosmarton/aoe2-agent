@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import functools
 from dataclasses import replace
-from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent import executor as ex
@@ -14,15 +13,13 @@ from gameplay_agent.command_grid import icon_point
 from gameplay_agent.minimap import read_minimap
 from gameplay_agent.models import AttackArmyAction, validate_action
 from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, PlayerGroup
+from gameplay_agent.policy.army import ArmyReading
 from gameplay_agent.policy.candidates import candidate_by_id, feasible_candidates
 from gameplay_agent.policy.catalog import BY_ID
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.strategist_brief import strategist_brief
 
-from tests.army_frames import FRAME_SIZE, grid, minimap
-
-if TYPE_CHECKING:
-    import numpy as np
+from tests.army_frames import FRAME_SIZE, ArmyGame, minimap, play
 
 _ATTACKS = frozenset(spec.id for spec in BY_ID.values() if spec.kind == "attack")
 
@@ -121,49 +118,6 @@ def test_no_distance_is_given_without_the_own_base() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _Game:
-    """Idle soldiers in groups of up to 60, and the command grid the game shows them."""
-
-    def __init__(
-        self, idle_groups: int, *, arms_on_r: bool = True, takes_minimap_click: bool = True
-    ) -> None:
-        self.idle_groups = idle_groups
-        self.arms_on_r = arms_on_r
-        self.takes_minimap_click = takes_minimap_click
-        self.selected = False
-        self.armed = False
-        self.ordered = False
-        self.keys: list[str] = []
-        self.clicks: list[tuple[int, int]] = []
-
-    async def press(self, action: dict[str, object]) -> ex.ActionResult:
-        key = str(action["key"])
-        modifiers = action.get("modifiers", [])
-        self.keys.append("+".join([*modifiers, key]) if isinstance(modifiers, list) else key)
-        if key == "," and modifiers == ["ctrl"]:
-            self.selected, self.armed, self.ordered = self.idle_groups > 0, False, False
-        elif key == "r" and self.selected and self.arms_on_r:
-            self.armed = True
-        return ex.ActionResult(True, "ok")
-
-    def click(self, x: int, y: int) -> None:
-        self.clicks.append((x, y))
-        if not self.armed:
-            return
-        if (x, y) == icon_point("cancel", FRAME_SIZE[1]):
-            self.armed = False
-        elif self.takes_minimap_click:
-            self.armed, self.ordered = False, True
-            self.idle_groups -= 1
-
-    async def capture(self, _after: float) -> np.ndarray:
-        if self.armed:
-            return grid("attack_armed")
-        if self.ordered:
-            return grid("ordered")
-        return grid("idle_group" if self.selected else "nothing_selected")
-
-
 @pytest.fixture
 def ledger(ledger: ex.ActionLedger) -> ex.ActionLedger:
     """100 people, 40 of them villagers, and the probe's minimap just read."""
@@ -174,79 +128,79 @@ def ledger(ledger: ex.ActionLedger) -> ex.ActionLedger:
     return ledger
 
 
-def _attack(monkeypatch: pytest.MonkeyPatch, game: _Game, color: str = "red") -> ex.ActionResult:
-    monkeypatch.setattr(ex, "pyautogui", game)
-    monkeypatch.setattr(ex, "execute_action", game.press)
-    monkeypatch.setattr(ex, "_preview_capture_fn", game.capture)
-    monkeypatch.setattr(ex, "_window_offset", (0, 0))
-    monkeypatch.setattr(ex, "_input_scale", 1.0)
-    monkeypatch.setattr(ex, "_GRID_SETTLE_SECONDS", 0.0)
+def _attack(monkeypatch: pytest.MonkeyPatch, game: ArmyGame, color: str = "red") -> ex.ActionResult:
+    play(monkeypatch, game)
     return asyncio.run(ex._handle_attack_army({"color": color}, "attack_red"))
 
 
 @pytest.mark.usefixtures("ledger")
 def test_every_idle_group_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=2)
+    game = ArmyGame(idle_groups=2)
     _attack(monkeypatch, game)
     assert game.idle_groups == 0
 
 
 @pytest.mark.usefixtures("ledger")
 def test_the_army_is_selected_until_none_is_idle(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=2)
+    game = ArmyGame(idle_groups=2)
     _attack(monkeypatch, game)
     assert game.keys == ["ctrl+,", "r", "ctrl+,", "r", "ctrl+,"]
 
 
 @pytest.mark.usefixtures("ledger")
 def test_the_army_is_sent_to_the_enemy_s_largest_group(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=1)
+    game = ArmyGame(idle_groups=1)
     _attack(monkeypatch, game)
     assert game.clicks == [_red().point]
 
 
 @pytest.mark.usefixtures("ledger")
 def test_an_order_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _attack(monkeypatch, _Game(idle_groups=1)).success
+    assert _attack(monkeypatch, ArmyGame(idle_groups=1)).success
 
 
 def test_an_order_is_confirmed(monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger) -> None:
-    _attack(monkeypatch, _Game(idle_groups=1))
+    _attack(monkeypatch, ArmyGame(idle_groups=1))
     assert [(o.action, o.status) for o in ledger.outcomes] == [("attack_red", "confirmed")]
 
 
-def test_every_attack_waits_after_an_order(
+def test_an_order_leaves_no_soldier_idle(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    _attack(monkeypatch, _Game(idle_groups=1))
-    assert set(ledger.retry_after) >= _ATTACKS
+    _attack(monkeypatch, ArmyGame(idle_groups=1))
+    assert ledger.army is not None and not ledger.army.idle
 
 
 @pytest.mark.usefixtures("ledger")
 def test_at_most_four_groups_are_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Four selections of 60 hold the population limit; more would mean a loop."""
-    game = _Game(idle_groups=10)
+    game = ArmyGame(idle_groups=10)
     _attack(monkeypatch, game)
     assert len(game.clicks) == 4
 
 
 @pytest.mark.usefixtures("ledger")
 def test_no_idle_soldier_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert not _attack(monkeypatch, _Game(idle_groups=0)).success
+    assert not _attack(monkeypatch, ArmyGame(idle_groups=0)).success
 
 
 @pytest.mark.usefixtures("ledger")
 def test_no_idle_soldier_presses_no_attack_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=0)
+    game = ArmyGame(idle_groups=0)
     _attack(monkeypatch, game)
     assert game.keys == ["ctrl+,"]
 
 
-def test_no_idle_soldier_holds_every_attack(
+def test_finding_no_idle_soldier_is_a_reading(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    _attack(monkeypatch, _Game(idle_groups=0))
-    assert set(ledger.retry_after) >= _ATTACKS
+    _attack(monkeypatch, ArmyGame(idle_groups=0))
+    assert ledger.army is not None and not ledger.army.idle
+
+
+def test_no_attack_is_offered_while_no_soldier_is_idle() -> None:
+    busy = _army_state(army=ArmyReading(idle=False, at=0.0))
+    assert not {candidate.id for candidate in feasible_candidates(busy)} & _ATTACKS
 
 
 @pytest.mark.usefixtures("ledger")
@@ -254,34 +208,34 @@ def test_the_minimap_is_not_clicked_unless_attack_move_waits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A minimap click with soldiers selected would walk them there, and move the camera."""
-    game = _Game(idle_groups=1, arms_on_r=False)
+    game = ArmyGame(idle_groups=1, arms_on_r=False)
     result = _attack(monkeypatch, game)
     assert (result.success, game.clicks) == (False, [])
 
 
 @pytest.mark.usefixtures("ledger")
 def test_a_refused_click_is_cancelled_with_the_x(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=1, takes_minimap_click=False)
+    game = ArmyGame(idle_groups=1, takes_minimap_click=False)
     _attack(monkeypatch, game)
     assert game.clicks == [_red().point, icon_point("cancel", FRAME_SIZE[1])]
 
 
 @pytest.mark.usefixtures("ledger")
 def test_a_refused_click_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=1, takes_minimap_click=False)
+    game = ArmyGame(idle_groups=1, takes_minimap_click=False)
     assert not _attack(monkeypatch, game).success
 
 
 @pytest.mark.usefixtures("ledger")
 def test_a_refused_click_never_presses_escape(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=1, takes_minimap_click=False)
+    game = ArmyGame(idle_groups=1, takes_minimap_click=False)
     _attack(monkeypatch, game)
     assert "escape" not in game.keys
 
 
 @pytest.mark.usefixtures("ledger")
 def test_the_handler_refuses_the_own_colour(monkeypatch: pytest.MonkeyPatch) -> None:
-    game = _Game(idle_groups=1)
+    game = ArmyGame(idle_groups=1)
     assert (_attack(monkeypatch, game, OWN_COLOR).success, game.keys) == (False, [])
 
 
@@ -290,7 +244,7 @@ def test_an_old_minimap_reading_is_not_acted_on(
     monkeypatch: pytest.MonkeyPatch, clock: list[float]
 ) -> None:
     clock[0] += 60
-    game = _Game(idle_groups=1)
+    game = ArmyGame(idle_groups=1)
     result = _attack(monkeypatch, game)
     assert (result.success, game.keys) == (False, [])
 
@@ -300,19 +254,19 @@ def test_a_player_gone_from_the_minimap_is_not_attacked(
 ) -> None:
     no_red = tuple(group for group in _probe_groups() if group.color != "red")
     ledger.observe_minimap(no_red, ex._now())
-    game = _Game(idle_groups=1)
+    game = ArmyGame(idle_groups=1)
     assert (_attack(monkeypatch, game).success, game.keys) == (False, [])
 
 
 def test_an_order_is_remembered_as_the_last_attack(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    _attack(monkeypatch, _Game(idle_groups=1))
+    _attack(monkeypatch, ArmyGame(idle_groups=1))
     assert ledger.last_attack is not None and ledger.last_attack.color == "red"
 
 
 def test_no_idle_soldier_is_not_an_attack(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    _attack(monkeypatch, _Game(idle_groups=0))
+    _attack(monkeypatch, ArmyGame(idle_groups=0))
     assert ledger.last_attack is None

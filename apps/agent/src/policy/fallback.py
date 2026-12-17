@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..players import enemy_named
 from .allocation import Allocation, for_state, next_kind
+from .army import unit_goal
 from .candidates import housing_needed
 from .catalog import attack_action
 
@@ -63,6 +64,9 @@ def _goal_actions(goal: PolicyGoal, state: PolicyState) -> tuple[str, ...]:
     if goal.metric == "enemy":
         color = enemy_named(goal.target)
         return () if color is None else (attack_action(color),)
+    if goal.metric == "unit":
+        wanted = unit_goal(goal.target)
+        return () if wanted is None else (wanted.train_action,)
     return {
         "villagers": ("queue_villager", "build_house", "assign_food"),
         "food_workers": ("assign_food", "build_farm", "build_mill", "assign_wood"),

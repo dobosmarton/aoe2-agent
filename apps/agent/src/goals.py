@@ -10,6 +10,7 @@ import structlog
 from .entity_utils import extract_attrs
 from .memory import AGE_SCORES, AgentMemory, GameState
 from .players import enemy_named, sighting_of
+from .policy.army import unit_goal
 from .policy.state import military_count
 
 if TYPE_CHECKING:
@@ -75,6 +76,14 @@ def _enemy_progress(state: GameState, target: str) -> float | None:
     while the minimap has not shown it."""
     sighting = sighting_of(enemy_named(target), state.enemies)
     return None if sighting is None else 1.0 - sighting.share_left
+
+
+def _unit_progress(state: GameState, target: str) -> float:
+    """The share bought of the units a goal asks for; none for a target it can't read."""
+    goal = unit_goal(target)
+    if goal is None:
+        return 0.0
+    return _share(state.units_bought.get(goal.unit, 0), goal.count)
 
 
 def _share(count: float, target: int | float | str) -> float:
@@ -203,6 +212,9 @@ class GoalManager:
 
         if metric == "enemy":
             return _enemy_progress(state, str(target))
+
+        if metric == "unit":
+            return _unit_progress(state, str(target))
 
         if metric == "age" and isinstance(target, str):
             if observed_keys is not None and "age" not in observed_keys:

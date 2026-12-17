@@ -60,6 +60,9 @@ Metrics:
   "cavalier" or "bloodlines". Met once it is bought.
 - `enemy`: target is an enemy's colour, such as "red". Its progress is how much of
   what that enemy showed on the minimap at its most is gone. Met once none shows.
+- `unit`: target is a unit as the action list names it and a count, such as
+  "unique_unit 20" or "knight 40". Counts the units bought this game; losses are
+  not seen.
 
 ## Allocation
 

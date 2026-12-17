@@ -17,6 +17,7 @@ from typesafe_sdk import (
 
 from ..policy.advice import PolicyAdvice, readonly_probabilities
 from ..policy.allocation import ALLOCATION_FOCI, is_famine
+from ..policy.army import units_on_record
 from ..policy.catalog import POPULATION_LIMIT
 from .policy import PolicyAdvisorError
 
@@ -130,8 +131,9 @@ def _questions(request: PolicyRequest) -> dict[str, Question]:
                 "Choose the single available named action that best advances `active_goals` "
                 "from the current `game` state. Every option is executable now. Choose `wait` "
                 "when spending now would delay a more important goal. Consider age progression, "
-                "the army and its upgrades, the enemies in `game.enemies` with the army's last "
-                "attack in `game.army`, and recent failed actions."
+                "the army in `game.army` (the units bought, whether soldiers are idle, the last "
+                "attack) and its upgrades, the enemies in `game.enemies`, and recent failed "
+                "actions."
             ),
             criteria={
                 candidate.id: _candidate_description(candidate) for candidate in request.candidates
@@ -176,7 +178,7 @@ def _request_state(request: PolicyRequest) -> JSONContent:
             ),
             "idle_villagers_present": state.idle_present,
             "enemies": [_enemy_facts(enemy) for enemy in state.enemies],
-            "army": {"soldiers": state.military, "last_attack": _last_attack(state)},
+            "army": _army_facts(state),
         },
         "computed_signals": {
             "food_crisis": is_famine(state),
@@ -212,9 +214,18 @@ class _EnemyFacts(TypedDict):
     map_widths_from_base: float | None
 
 
+class _ArmyFacts(TypedDict):
+    soldiers: int | None
+    idle_soldiers: bool | None
+    idle_checked_seconds_ago: int | None
+    units_bought: dict[str, int]
+    last_attack: _AttackFacts | None
+
+
 class _AttackFacts(TypedDict):
     target: EnemyColor
     seconds_ago: int
+    target_minimap_pixels_then: int
 
 
 def _enemy_facts(enemy: EnemySighting) -> _EnemyFacts:
@@ -227,11 +238,26 @@ def _enemy_facts(enemy: EnemySighting) -> _EnemyFacts:
     }
 
 
+def _army_facts(state: PolicyState) -> _ArmyFacts:
+    army = state.army
+    return {
+        "soldiers": state.military,
+        "idle_soldiers": None if army is None else army.idle,
+        "idle_checked_seconds_ago": None if army is None else army.seconds_ago(state.captured_at),
+        "units_bought": units_on_record(state),
+        "last_attack": _last_attack(state),
+    }
+
+
 def _last_attack(state: PolicyState) -> _AttackFacts | None:
     order = state.last_attack
     if order is None:
         return None
-    return {"target": order.color, "seconds_ago": order.seconds_ago(state.captured_at)}
+    return {
+        "target": order.color,
+        "seconds_ago": order.seconds_ago(state.captured_at),
+        "target_minimap_pixels_then": order.target_area,
+    }
 
 
 def _candidate_description(candidate: ActionCandidate) -> str:

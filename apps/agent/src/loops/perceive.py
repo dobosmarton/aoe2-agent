@@ -29,6 +29,7 @@ from ..executor import (
     record_observed_buildings,
     set_detected_entities,
     set_ground_frame,
+    units_bought,
     villagers_ordered,
 )
 from ..goals import THREAT_CLASSES
@@ -480,6 +481,7 @@ def sync_world_state(
     game_state.buildings_seen = confirmed_buildings()
     game_state.research_paid = paid_research()
     game_state.enemies = minimap_enemies()
+    game_state.units_bought = units_bought()
     game_state.villagers_ordered = villagers_ordered()
     return True
 

@@ -4,7 +4,9 @@ Each civilization's castle trains its own unique unit, at its own price. The
 castle's buttons say which unit and what it costs: their help panel names it,
 gives its price and what it is strong and weak against. So once a castle stands,
 the agent reads the unit there, and the elite upgrade's price once the Imperial
-Age shows its button. The planner doesn't choose this; it runs when due.
+Age shows its button. While soldiers exist, it also reads whether any of them is
+idle: an army sent to attack stops where its targets end, and only a look shows
+it. The planner doesn't choose these; they run when due.
 """
 
 from __future__ import annotations
@@ -26,6 +28,44 @@ READ_UNIQUE_UNIT_CANDIDATE = ActionCandidate(
     cost=MappingProxyType({}),
     actions=(MappingProxyType({"type": READ_UNIQUE_UNIT, "intent": READ_UNIQUE_UNIT}),),
 )
+
+READ_ARMY = "read_army"
+
+READ_ARMY_CANDIDATE = ActionCandidate(
+    id=READ_ARMY,
+    description="Select the idle soldiers and see whether there are any.",
+    cost=MappingProxyType({}),
+    actions=(MappingProxyType({"type": READ_ARMY, "intent": READ_ARMY}),),
+)
+
+# How long a look that found no idle soldier holds. One that found some holds until
+# the army is ordered: nothing but the agent orders it.
+ARMY_READING_SECONDS = 30.0
+
+
+def due_reading(state: PolicyState) -> ActionCandidate | None:
+    """The reading that runs before the planner is asked, if one is due."""
+    if unique_unit_reading_due(state):
+        return READ_UNIQUE_UNIT_CANDIDATE
+    if army_reading_due(state):
+        return READ_ARMY_CANDIDATE
+    return None
+
+
+def army_reading_due(state: PolicyState) -> bool:
+    """Whether soldiers exist, an enemy shows to send them to, and nothing known says
+    whether any of them is idle.
+
+    Before an enemy shows there is nothing the answer could change: the army is
+    offered no attack.
+    """
+    enemy_shows = any(enemy.area > 0 for enemy in state.enemies)
+    if not state.military or not enemy_shows or READ_ARMY in state.suppressed_actions:
+        return False
+    army = state.army
+    if army is None:
+        return True
+    return not army.idle and state.captured_at - army.at >= ARMY_READING_SECONDS
 
 
 def unique_unit_reading_due(state: PolicyState) -> bool:
@@ -53,8 +93,13 @@ def elite_upgrade_unread(state: PolicyState) -> bool:
 
 
 __all__ = [
+    "ARMY_READING_SECONDS",
+    "READ_ARMY",
+    "READ_ARMY_CANDIDATE",
     "READ_UNIQUE_UNIT",
     "READ_UNIQUE_UNIT_CANDIDATE",
+    "army_reading_due",
+    "due_reading",
     "elite_upgrade_unread",
     "unique_unit_reading_due",
 ]

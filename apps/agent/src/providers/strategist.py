@@ -60,6 +60,7 @@ GoalMetric = Literal[
     "building",
     "research",
     "enemy",
+    "unit",
 ]
 
 

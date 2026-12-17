@@ -9,12 +9,22 @@ from typing import TYPE_CHECKING, TypeAlias, cast
 from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
 from ..players import ENEMY_COLORS, sighting_of
 from .allocation import gatherable_kinds, move_source
-from .catalog import AGE_UPS, BY_ID, POPULATION_LIMIT, RESEARCH, SPECS, ActionSpec, age_reached
+from .catalog import (
+    AGE_UPS,
+    BY_ID,
+    ELITE_UNIQUE_UNIT,
+    POPULATION_LIMIT,
+    RESEARCH,
+    SPECS,
+    UNIQUE_UNIT,
+    ActionSpec,
+    age_reached,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from ..players import EnemySighting
+    from ..players import EnemyColor, EnemySighting
     from .state import PolicyState
 
 CandidateId: TypeAlias = str
@@ -128,8 +138,29 @@ def _line_reached(earlier: str, state: PolicyState) -> bool:
 
 
 def _can_attack(color: str, state: PolicyState) -> bool:
-    """Whether there are soldiers to send, and an enemy group of `color` to send them to."""
-    return bool(state.military) and color in ENEMY_COLORS and state.largest_group(color) is not None
+    """Whether there are soldiers to send, none known to be busy, and an enemy group of
+    `color` to send them to."""
+    army_busy = state.army is not None and not state.army.idle
+    return (
+        bool(state.military)
+        and not army_busy
+        and color in ENEMY_COLORS
+        and state.largest_group(color) is not None
+    )
+
+
+def _attack_texts(color: EnemyColor, state: PolicyState) -> tuple[str, ...]:
+    """Where the enemy is, how much of it is left, and when the army last went there."""
+    sighting = sighting_of(color, state.enemies)
+    order = state.last_attack
+    texts = () if sighting is None else (_sighting_text(sighting),)
+    if order is None or order.color != color:
+        return texts
+    return (
+        *texts,
+        f"The army was last sent against it {order.seconds_ago(state.captured_at)} s ago, "
+        f"when it covered {order.target_area} minimap pixels.",
+    )
 
 
 def _sighting_text(sighting: EnemySighting) -> str:
@@ -200,13 +231,16 @@ def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
             },
         )
     elif spec.kind == "research":
+        if spec.id == ELITE_UNIQUE_UNIT.id:
+            bought = state.units_bought.get(UNIQUE_UNIT.subject, 0)
+            description = f"{description} Unique units bought so far this game: {bought}."
         commands = ({"type": "research", "tech": spec.subject, "intent": spec.id},)
+    elif spec.kind == "train" and spec.subject == "villager":
+        commands = ({"type": "queue_villager", "intent": spec.id},)
     elif spec.kind == "train":
-        commands = (
-            ({"type": "queue_villager", "intent": spec.id},)
-            if spec.subject == "villager"
-            else ({"type": "train_unit", "unit": spec.subject, "intent": spec.id},)
-        )
+        bought = state.units_bought.get(spec.subject, 0)
+        description = f"{description} Bought so far this game: {bought}."
+        commands = ({"type": "train_unit", "unit": spec.subject, "intent": spec.id},)
     elif spec.kind == "assign":
         commands = ({"type": "assign_idle", "resource": spec.subject, "intent": spec.id},)
     elif spec.kind == "reassign":
@@ -218,9 +252,7 @@ def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
             {"type": "reassign", "source": source, "resource": spec.subject, "intent": spec.id},
         )
     elif spec.kind == "attack" and spec.subject in ENEMY_COLORS:
-        sighting = sighting_of(spec.subject, state.enemies)
-        if sighting is not None:
-            description = f"{description} {_sighting_text(sighting)}"
+        description = " ".join((description, *_attack_texts(spec.subject, state)))
         commands = ({"type": "attack_army", "color": spec.subject, "intent": spec.id},)
     else:
         commands = ()

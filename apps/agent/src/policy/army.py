@@ -1,0 +1,80 @@
+"""What the agent knows of its own army: the units it bought and whether they are idle.
+
+Neither is seen on screen. The units are counted as their purchases settle, so the
+counts are of units bought this game, not of units alive. Whether soldiers are idle
+is read by selecting the idle ones, the way the attack order does.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from .catalog import UNIQUE_UNIT, UNITS, age_reached
+
+if TYPE_CHECKING:
+    from .state import PolicyState
+
+
+@dataclass(frozen=True, slots=True)
+class ArmyReading:
+    """Whether the last look found idle soldiers, and when it was (monotonic seconds)."""
+
+    idle: bool
+    at: float
+
+    def seconds_ago(self, now: float) -> int:
+        return round(now - self.at)
+
+
+@dataclass(frozen=True, slots=True)
+class UnitGoal:
+    """A strategist goal for a number of one unit, bought over the game."""
+
+    unit: str
+    count: int
+
+    @property
+    def train_action(self) -> str:
+        return UNITS[self.unit].id
+
+
+# Every unit the army is made of; villagers are counted by their own goal and HUD digit.
+_SOLDIERS = tuple(spec for subject, spec in UNITS.items() if subject != "villager")
+
+
+def unit_goal(target: str) -> UnitGoal | None:
+    """The unit and count a goal target names ("unique_unit 20", "40 spearmen"), if both."""
+    text = re.sub(r"[^a-z0-9]+", "_", target.lower())
+    count = re.search(r"\d+", text)
+    unit = next((spec.subject for spec in _SOLDIERS if _mentions(text, spec.subject)), None)
+    if unit is None or count is None:
+        return None
+    return UnitGoal(unit, int(count.group()))
+
+
+def _mentions(text: str, subject: str) -> bool:
+    """Whether `text`, words joined by underscores, names `subject` or its plural."""
+    word = f"{subject.removesuffix('man')}m[ae]n" if subject.endswith("man") else subject
+    return re.search(rf"(?:^|_){word}(?:e?s)?(?:_|$)", text) is not None
+
+
+def units_on_record(state: PolicyState) -> dict[str, int]:
+    """Units bought this game, for every soldier the player can train in its age.
+
+    Zeros are kept: "0 bought" is the fact that a unit was never trained.
+    """
+    return {
+        spec.subject: state.units_bought.get(spec.subject, 0)
+        for spec in _SOLDIERS
+        if state.civilization.offers(spec) and age_reached(state.age, spec.age)
+    }
+
+
+def unit_name(subject: str, state: PolicyState) -> str:
+    """The unit as the action list names it, with the unique unit's own name once read."""
+    unique = state.civilization.unique_unit
+    if subject == UNIQUE_UNIT.subject and unique is not None:
+        return f"{subject} ({unique.name})"
+    return subject

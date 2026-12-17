@@ -16,6 +16,7 @@ from gameplay_agent.loops.context import LoopContext
 from gameplay_agent.loops.snapshot import Perception, SpatialRefresh
 from gameplay_agent.loops.source import frame_refresh
 from gameplay_agent.memory import AgentMemory
+from gameplay_agent.players import PlayerGroup
 from gameplay_agent.policy.advice import PolicyAdvice, PolicyRequest, readonly_probabilities
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.providers.policy import PolicyAdvisorError
@@ -906,3 +907,22 @@ def test_a_castle_with_an_unread_unique_unit_is_read_without_asking(tmp_path, ga
         [],
         ["read_unique_unit"],
     )
+
+
+def test_an_army_whose_state_is_unknown_is_read_without_asking(tmp_path, gates) -> None:
+    advisor = _HouseAdvisor(action="wait")
+    ctx = _context(tmp_path)
+    frame = Perception(
+        tick=1,
+        world=PolicyState(
+            population=100,
+            population_cap=200,
+            villagers=40,
+            minimap_groups=(
+                PlayerGroup("blue", (0, 0), 900, (0.2, 0.2)),
+                PlayerGroup("red", (9, 9), 136, (0.8, 0.8)),
+            ),
+        ),
+    )
+    _run(act.act_once(ctx, advisor, frame, tick=1))
+    assert (advisor.requests, [a["type"] for a in ctx.actuator.actions]) == ([], ["read_army"])

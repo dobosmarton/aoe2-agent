@@ -20,22 +20,23 @@ if TYPE_CHECKING:
     from ..memory import GameState
     from ..players import AttackOrder, EnemyColor, EnemySighting, PlayerGroup
     from .allocation import Allocation
+    from .army import ArmyReading
     from .catalog import Resource
 
-_NO_JOBS: Mapping[str, int] = MappingProxyType({})
+_NO_COUNTS: Mapping[str, int] = MappingProxyType({})
 
 
-def _no_jobs() -> Mapping[str, int]:
+def _no_counts() -> Mapping[str, int]:
     """Shared empty view. A factory because `mappingproxy` is an illegal
     dataclass default on Python 3.11, where it is still unhashable."""
-    return _NO_JOBS
+    return _NO_COUNTS
 
 
 _NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
 
 
 def _no_peaks() -> Mapping[EnemyColor, int]:
-    """Shared empty view, for the reason `_no_jobs` gives."""
+    """Shared empty view, for the reason `_no_counts` gives."""
     return _NO_PEAKS
 
 
@@ -72,7 +73,7 @@ class PolicyState:
     civilization: Civilization = BASE_GAME
     pending_actions: frozenset[str] = frozenset()
     suppressed_actions: frozenset[str] = frozenset()
-    reserved_resources: Mapping[str, int] = field(default_factory=_no_jobs)
+    reserved_resources: Mapping[str, int] = field(default_factory=_no_counts)
     pending_population: int = 0
     pending_villagers: int = 0
     assignment_pending: bool = False
@@ -90,7 +91,11 @@ class PolicyState:
     # The most minimap pixels each enemy colour covered in one reading this game.
     enemy_peaks: Mapping[EnemyColor, int] = field(default_factory=_no_peaks)
     last_attack: AttackOrder | None = None
-    villager_jobs: Mapping[str, int] = field(default_factory=_no_jobs)
+    # Whether the last look found idle soldiers; None before the first look.
+    army: ArmyReading | None = None
+    # Soldiers whose purchase settled this game, by unit; losses are not seen.
+    units_bought: Mapping[str, int] = field(default_factory=_no_counts)
+    villager_jobs: Mapping[str, int] = field(default_factory=_no_counts)
     # The villagers wanted on each resource, with the famine and bank overrides
     # applied; None where no allocation is known, as in the executor's own checks.
     allocation: Allocation | None = None
@@ -103,6 +108,7 @@ class PolicyState:
             self, "reserved_resources", MappingProxyType(dict(self.reserved_resources))
         )
         object.__setattr__(self, "enemy_peaks", MappingProxyType(dict(self.enemy_peaks)))
+        object.__setattr__(self, "units_bought", MappingProxyType(dict(self.units_bought)))
 
     @property
     def age_ms(self) -> float:
@@ -178,7 +184,7 @@ def from_game_state(
     Required: letting it default made every `max_state_age_ms` a tautology.
     """
     resources = state.resources
-    jobs = _NO_JOBS if villager_jobs is None else MappingProxyType(dict(villager_jobs))
+    jobs = _NO_COUNTS if villager_jobs is None else MappingProxyType(dict(villager_jobs))
     return PolicyState(
         age=state.current_age,
         food=_as_int(resources.get("food", 0)),
@@ -189,6 +195,7 @@ def from_game_state(
         population_cap=state.population_cap,
         villagers=state.villagers,
         villagers_ordered=state.villagers_ordered,
+        units_bought=state.units_bought,
         buildings_seen=state.buildings_seen,
         pending_buildings=pending_buildings,
         known_resources=(

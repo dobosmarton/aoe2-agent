@@ -80,6 +80,8 @@ class GameState:
     research_paid: frozenset[str] = frozenset()
     # Each enemy the minimap has shown this game, as it shows now, copied the same way.
     enemies: tuple[EnemySighting, ...] = ()
+    # Soldiers whose purchase settled this game, by unit, copied the same way.
+    units_bought: dict[str, int] = field(default_factory=dict)
     # Villagers ordered this game (incl. the starting 4) — copied once per
     # iteration from the executor's order ledger. The reactive queue gates on
     # this, NOT on population: orders lead the delivered HUD population by the

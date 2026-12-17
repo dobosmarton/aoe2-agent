@@ -8,10 +8,8 @@ saw nothing of any enemy.
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent.goals import Goal, GoalManager
@@ -25,20 +23,21 @@ from gameplay_agent.players import (
     raised_peaks,
     sighting_of,
 )
-from gameplay_agent.policy.advice import PolicyGoal, PolicyRequest
+from gameplay_agent.policy.advice import PolicyGoal
 from gameplay_agent.policy.candidates import candidate_by_id, feasible_candidates
 from gameplay_agent.policy.fallback import select_fallback
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.providers.strategist import StrategistGoal
-from gameplay_agent.providers.typesafe_policy import TypeSafePolicyAdvisor
 from gameplay_agent.strategist_brief import strategist_brief
-from typesafe_sdk import ChoiceAnswer, SystemOneResponse, Usage
+
+from tests.jev_state import jev_game
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from gameplay_agent.executor import ActionLedger
     from gameplay_agent.game_profile import PlayerColor
     from gameplay_agent.players import EnemyColor
-    from typesafe_sdk import JSONContent, Question
 
 
 def _group(color: PlayerColor, area: int, place: tuple[float, float]) -> PlayerGroup:
@@ -152,7 +151,7 @@ def _army(**changes: object) -> PolicyState:
         villagers=99,
         minimap_groups=_GROUPS,
         enemy_peaks=_PEAKS,
-        last_attack=AttackOrder("red", 100.0),
+        last_attack=AttackOrder("red", 100.0, 136),
         captured_at=700.0,
     )
     return replace(state, **changes)
@@ -177,45 +176,8 @@ def test_the_brief_says_when_the_army_last_attacked() -> None:
     assert "last sent against red 600 s ago" in strategist_brief(_army(), [])
 
 
-class _Client:
-    def __init__(self) -> None:
-        self.states: list[JSONContent] = []
-
-    async def system_one(
-        self, state: JSONContent, questions: Mapping[str, Question], *, model: str | None = None
-    ) -> SystemOneResponse:
-        del questions, model
-        self.states.append(state)
-        answers = {
-            question: ChoiceAnswer(choice=choice, confidence=0.9, probabilities={choice: 0.9})
-            for question, choice in (("gameplay_action", "wait"), ("allocation_focus", "gold"))
-        }
-        return SystemOneResponse(
-            model="jev", usage=Usage(input_tokens=1, output_tokens=1), answers=answers
-        )
-
-    async def aclose(self) -> None:
-        return None
-
-
-def _jev_game(state: PolicyState) -> Mapping[str, object]:
-    client = _Client()
-    advisor = TypeSafePolicyAdvisor(
-        api_key="unused", model="jev", timeout_seconds=1.0, client=client
-    )
-    request = PolicyRequest(1, 1.0, state, feasible_candidates(state), ())
-    asyncio.run(advisor.advise(request))
-    return _as_mapping(_as_mapping(client.states[0])["game"])
-
-
-def _as_mapping(value: object) -> Mapping[str, object]:
-    """Narrow an SDK JSON value after validating the shape under test."""
-    assert isinstance(value, Mapping)
-    return cast("Mapping[str, object]", value)
-
-
 def test_jev_sees_each_enemy() -> None:
-    enemies = _jev_game(_army())["enemies"]
+    enemies = jev_game(_army())["enemies"]
     assert isinstance(enemies, list)
     assert enemies[0] == {
         "color": "red",
@@ -227,9 +189,12 @@ def test_jev_sees_each_enemy() -> None:
 
 
 def test_jev_sees_the_army_and_its_last_attack() -> None:
-    assert _jev_game(_army())["army"] == {
+    assert jev_game(_army())["army"] == {
         "soldiers": 101,
-        "last_attack": {"target": "red", "seconds_ago": 600},
+        "idle_soldiers": None,
+        "idle_checked_seconds_ago": None,
+        "units_bought": {"militia": 0},
+        "last_attack": {"target": "red", "seconds_ago": 600, "target_minimap_pixels_then": 136},
     }
 
 

@@ -16,7 +16,7 @@ from ..models import validate_actions
 from ..policy.allocation import focused
 from ..policy.candidates import feasible_candidates, find_candidate
 from ..policy.fallback import select_fallback
-from ..policy.reading import READ_UNIQUE_UNIT_CANDIDATE, unique_unit_reading_due
+from ..policy.reading import due_reading
 from ..policy.request import policy_request, state_for_frame
 from ..providers.policy import PolicyAdvisorError
 from ..turn_timing import ACT_LOOP
@@ -86,7 +86,7 @@ async def act_once(
     failure: str | None = None
     if ctx.controller.overdue(request.state, request.candidates, ctx.goal_manager.allocation):
         failure = "obligation_overdue"
-    elif unique_unit_reading_due(request.state):
+    elif due_reading(request.state) is not None:
         failure = "reading_due"
     with ctx.latency.tick(ACT_LOOP, tick) as timings:
         with timings.phase("policy"):
@@ -276,8 +276,9 @@ def _choose_action(
     latest: Perception,
     candidates: tuple[ActionCandidate, ...],
 ) -> tuple[ActionCandidate, str, str]:
-    """An overdue obligation runs first; then a due reading of the castle's unique
-    unit; then Jev's confident pick; then the fallback list.
+    """An overdue obligation runs first; then a due reading (the castle's unique
+    unit, or whether soldiers are idle); then Jev's confident pick; then the
+    fallback list.
 
     The obligations are not Jev's to decline. For one game Jev could skip an
     overdue villager, and it did so for 18 s at 74-84 food with 12 villagers,
@@ -286,8 +287,8 @@ def _choose_action(
     state = state_for_frame(ctx, latest)
     if overdue := ctx.controller.overdue(state, candidates, ctx.goal_manager.allocation):
         return overdue, "fallback", "obligation_overdue"
-    if unique_unit_reading_due(state):
-        return READ_UNIQUE_UNIT_CANDIDATE, "reading", "reading_due"
+    if reading := due_reading(state):
+        return reading, "reading", "reading_due"
     stale = _stale_reason(request, advice, latest, state, ctx.goal_manager.revision)
     usable_advice = advice if failure is None and stale is None else None
     if (

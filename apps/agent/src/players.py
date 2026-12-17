@@ -74,10 +74,12 @@ class EnemySighting:
 
 @dataclass(frozen=True, slots=True)
 class AttackOrder:
-    """The enemy the army was last sent against, and when (monotonic seconds)."""
+    """The enemy the army was last sent against, when (monotonic seconds), and the
+    minimap pixels it covered then."""
 
     color: EnemyColor
     at: float
+    target_area: int
 
     def seconds_ago(self, now: float) -> int:
         return round(now - self.at)

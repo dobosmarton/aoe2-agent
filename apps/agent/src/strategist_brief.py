@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS
 from .policy.allocation import gatherable_kinds
+from .policy.army import unit_name, units_on_record
 from .policy.catalog import (
     AGE_ORDER,
     AGE_UPS,
@@ -103,10 +104,31 @@ def _army_line(state: PolicyState) -> str:
     if state.military is None:
         return "Military units: not read."
     free = max(POPULATION_LIMIT - state.population, 0)
-    return (
-        f"Military units: {state.military} (population minus villagers). "
-        f"{free} population slots are left before the limit."
+    texts = (
+        f"Military units: {state.military} (population minus villagers).",
+        f"{free} population slots are left before the limit.",
+        *_bought_texts(state),
+        _idle_army_text(state),
     )
+    return " ".join(texts)
+
+
+def _bought_texts(state: PolicyState) -> tuple[str, ...]:
+    bought = units_on_record(state)
+    if not bought:
+        return ()
+    counts = ", ".join(f"{unit_name(unit, state)} {count}" for unit, count in bought.items())
+    return (f"Bought this game (losses not counted): {counts}.",)
+
+
+def _idle_army_text(state: PolicyState) -> str:
+    army = state.army
+    if army is None:
+        return "Whether soldiers are idle is not read yet."
+    checked = army.seconds_ago(state.captured_at)
+    if army.idle:
+        return f"Soldiers are idle (checked {checked} s ago)."
+    return f"No soldier was idle when last checked, {checked} s ago."
 
 
 def _enemy_line(state: PolicyState) -> str:
@@ -119,7 +141,8 @@ def _enemy_line(state: PolicyState) -> str:
         return f"Enemies on the minimap: {places}."
     return (
         f"Enemies on the minimap: {places}. The army was last sent against "
-        f"{order.color} {order.seconds_ago(state.captured_at)} s ago."
+        f"{order.color} {order.seconds_ago(state.captured_at)} s ago, when {order.color} "
+        f"covered {order.target_area} minimap pixels."
     )
 
 

@@ -53,7 +53,9 @@ from .players import (
     PlayerGroup,
     enemy_sightings,
     raised_peaks,
+    sighting_of,
 )
+from .policy.army import ArmyReading
 from .policy.candidates import eligible
 from .policy.catalog import (
     BUILDINGS,
@@ -71,7 +73,7 @@ from .policy.catalog import (
     attack_action,
 )
 from .policy.civilization import BASE_GAME, Civilization, UniqueUnit
-from .policy.reading import READ_UNIQUE_UNIT, elite_upgrade_unread
+from .policy.reading import READ_ARMY, READ_UNIQUE_UNIT, elite_upgrade_unread
 from .policy.state import PolicyState
 from .spend_evidence import ResourceReading, ResourceTrace
 from .targeting import ClickTarget, click_point, gather_target
@@ -580,6 +582,8 @@ class ActionLedger:
     idle_count: int | None = None
     # The players' groups on the minimap, from the newest frame that read it.
     minimap: MinimapReading | None = None
+    # Whether the last look found idle soldiers; None before the first look.
+    army: ArmyReading | None = None
     # The most minimap pixels each enemy colour covered in one reading this game.
     enemy_peaks: dict[EnemyColor, int] = field(default_factory=dict)
     last_attack: AttackOrder | None = None
@@ -634,6 +638,8 @@ class ActionLedger:
     snapshot_count: int = 0
     # Villagers ordered so far — a strategy signal, not the capacity guard.
     villagers_ordered: int = _STARTING_VILLAGERS
+    # Soldiers whose purchase settled this game, by unit; losses are not seen.
+    units_bought: Counter[str] = field(default_factory=Counter)
     # Validated age from GameState (strategist OCR), synced once per turn —
     # selects the villager order target and the rejection message (T-538).
     current_age: str = "Dark Age"
@@ -925,6 +931,7 @@ def ledger_policy_state(
         population_known=ledger.population_known,
         villagers=ledger.villagers,
         villagers_ordered=ledger.villagers_ordered,
+        units_bought=ledger.units_bought,
         villager_jobs=ledger.worker_counts,
         buildings_seen=frozenset(ledger.buildings_confirmed),
         pending_buildings=frozenset(p.building_class for p in ledger.pending_placements)
@@ -978,6 +985,7 @@ def ledger_policy_state(
         minimap_groups=ledger.minimap.groups if ledger.minimap is not None else (),
         enemy_peaks=ledger.enemy_peaks,
         last_attack=ledger.last_attack,
+        army=ledger.army,
         visible_classes=frozenset(str(entity.get("class", "")) for entity in _detected_entities),
         spatial_valid=ledger.spatial_valid,
         captured_at=now if captured_at is None else captured_at,
@@ -1897,12 +1905,9 @@ def _settle_pending_training(
                 )
             continue
         status: Literal["confirmed", "failed"] = "confirmed" if verdict == "confirmed" else "failed"
-        if status == "confirmed" and pending.unit == "villager":
-            current_ledger().villagers_ordered += 1
         if status == "confirmed":
-            current_ledger().queued_training.append(
-                _QueuedTraining(pending.unit, pending.operation_id)
-            )
+            _note_bought(ledger, pending.unit)
+            ledger.queued_training.append(_QueuedTraining(pending.unit, pending.operation_id))
         outcomes.append(
             ActionOutcome(
                 pending.operation_id,
@@ -1914,6 +1919,14 @@ def _settle_pending_training(
     current_ledger().pending_training = still_pending
     for outcome in outcomes:
         current_ledger().record_outcome(outcome)
+
+
+def _note_bought(ledger: ActionLedger, unit: str) -> None:
+    """Count a unit whose purchase settled: villagers on their own, soldiers by unit."""
+    if unit == "villager":
+        ledger.villagers_ordered += 1
+    else:
+        ledger.units_bought[unit] += 1
 
 
 def _military_in_production(ledger: ActionLedger) -> bool:
@@ -2211,6 +2224,11 @@ def paid_research() -> frozenset[str]:
     """Technologies, unit upgrades and age-ups the HUD showed paid for this game."""
     ledger = current_ledger()
     return frozenset(ledger.researched | ledger.research_purchases.keys())
+
+
+def units_bought() -> dict[str, int]:
+    """Soldiers whose purchase settled this game, by unit."""
+    return dict(current_ledger().units_bought)
 
 
 def villagers_ordered() -> int:
@@ -4427,10 +4445,14 @@ _GRID_LOOKS = 3
 _GRID_SETTLE_SECONDS = 0.25
 # A minimap reading older than this may no longer show where a player is.
 _MINIMAP_MAX_AGE_SECONDS = 10.0
-# Hold every attack this long after an order: the army needs the time to arrive.
-_ATTACK_HOLD_SECONDS = 30.0
-_NO_IDLE_ARMY_RETRY_SECONDS = 20.0
-_ATTACK_ACTIONS = frozenset(spec.id for spec in BY_ID.values() if spec.kind == "attack")
+
+
+@dataclass(frozen=True, slots=True)
+class _IdleSelection:
+    """Whether selecting the idle soldiers selected any, or why it couldn't be told."""
+
+    soldiers: bool
+    failure: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4439,6 +4461,28 @@ class _ArmyOrders:
 
     selections: int
     failure: str | None = None
+
+
+async def _handle_read_army(_action_dict: dict[str, object], _intent: str) -> ActionResult:
+    """See whether any soldier is idle: select the idle ones and look at the grid.
+
+    The selection moves no camera and is left as it is: the next action selects
+    what it needs, as after an attack order.
+    """
+    capture = _preview_capture_fn
+    if capture is None:
+        return _army_reading_failed("no frame capture to check the command grid with")
+    selection = await _select_idle_soldiers(capture)
+    if selection.failure is not None:
+        return _army_reading_failed(selection.failure)
+    current_ledger().army = ArmyReading(selection.soldiers, _now())
+    log.info("army_read", idle=selection.soldiers)
+    return ActionResult(True, "soldiers are idle" if selection.soldiers else "no soldier is idle")
+
+
+def _army_reading_failed(reason: str) -> ActionResult:
+    current_ledger().defer_action(READ_ARMY, _READING_RETRY_SECONDS, reason)
+    return ActionResult(False, f"army not read: {reason}")
 
 
 async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> ActionResult:
@@ -4476,16 +4520,17 @@ def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
 
 
 def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) -> ActionResult:
-    """Confirm an attack that ordered soldiers, and hold every attack while they go.
+    """Confirm an attack that ordered soldiers, and note that no soldier is idle.
 
-    With no idle soldier every attack waits too: which enemy was picked makes no
-    difference to that (game 16 tried the next colour 32 times).
+    Ordering stops once none is, so every attack waits for an army reading that
+    finds some again: with no idle soldier which enemy was picked makes no
+    difference (game 16 tried the next colour 32 times).
     """
     ledger = current_ledger()
     action = attack_action(color)
+    if orders.selections > 0 or orders.failure is None:
+        ledger.army = ArmyReading(idle=False, at=_now())
     if orders.selections == 0:
-        if orders.failure is None:
-            _hold_attacks(_NO_IDLE_ARMY_RETRY_SECONDS, "no idle soldier")
         return ActionResult(False, orders.failure or "no idle soldier to send")
     detail = (
         f"{orders.selections} selection(s) of soldiers sent to {target.color} at {target.point}"
@@ -4493,38 +4538,40 @@ def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) 
     if orders.failure is not None:
         detail = f"{detail}; then {orders.failure}"
     ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "confirmed", detail))
-    ledger.last_attack = AttackOrder(color, _now())
-    _hold_attacks(_ATTACK_HOLD_SECONDS, "army ordered to attack")
+    sighting = sighting_of(color, minimap_enemies())
+    target_area = target.area if sighting is None else sighting.area
+    ledger.last_attack = AttackOrder(color, _now(), target_area)
     log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
     return ActionResult(True, detail)
-
-
-def _hold_attacks(seconds: float, reason: str) -> None:
-    """Keep every attack from being tried again for `seconds`."""
-    ledger = current_ledger()
-    for attack in _ATTACK_ACTIONS:
-        ledger.defer_action(attack, seconds, reason)
 
 
 async def _order_idle_army(target: PlayerGroup, capture: PreviewCapture) -> _ArmyOrders:
     """Order idle soldiers to `target` a selection at a time, until none is idle."""
     for selections in range(_ARMY_SELECTION_LIMIT):
-        current_ledger().note_selection_input()
-        selected = await execute_action(
-            {
-                "type": "press",
-                "key": _IDLE_ARMY_KEY,
-                "modifiers": ["ctrl"],
-                "intent": "Select idle soldiers",
-            }
-        )
-        if not selected.success:
-            return _ArmyOrders(selections, selected.detail)
-        if not await _grid_shows("patrol", capture):
+        selection = await _select_idle_soldiers(capture)
+        if selection.failure is not None:
+            return _ArmyOrders(selections, selection.failure)
+        if not selection.soldiers:
             return _ArmyOrders(selections)
         if failure := await _attack_move(target.point, capture):
             return _ArmyOrders(selections, failure)
     return _ArmyOrders(_ARMY_SELECTION_LIMIT)
+
+
+async def _select_idle_soldiers(capture: PreviewCapture) -> _IdleSelection:
+    """Select up to 60 idle soldiers: the command grid shows Patrol when any are."""
+    current_ledger().note_selection_input()
+    selected = await execute_action(
+        {
+            "type": "press",
+            "key": _IDLE_ARMY_KEY,
+            "modifiers": ["ctrl"],
+            "intent": "Select idle soldiers",
+        }
+    )
+    if not selected.success:
+        return _IdleSelection(soldiers=False, failure=selected.detail)
+    return _IdleSelection(soldiers=await _grid_shows("patrol", capture))
 
 
 async def _attack_move(point: tuple[int, int], capture: PreviewCapture) -> str | None:
@@ -4584,6 +4631,7 @@ _ACTION_HANDLERS: dict[
     "reassign": _handle_reassign,
     "attack_army": _handle_attack_army,
     "read_unique_unit": _handle_read_unique_unit,
+    "read_army": _handle_read_army,
     "drag": _handle_drag,
     "scroll": _handle_scroll,
     "detect": _handle_detect,

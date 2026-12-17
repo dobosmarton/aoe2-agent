@@ -373,6 +373,16 @@ class ReadUniqueUnitAction(BaseModel):
     intent: str = ""
 
 
+class ReadArmyAction(BaseModel):
+    """Select the idle soldiers and see from the command grid whether there are any.
+
+    The agent runs this itself while soldiers exist; see policy/reading.py.
+    """
+
+    type: Literal["read_army"]
+    intent: str = ""
+
+
 class AssignIdleAction(BaseModel):
     """Select an idle worker, refresh the view, then resolve a resource there."""
 
@@ -415,6 +425,7 @@ Action = (
     | ReassignAction
     | AttackArmyAction
     | ReadUniqueUnitAction
+    | ReadArmyAction
     | DragAction
     | WaitAction
     | ScrollAction
@@ -448,6 +459,7 @@ _ACTION_TYPE_MAP: dict[str, type[Action]] = {
     "reassign": ReassignAction,
     "attack_army": AttackArmyAction,
     "read_unique_unit": ReadUniqueUnitAction,
+    "read_army": ReadArmyAction,
     "drag": DragAction,
     "wait": WaitAction,
     "scroll": ScrollAction,
