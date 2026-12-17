@@ -242,11 +242,11 @@ def test_no_idle_soldier_presses_no_attack_key(monkeypatch: pytest.MonkeyPatch) 
     assert game.keys == ["ctrl+,"]
 
 
-def test_no_idle_soldier_holds_the_attack(
+def test_no_idle_soldier_holds_every_attack(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
     _attack(monkeypatch, _Game(idle_groups=0))
-    assert "attack_red" in ledger.retry_after
+    assert set(ledger.retry_after) >= _ATTACKS
 
 
 @pytest.mark.usefixtures("ledger")

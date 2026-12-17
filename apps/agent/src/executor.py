@@ -4421,11 +4421,15 @@ def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
 
 
 def _settle_attack(action: str, target: PlayerGroup, orders: _ArmyOrders) -> ActionResult:
-    """Confirm an attack that ordered soldiers, and hold every attack while they go."""
+    """Confirm an attack that ordered soldiers, and hold every attack while they go.
+
+    With no idle soldier every attack waits too: which enemy was picked makes no
+    difference to that (game 16 tried the next colour 32 times).
+    """
     ledger = current_ledger()
     if orders.selections == 0:
         if orders.failure is None:
-            ledger.defer_action(action, _NO_IDLE_ARMY_RETRY_SECONDS, "no idle soldier")
+            _hold_attacks(_NO_IDLE_ARMY_RETRY_SECONDS, "no idle soldier")
         return ActionResult(False, orders.failure or "no idle soldier to send")
     detail = (
         f"{orders.selections} selection(s) of soldiers sent to {target.color} at {target.point}"
@@ -4433,10 +4437,16 @@ def _settle_attack(action: str, target: PlayerGroup, orders: _ArmyOrders) -> Act
     if orders.failure is not None:
         detail = f"{detail}; then {orders.failure}"
     ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "confirmed", detail))
-    for attack in _ATTACK_ACTIONS:
-        ledger.defer_action(attack, _ATTACK_HOLD_SECONDS, "army ordered to attack")
+    _hold_attacks(_ATTACK_HOLD_SECONDS, "army ordered to attack")
     log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
     return ActionResult(True, detail)
+
+
+def _hold_attacks(seconds: float, reason: str) -> None:
+    """Keep every attack from being tried again for `seconds`."""
+    ledger = current_ledger()
+    for attack in _ATTACK_ACTIONS:
+        ledger.defer_action(attack, seconds, reason)
 
 
 async def _order_idle_army(target: PlayerGroup, capture: PreviewCapture) -> _ArmyOrders:
