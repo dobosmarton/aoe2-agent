@@ -38,7 +38,7 @@ The provider reads the files once per game and returns two blocks, both cacheabl
 
 A missing `core.md` falls back to a one-line prompt, and a missing age file to `dark.md`.
 
-**Known quirk.** The age is taken from the first "... Age" found anywhere in the context text, and goals come before the game state. So a goal named "Advance to Feudal Age" loads `feudal.md` while the game is still in the Dark Age. In the Feudal Age, the line about Castle Age requirements loads `castle.md` whenever entities were detected.
+The age is the observed one from the frame, never one named in the context text, where a goal can already name the next age. While an age-up is researched, the prompt stays on the current age.
 
 ## Executor user turn
 

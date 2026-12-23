@@ -30,6 +30,7 @@ class _FakeProvider:
         self.planned = 0
         self.acted = 0
         self.recovered = 0
+        self.ages: list[str] = []
 
     async def plan(self, _context: str, _width: int = 0, _height: int = 0) -> LLMResult:
         self.planned += 1
@@ -41,9 +42,11 @@ class _FakeProvider:
         _width: int = 0,
         _height: int = 0,
         *,
+        age: str,
         gate: ToolExecutionGate | None = None,
     ) -> LLMResult:
         self.acted += 1
+        self.ages.append(age)
         return self._response()
 
     async def act_recovery(
@@ -52,9 +55,11 @@ class _FakeProvider:
         _width: int = 0,
         _height: int = 0,
         *,
+        age: str,
         gate: ToolExecutionGate | None = None,
     ) -> LLMResult:
         self.recovered += 1
+        self.ages.append(age)
         return self._response()
 
     def _response(self) -> LLMResult:
@@ -157,10 +162,11 @@ def test_alarm_model_call_does_not_hold_input_lock(tmp_path) -> None:
             width: int = 0,
             height: int = 0,
             *,
+            age: str,
             gate: ToolExecutionGate | None = None,
         ) -> LLMResult:
             held.append(ctx.input_lock.locked())
-            return await super().act(context, width, height, gate=gate)
+            return await super().act(context, width, height, age=age, gate=gate)
 
     provider = _Watcher()
     asyncio.run(deliberate.deliberate_once(ctx, provider, _frame(alarm=True), 1, "alarm"))
@@ -174,6 +180,21 @@ def test_recovery_uses_its_own_bounded_tool_path(tmp_path) -> None:
     provider = _FakeProvider()
     asyncio.run(deliberate.deliberate_once(ctx, provider, _frame(food=10), 1, "recovery"))
     assert (provider.planned, provider.acted, provider.recovered) == (0, 0, 1)
+
+
+def test_the_model_gets_the_age_of_the_frame(tmp_path) -> None:
+    """While an age-up runs, the HUD, and so the memory, already names the next age."""
+    ctx = _context(tmp_path)
+    ctx.memory.update_age("Castle Age")
+    provider = _FakeProvider()
+    frame = Perception(alarm=True, tick=1, world=PolicyState(age="Feudal Age"))
+    unread = Perception(alarm=True, tick=2)
+
+    for trigger in ("alarm", "recovery"):
+        asyncio.run(deliberate.deliberate_once(ctx, provider, frame, 1, trigger))
+    asyncio.run(deliberate.deliberate_once(ctx, provider, unread, 2, "alarm"))
+
+    assert provider.ages == ["Feudal Age", "Feudal Age", "Castle Age"]
 
 
 def test_unexecuted_model_actions_cannot_bypass_catalog(tmp_path) -> None:

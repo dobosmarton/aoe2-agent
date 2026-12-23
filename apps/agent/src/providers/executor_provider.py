@@ -7,7 +7,6 @@ single-shot/tool-loop routing — and delegates every vendor detail to a
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol, cast
@@ -190,12 +189,6 @@ class ExecutorProvider:
         if age_content:
             blocks.append(SystemBlock(text=age_content, cacheable=True))
         return tuple(blocks)
-
-    @staticmethod
-    def _extract_age(context: str) -> str:
-        """Extract current age from context string."""
-        match = re.search(r"(Dark|Feudal|Castle|Imperial)\s*Age", context, re.IGNORECASE)
-        return f"{match.group(1)} Age" if match else "Dark Age"
 
     def _build_content(self, context: str, width: int, height: int) -> list[dict[str, object]]:
         """Build the message content for Claude.
@@ -660,13 +653,16 @@ class ExecutorProvider:
         lowered = context.lower()
         return not any(signal in lowered for signal in self._INTERACTIVE_SIGNALS)
 
-    async def plan(self, context: str, width: int = 1920, height: int = 1080) -> LLMResult:
+    async def plan(
+        self, context: str, width: int = 1920, height: int = 1080, *, age: str
+    ) -> LLMResult:
         """One structured call that NEVER executes anything.
 
-        No tool-loop fallback: the caller discards the actions anyway, so a
+        `age` is the observed age and picks the age prompt. It is never read from
+        `context`: a goal there can name the next age. No tool-loop fallback: the caller discards the actions anyway, so a
         grammar 400 costs nothing and must not reach a path that presses keys.
         """
-        return await self._respond(context, width, height, self._call_single_shot)
+        return await self._respond(context, width, height, self._call_single_shot, age=age)
 
     async def act(
         self,
@@ -674,16 +670,17 @@ class ExecutorProvider:
         width: int = 1920,
         height: int = 1080,
         *,
+        age: str,
         gate: ToolExecutionGate | None = None,
     ) -> LLMResult:
         """Run tactical tools, acquiring input for each command rather than model latency."""
         if gate is None:
-            return await self._respond(context, width, height, self._call_tool_loop)
+            return await self._respond(context, width, height, self._call_tool_loop, age=age)
 
         async def gated(content: list[dict[str, object]], *, age: str) -> LLMResult:
             return await self._call_tool_loop(content, age=age, gate=gate)
 
-        return await self._respond(context, width, height, gated)
+        return await self._respond(context, width, height, gated, age=age)
 
     async def act_recovery(
         self,
@@ -691,34 +688,38 @@ class ExecutorProvider:
         width: int = 1920,
         height: int = 1080,
         *,
+        age: str,
         gate: ToolExecutionGate | None = None,
     ) -> LLMResult:
         """At most three catalog-guarded recovery tools; no raw purchase keys."""
         if gate is None:
-            return await self._respond(context, width, height, self._call_recovery_loop)
+            return await self._respond(context, width, height, self._call_recovery_loop, age=age)
 
         async def gated(content: list[dict[str, object]], *, age: str) -> LLMResult:
             return await self._call_recovery_loop(content, age=age, gate=gate)
 
-        return await self._respond(context, width, height, gated)
+        return await self._respond(context, width, height, gated, age=age)
 
     async def get_actions(
         self,
         context: str,
         width: int = 1920,
         height: int = 1080,
+        *,
+        age: str,
     ) -> LLMResult:
         """Plan or act, chosen by sniffing the context. The scenario runner and
         its fixtures depend on this shape; the clocks call `plan` / `act`."""
         if not self._use_single_shot(context):
-            return await self.act(context, width, height)
-        return await self._respond(context, width, height, self._single_shot_or_tool_loop)
+            return await self.act(context, width, height, age=age)
+        return await self._respond(context, width, height, self._single_shot_or_tool_loop, age=age)
 
-    async def _respond(self, context: str, width: int, height: int, call: _CallPath) -> LLMResult:
+    async def _respond(
+        self, context: str, width: int, height: int, call: _CallPath, *, age: str
+    ) -> LLMResult:
         """Build the content, run one call path, and turn any failure into a
         no-op `error=True` turn — which is what `llm_error_rate` counts."""
         content = self._build_content(context, width, height)
-        age = self._extract_age(context)
         try:
             payload = await call(content, age=age)
             self._log_api_cost()

@@ -172,12 +172,16 @@ async def deliberate_once(
                 ),
                 source_revision=frame.input_revision,
             )
+            # The frame's age ignores a next age the HUD names while it is still researched.
+            age = frame.world.age if frame.world else ctx.memory.game_state.current_age
             if trigger == "recovery":
                 response = await provider.act_recovery(
-                    context, frame.width, frame.height, gate=gate
+                    context, frame.width, frame.height, age=age, gate=gate
                 )
             else:
-                response = await provider.act(context, frame.width, frame.height, gate=gate)
+                response = await provider.act(
+                    context, frame.width, frame.height, age=age, gate=gate
+                )
             actions = record_llm_turn(response, ctx.memory, ctx.goal_manager, tick, ctx.goal_logger)
             await _execute_or_record(response, actions, ctx.memory, tick)
     # Text returned by a model is not screen evidence of victory or defeat.

@@ -263,7 +263,7 @@ def test_plan_never_falls_back_to_the_tool_loop(provider: ExecutorProvider) -> N
     create = AsyncMock(side_effect=[_end_turn_response()])
     provider.wire.client = SimpleNamespace(messages=SimpleNamespace(parse=parse, create=create))
 
-    _run(provider.plan("ctx"))
+    _run(provider.plan("ctx", age="Dark Age"))
     assert create.await_count == 0  # the tool loop never ran
 
 
@@ -273,7 +273,7 @@ def test_plan_reports_a_failed_turn_as_an_error(provider: ExecutorProvider) -> N
 
     parse = AsyncMock(side_effect=anthropic.BadRequestError)
     provider.wire.client = SimpleNamespace(messages=SimpleNamespace(parse=parse))
-    assert _run(provider.plan("ctx"))["error"] is True
+    assert _run(provider.plan("ctx", age="Dark Age"))["error"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -286,6 +286,20 @@ def test_age_block_is_cached(provider: ExecutorProvider) -> None:
     assert blocks[0].cacheable is True  # core block
     assert blocks[1].text == "FEUDAL"
     assert blocks[1].cacheable is True  # age block
+
+
+@pytest.mark.parametrize("path", ["act", "act_recovery"])
+def test_the_observed_age_picks_the_prompt_not_a_goal(
+    provider: ExecutorProvider, path: str
+) -> None:
+    """A goal naming the next age comes first in the context, and used to load its prompt."""
+    create = _install_create(provider, _end_turn_response())
+    context = "Goal: Reach the Feudal Age\n- Age: Dark Age"
+
+    _run(getattr(provider, path)(context, age="Dark Age"))
+
+    system = create.call_args.kwargs["system"]
+    assert [block["text"] for block in system] == ["SYSTEM", "DARK"]
 
 
 def _breakpoint_count(messages: list[dict]) -> int:
@@ -430,7 +444,7 @@ def test_routine_turn_routes_to_single_shot(
     monkeypatch.setattr(provider, "_call_single_shot", single)
     monkeypatch.setattr(provider, "_call_api", tool)
 
-    out = _run(provider.get_actions("Food=200, Wood=150. TC Idle: True"))
+    out = _run(provider.get_actions("Food=200, Wood=150. TC Idle: True", age="Dark Age"))
 
     single.assert_awaited_once()
     tool.assert_not_awaited()
@@ -446,7 +460,7 @@ def test_under_attack_routes_to_tool_loop(
     monkeypatch.setattr(provider, "_call_api", tool)
     monkeypatch.setattr(provider, "_serialize_response", lambda _r: {"path": "tool_loop"})
 
-    out = _run(provider.get_actions("Under Attack: True"))
+    out = _run(provider.get_actions("Under Attack: True", age="Dark Age"))
 
     tool.assert_awaited_once()
     single.assert_not_awaited()
