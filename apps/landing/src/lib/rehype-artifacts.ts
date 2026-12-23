@@ -91,7 +91,8 @@ const artifact = (content: Node[], label: string, meta?: string): Element => {
 
   return el("figure", { className: ["artifact"] }, [
     el("div", { className: ["artifact-frame"] }, [corner("tl"), corner("tr"), corner("bl"), corner("br"), ...content]),
-    el("figcaption", { className: ["artifact-caption"] }, caption),
+    // Only a label and a count ("Code 12 lines"): keep it out of search.
+    el("figcaption", { className: ["artifact-caption"], dataPagefindIgnore: "" }, caption),
   ]);
 };
 
@@ -117,7 +118,8 @@ const wrapTable = (table: Element): Element => {
 const wrapCode = (pre: Element): Element => {
   // Shiki writes the raw attribute name; hast parsers write the camel-cased property.
   const language = String(pre.properties.dataLanguage ?? pre.properties["data-language"] ?? "plaintext");
-  const header = el("div", { className: ["cell-header"] }, [
+  // The language label and the copy button are not page text: keep them out of search.
+  const header = el("div", { className: ["cell-header"], dataPagefindIgnore: "" }, [
     el("span", { className: ["bracket-label"] }, [text(LANGUAGE_LABELS[language] ?? language)]),
     el("span", { className: ["cell-aside"] }, [
       el("button", { type: "button", className: ["code-copy"], dataCopyCode: "", ariaLabel: "Copy code" }, [
@@ -129,7 +131,26 @@ const wrapCode = (pre: Element): Element => {
   return artifact([el("div", { className: ["code-cell"] }, [header, pre])], "Code", codeLinesMeta(textOf(pre)));
 };
 
-const wrapDiagram = (svg: Element): Element => artifact([el("div", { className: ["diagram-cell"] }, [svg])], "Diagram", "Mermaid");
+// Mermaid draws its text at 16px. A wide diagram shrunk to the text column made it
+// as small as 4px, so a diagram keeps at least this share of its own width (text of
+// about 10px), and the cell scrolls sideways when that is wider than the column.
+const DIAGRAM_MIN_SCALE = 0.65;
+/** About the width of a diagram cell in the docs text column, CSS px. */
+const DIAGRAM_COLUMN = 640;
+
+const diagramWidth = (svg: Element): number => Number(String(svg.properties.viewBox ?? "").split(/\s+/)[2]) || 0;
+
+const wrapDiagram = (svg: Element): Element => {
+  const minWidth = Math.round(diagramWidth(svg) * DIAGRAM_MIN_SCALE);
+
+  if (minWidth > 0) {
+    svg.properties.style = `${String(svg.properties.style ?? "")} min-width: ${minWidth}px;`.trim();
+  }
+
+  const meta = minWidth > DIAGRAM_COLUMN ? "Mermaid, scrolls sideways" : "Mermaid";
+
+  return artifact([el("div", { className: ["diagram-cell"] }, [svg])], "Diagram", meta);
+};
 
 const imageFormat = (src: PropertyValue): string | undefined =>
   String(src ?? "")

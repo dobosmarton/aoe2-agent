@@ -20,7 +20,7 @@ const { code, lang, title, caption } = Astro.props;
 
 <Artifact label="Code" meta={codeLinesMeta(code)} caption={caption}>
   <div class="code-cell">
-    <div class="cell-header">
+    <div class="cell-header" data-pagefind-ignore>
       <span class="bracket-label">{lang}</span>
       <span class="cell-aside">
         {title && <span class="truncate">{title}</span>}
