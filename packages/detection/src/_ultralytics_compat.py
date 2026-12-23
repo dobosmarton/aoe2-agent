@@ -11,7 +11,9 @@ Re-exporting once here keeps the suppression on a single line instead
 of repeating it across every CLI/training/labeling script.
 """
 
-from ultralytics import YOLO as YOLO  # pyright: ignore[reportPrivateImportUsage]
-from ultralytics import YOLOE as YOLOE  # pyright: ignore[reportPrivateImportUsage]
+import ultralytics
+
+YOLO = ultralytics.YOLO  # pyright: ignore[reportPrivateImportUsage]
+YOLOE = ultralytics.YOLOE  # pyright: ignore[reportPrivateImportUsage]
 
 __all__ = ["YOLO", "YOLOE"]
