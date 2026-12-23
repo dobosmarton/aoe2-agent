@@ -10,7 +10,8 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from gameplay_agent.policy.catalog import BUILDINGS
+from gameplay_agent.policy.catalog import AGE_UPS, BUILDINGS, BY_ID, RESEARCH, UNITS
+from gameplay_agent.providers.action_tools import _ACTION_TOOLS
 from gameplay_agent.providers.executor_provider import PROMPTS_DIR
 
 if TYPE_CHECKING:
@@ -29,6 +30,10 @@ _MENU_SECTION = re.compile(
 _MENU_ROW = re.compile(r"- (?P<key>\w): (?P<name>[A-Z][A-Za-z ]+?) \((?P<cost>\d+) (?P<kind>\w+)")
 # A raw key sequence such as "Villager → V → C" bypasses the catalog's checks.
 _RAW_BUILD = re.compile(r"Villager → \w → \w")
+_TECH_CALL = re.compile(r"`tech=\"(\w+)\"`")
+# A bare lowercase name in backticks is a unit, a technology or a tool.
+_NAMED = re.compile(r"`([a-z]+(?:_[a-z]+)*)`")
+_TOOLS = {str(tool["name"]) for tool in _ACTION_TOOLS}
 
 
 def test_the_hotkey_reference_lists_every_catalog_building() -> None:
@@ -70,3 +75,27 @@ def test_age_prompts_name_the_binding_of_each_age_building(
 
     assert BUILDINGS[binding].subject == building
     assert f'`menu="{menu}"` `building_key="{key}"`' in text
+
+
+@pytest.mark.parametrize("prompt", _AGE_PROMPTS, ids=lambda path: path.stem)
+def test_age_prompts_name_only_actions_the_agent_has(prompt: Path) -> None:
+    """Trade carts and monks were recommended for months with no tool to train them."""
+    text = prompt.read_text(encoding="utf-8")
+    # `v` is named only to say that it opens no menu.
+    named = set(_NAMED.findall(text)) - {"v"}
+
+    assert set(_TECH_CALL.findall(text)) <= set(RESEARCH)
+    assert named <= set(UNITS) | set(RESEARCH) | _TOOLS
+
+
+@pytest.mark.parametrize(
+    ("prompt", "age"), [("dark", "Dark Age"), ("feudal", "Feudal Age"), ("castle", "Castle Age")]
+)
+def test_age_prompts_state_the_age_up_as_the_catalog_does(prompt: str, age: str) -> None:
+    text = (PROMPTS_DIR / "ages" / f"{prompt}.md").read_text(encoding="utf-8")
+    age_up = AGE_UPS[age]
+    spec = BY_ID[age_up.action_id]
+    cost = " and ".join(f"{amount} {kind}" for kind, amount in spec.cost)
+
+    assert f'`research` `tech="{spec.subject}"` costs {cost}' in text
+    assert all(building.replace("_", " ") in text for building in age_up.buildings)

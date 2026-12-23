@@ -18,7 +18,7 @@ The files are in `apps/agent/src/prompts/`. Autoresearch edits them between game
 |---|---|---|
 | `core.md` | Executor | Its role and triggers, what counts as observed state, tool boundaries, when to report `victory` or `defeat` |
 | `hotkeys.md` | Executor | Navigation keys, build menus, unit commands, and every technology with its building, key and cost |
-| `ages/dark.md`, `feudal.md`, `castle.md`, `imperial.md` | Executor | The split between economy and military, checklists and action templates for that age |
+| `ages/dark.md`, `feudal.md`, `castle.md`, `imperial.md` | Executor | The split between economy and military for that age: what to build, train and research, the next age's requirements and what to do under attack |
 | `strategist.md` | Strategist | The objective, how goals are used, game facts, the 16 goal metrics and the villager allocation |
 
 The strategist's objective is to win by defeating the enemies with an army. The economy and the ages are the means, and defending the economy comes first under attack. The file sets no build order.

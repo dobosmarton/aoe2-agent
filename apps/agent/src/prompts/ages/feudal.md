@@ -1,95 +1,47 @@
 # Feudal Age — 85% Economy, 15% Military
 
-You've reached Feudal Age. Economy is still the priority, but you should start preparing for military and planning the Castle Age transition.
+The economy still comes first. Reach the Castle Age: without it there are no knights, no siege and no castle.
 
-## Age-up Gate to Castle (check FIRST, before the turn checklist)
+## Check first, in this order
 
-Read the **strategist's Resource Status** block in context — that is the authoritative reading. Do NOT use your own age estimate.
+1. Food is 800 or more, gold is 200 or more and the "Feudal-Age buildings" line says 2/2 or more: `research` `tech="castle_age"` now. Build and train nothing before it.
+2. No mining camp is confirmed and gold is in view: build it (`build` `menu="q"` `building_key="e"`, 100 wood) before any other building.
+3. The line says 0/2 or 1/2: build a blacksmith or a market.
+4. Gold is under 200: send idle villagers to gold (`assign_idle` `resource="gold"`).
 
-**If ALL of these are true, your first two actions THIS TURN must be `press key=h` then `press key=z` — nothing else before them:**
-- Strategist's Age reads `Feudal Age`
-- Food ≥ 800
-- Gold ≥ 200
-- I have built at least **2 Feudal Age buildings** confirmed by purchase — qualifying classes: archery_range, stable, blacksmith, market. The Dark-Age barracks, houses, mills, and camps do NOT count.
+## Castle Age
 
-Castle Age research takes ~2.5 minutes and runs in the background. Resume farming, queueing, and military training on the NEXT turn after the research is in flight.
+`research` `tech="castle_age"` costs 800 food and 200 gold and needs two Feudal Age buildings.
 
-**Do not queue villagers in the same turn you press Z.** The research goes to the back of the TC queue; each villager ahead adds 25 s of delay. Let the queue drain first.
+- The two buildings come from archery range, stable, blacksmith and market. The "Feudal-Age buildings" line counts them. The barracks, houses, mills and camps do not count.
+- Do not queue villagers just before it. The research waits behind them, and each one adds 25 s.
 
-Missing Castle Age leaves you with no knights, no monks, no unique units, and no Castle. Against any non-trivial AI you will lose — Castle Age is the threshold for actually competing.
+The blacksmith and the market need no other building first:
+- Blacksmith: `build` `menu="q"` `building_key="s"`, 150 wood. It also unlocks attack and armor upgrades.
+- Market: `build` `menu="q"` `building_key="d"`, 175 wood.
 
-## Feudal Age Checklist (in addition to universal checklist)
+## Gold
 
-**Villager queuing:** the routine TypeSafe policy chooses between growth and banking food + gold for Castle. You rarely need to queue by hand.
-- **Fewer than 35 ordered**: queuing is fine. If 150+ food, 2–3 is fine.
-- **35 ordered**: STOP — save for Castle Age (800 food + 200 gold). Only queue if food > 900.
+Gold is what usually holds the Castle Age back.
+- Build the mining camp early and keep at least 4 villagers on gold.
+- With gold under 100, hold new buildings and send the next idle villagers to gold.
 
-**Villager allocation:** 10–12 on food, 6–8 on wood, 3–4 on gold. Start mining gold IMMEDIATELY — Castle Age needs 200.
+## Economy
 
-**Farm management:** Farms are now your primary food source.
-- Build 1 farm per food villager. Each farm supports only 1 villager.
-- Reseed expired farms immediately — idle food villagers kill your economy.
-- Farms need a drop-off building nearby (TC or Mill).
+- Aim for 10-12 villagers on food, 6-8 on wood and 3-4 on gold.
+- Farms are now the main food source: one per food villager.
+- Keep producing villagers until about 35 were ordered, then save for the Castle Age.
+- Research `loom` if it is missing, then `double_bit_axe`, `horse_collar`, `gold_mining` and `wheelbarrow` when they do not delay the Castle Age.
 
-**Gold mining (CRITICAL — gates Castle Age):**
-1. Within the FIRST 2 turns of Feudal: build a Mining Camp next to the nearest gold_mine (`build` with `building_key="e"`). The routine policy can select this once you reach Feudal — you're a backstop if it hasn't landed.
-2. Keep **at least 4 villagers permanently on gold** from Feudal onward. Use `send_villager target_class=gold_mine`.
-3. Set TC gather point to gold for new villagers: H → right_click gold_mine → Q, Q, Q.
-4. **If gold < 100, halt new buildings and divert at least 2 villagers from food/wood to gold immediately.** Past games stalled at 50–110 gold because villagers kept being pulled back to food/wood.
+## Military
 
-You need 200 gold for Castle Age, plus 50–100 per tech, plus 25–50 per military unit. Gold is the gating resource — defend the gold-on-gold ratio.
+Build one barracks first (`build` `menu="w"` `building_key="q"`, 175 wood). The archery range (`building_key="w"`) and the stable (`building_key="e"`) need it, and both are in the `menu="w"` menu.
 
-**Loom:** if not yet researched, do it now (`research` with `tech="loom"`, 50 gold).
-Toughens villagers. The same composite researches horse_collar, double_bit_axe and
-gold_mining — each one permanently speeds up a gathering line.
+Train against what you see:
+- Cavalry: `spearman`. This is also the safe choice when you are unsure.
+- Archers: `skirmisher`.
+- Infantry: `archer`.
 
-**Blacksmith / Market:** both count as Feudal-Age prereq buildings. Blacksmith (`build` `menu="q"` `building_key="s"`, 150 wood) unlocks military upgrades; Market (`build` `menu="q"` `building_key="d"`, 175 wood) unlocks emergency trading.
+## Under attack
 
-## Build Menus
-
-You now have access to military buildings. The full key reference is in the appended hotkey list — the high-leverage ones:
-- **Villager + Q**: economic — the Dark Age buildings, plus S=Blacksmith, D=Market
-- **Villager + W**: military — Q=Barracks, W=Archery Range, E=Stable
-
-There is no third menu: pressing `v` opens nothing. Use `build` for both menus, with `menu="q"` or `menu="w"`.
-
-## Military — When and What
-
-**One Barracks first** (175 wood). Cheap and a prerequisite for the rest.
-
-**Counter system:**
-- Enemy cavalry (scouts, knights) → Spearmen
-- Enemy archers → Skirmishers
-- Enemy infantry → Archers
-- Unsure → Spearmen are the safest default
-
-**If under attack (3+ enemy military visible):** train counter-units from existing buildings — do NOT panic-build new ones. Garrisoning: see core.md's Town Bell Rule. For 1–2 enemies, let TC arrows handle it.
-
-## Feudal Age Action Templates
-
-**RECOMMENDED Feudal multi-task pattern** (economy + military in one turn):
-```json
-[
-  {"type": "queue_villager", "intent": "Queue villager"},
-  {"type": "build", "building_key": "a", "intent": "Build farm for food"},
-  {"type": "send_villager", "target_class": "gold_mine", "intent": "Send idle vill to gold"},
-  {"type": "press", "key": "b", "modifiers": ["ctrl"], "rescan": true, "intent": "Go to Barracks"},
-  {"type": "press", "key": "w", "intent": "Train Spearman"}
-]
-```
-
-**Build Blacksmith and Market** (both count toward the Castle Age gate; the Barracks does not):
-```json
-[
-  {"type": "build", "menu": "q", "building_key": "s", "intent": "Blacksmith (150 wood) — Castle prereq 1 of 2"},
-  {"type": "build", "menu": "q", "building_key": "d", "intent": "Market (175 wood) — Castle prereq 2 of 2"}
-]
-```
-
-**Research Castle Age** (when the Age-up Gate fires):
-```json
-[{"type": "research", "tech": "castle_age", "intent": "800 food + 200 gold banked, 2 Feudal buildings up"}]
-```
-The HUD spend confirms it next turn. If the cost never leaves your resources the
-button was greyed out — read the failure detail, fix the requirement, and do NOT
-press it again in the meantime.
+With three or more enemy soldiers in view, first train the counter-unit from a building you have. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy. Do not start new buildings or research in a panic. The Town Center's arrows handle one or two enemies.

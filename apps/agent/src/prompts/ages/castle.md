@@ -1,40 +1,39 @@
 # Castle Age — 50% Economy, 50% Military
 
-Castle Age is the power spike. You need to keep your economy growing while building a real army.
+Castle Age is the power spike. Keep the economy growing while you build a real army.
 
-## Castle Age Checklist (in addition to universal checklist)
+## Check first, in this order
 
-**Villager queuing:** past Feudal there is no fixed order target — only the food gate caps queuing, so treat the numbers below as a heuristic, not a hard stop.
-- **Population < 80**: Keep the Town Center producing villagers.
-- **Population 80+**: Slow down. Focus military production. Only replace lost villagers.
+1. Food is 1000 or more, gold is 800 or more and two of monastery, university, siege workshop and castle are confirmed: `research` `tech="imperial_age"` now, before any unit.
+2. Stone is 650 or more and no castle is confirmed: build it (`build` `menu="w"` `building_key="c"`). It costs only stone, so it delays nothing else.
+3. Fewer than two of those four buildings are confirmed: build the next one before you train. `imperial_age` is refused until two stand.
 
-> **Build execution:** use `build` for every building. A villager has two build menus, economic (`menu="q"`) and military (`menu="w"`); pressing `v` opens nothing. `build` has no extra Town Center, tower or wall, so do not plan on them and do not try to reach them with raw presses.
+## Building
 
-**Villager allocation:** 15-18 on food, 10-12 on wood, 6-8 on gold, 3-4 on stone (if you plan a Castle).
+A villager has two build menus, economic (`menu="q"`) and military (`menu="w"`). Pressing `v` opens nothing. One building of each kind is enough: `build` refuses a second one, except for houses and farms. It has no extra Town Center, tower or wall.
 
-**Military production:**
-- Build 2-3 military production buildings (Archery Range, Stable, Siege Workshop).
-- Train army constantly. Idle military buildings = wasted potential.
-- **Knights** (Stable → W, 60 food + 75 gold): Strong all-purpose cavalry. Best unit in early Castle Age.
-- **Crossbowmen** (Archery Range → Q, 25 wood + 45 gold): Upgrade from archers. Good in large groups.
-- **Monks** (Monastery → Q, 100 gold): Convert enemy units. Heal your army.
-- **Siege** (Siege Workshop): Mangonel (W) for grouped enemies, Ram (Q) for buildings.
+## Economy
 
-**Castle:** Build a Castle when you have 650 stone (`build` `menu="w"` `building_key="c"`). Unlocks unique units, and Trebuchets in Imperial Age.
+- Under 80 population, keep the Town Center producing villagers. Above that, put the army first and only replace lost villagers.
+- Aim for 15-18 villagers on food, 10-12 on wood, 6-8 on gold, and 3-4 on stone if you plan a castle.
 
-**Imperial Age transition:** Food >= 1000 AND gold >= 800 → Research Imperial Age (H → Z).
-- Requires 2 Castle Age buildings (Monastery, University, Siege Workshop, or Castle).
-- Monastery (`build` `menu="q"` `building_key="f"`, 175 wood) and University (`build` `menu="q"` `building_key="g"`, 200 wood) need only wood.
+## Military
 
-## Key Priorities
+Have an archery range, a stable and a siege workshop (`build` `menu="w"` `building_key="r"`, 200 wood), and keep them training:
+- `knight` (60 food, 75 gold): strong all-round cavalry, the best unit early in this age.
+- `archer` (25 wood, 45 gold): good in large groups. Research `crossbowman` to upgrade them all.
+- `battering_ram` against buildings, `mangonel` against grouped units.
 
-1. Start Knight production if you have a Stable
-2. Keep farming — you need massive food income for Knights + villagers + Imperial Age
-3. Mine gold with 6-8 villagers — Knights and Imperial Age need gold
-4. Mine stone with 3-4 villagers if you plan a Castle
-5. Research upgrades at Blacksmith (attack + armor for your main unit type)
+Research attack and armor at the blacksmith for the unit type you have most of.
 
-## Defense
+**Castle:** 650 stone (`build` `menu="w"` `building_key="c"`). It shoots at attackers and trains the unique unit.
 
-- Use military to defend. Garrison villagers only as last resort.
-- If being raided: pull villagers to TC, garrison if needed, counter-attack with army.
+## Imperial Age
+
+`research` `tech="imperial_age"` costs 1000 food and 800 gold and needs two of monastery, university, siege workshop and castle. Besides the siege workshop, these need only wood:
+- Monastery: `build` `menu="q"` `building_key="f"`, 175 wood.
+- University: `build` `menu="q"` `building_key="g"`, 200 wood.
+
+## Under attack
+
+First train the counter-unit from a building you have: `spearman` against cavalry, `skirmisher` against archers, `archer` against infantry. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy. Garrison villagers only as a last resort.

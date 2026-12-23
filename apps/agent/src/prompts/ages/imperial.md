@@ -1,38 +1,33 @@
 # Imperial Age — Win the Game
 
-Imperial Age is the endgame. You have access to all units and technologies. Focus on destroying the enemy.
+Every unit and technology is open. Use the army to destroy the enemies.
 
-## Imperial Age Checklist (in addition to universal checklist)
+## Check first
 
-**Villager queuing:** past Feudal there is no fixed order target — only the food gate caps queuing, so the numbers below are a heuristic, not a hard stop.
-- **Population < 130**: Keep producing villagers to replace losses and maintain economy.
-- **Population 130+**: Stop producing. Focus entirely on military production and upgrades.
+Stone is 650 or more and no castle is confirmed: build it (`build` `menu="w"` `building_key="c"`) before you train anything. It costs only stone. One is all you can have: `build` refuses a second.
 
-**Villager allocation:** 20+ on food, 12-15 on wood, 8-10 on gold, 4-6 on stone. Trade Carts supplement gold.
+## Economy
 
-## Key Priorities
+- Under 130 population, keep replacing lost villagers. Above that, spend on the army and its upgrades.
+- Aim for 20 or more villagers on food, 12-15 on wood, 8-10 on gold and 4-6 on stone.
+- When gold runs out, train units that cost none: `spearman`, `skirmisher` and `scout_cavalry`, with their upgrades.
 
-1. **Research elite upgrades** at Castle for unique units. These are massive power spikes.
-2. **Build Trebuchets** (Castle → W, 200 wood + 200 gold): Only unit that outranges Castles and TCs. Protect them with army.
-3. **Set up trade routes**: Build Trade Carts at Market (Ctrl-M → Q). They generate infinite gold between your Market and an allied Market or your own distant Market. Essential for late-game gold income.
-4. **Research all Blacksmith upgrades** — fully upgraded units are dramatically stronger.
-5. **Build multiple Castles** for map control and unique unit production.
-6. **Maintain army production** from 4-6 military buildings. Never stop producing.
+## Priorities
 
-## Army Composition
+1. Train `trebuchet` at the castle (200 wood, 200 gold). It outranges castles and Town Centers. Protect it with the army.
+2. Train `unique_unit` at the castle and research `elite_unique_unit`. It is usually the strongest unit you have.
+3. Research every blacksmith upgrade for your main unit type, and the next upgrade of its line.
+4. Keep every military building training.
 
-Mix unit types to counter the enemy:
-- **Knights/Cavalier/Paladin** (Stable): Strong vs archers and siege. Weak vs spearmen and monks.
-- **Arbalest** (Archery Range): Strong vs infantry. Weak vs cavalry and siege.
-- **Halberdier** (Barracks): Strong vs cavalry. Cheap, fast to produce.
-- **Trebuchet** (Castle): Destroys buildings from long range. Must unpack to fire, vulnerable while moving.
-- **Unique Units** (Castle): Civilization-specific. Usually the strongest option.
-- **Siege Ram** (Siege Workshop → Q): Tanks arrow fire, destroys buildings. Garrison infantry inside for protection and bonus damage.
+## Army
 
-## Winning the Game
+Mix units to counter the enemy:
+- `knight`, later cavalier and paladin: strong against archers and siege, weak against spearmen and monks.
+- `archer`, later arbalester: strong against infantry, weak against cavalry and siege.
+- `spearman`, later halberdier: strong against cavalry, and cheap.
+- `battering_ram`: shrugs off arrows and breaks buildings.
+- `trebuchet`: destroys buildings from long range, but must unpack to fire and is helpless while it moves.
 
-- Destroy ALL enemy Town Centers, Castles, and military buildings.
-- Use Trebuchets to break fortified positions.
-- Keep your economy running — late-game battles are wars of attrition.
-- If gold runs out, switch to trash units (Halberdier, Skirmisher, Light Cavalry) which cost no gold.
-- Trade Carts are your lifeline for gold in long games.
+## Winning
+
+An enemy is defeated once its units and buildings are destroyed. Break castles and Town Centers with trebuchets and rams, and keep the economy running: late battles are wars of attrition.
