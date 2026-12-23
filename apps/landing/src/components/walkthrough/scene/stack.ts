@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { categoryColor } from "./board";
+import { categoryColor } from "../categories";
 import { el, type Label, type Labels } from "./labels";
 import { fatSegments, lineMaterial } from "./lines";
 import { GLSL_OUTPUT_COLOR, GLSL_UV_VERTEX } from "./shaders";

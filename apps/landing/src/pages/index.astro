@@ -3,6 +3,7 @@ import Site from "@/layouts/Site.astro";
 import CodeFigure from "@/components/CodeFigure.astro";
 import { PackageMap } from "@/components/figures/PackageMap.tsx";
 import { ArenaScreenshots } from "@/components/figures/ArenaScreenshots.tsx";
+import DetectionFrame from "@/components/figures/DetectionFrame.astro";
 import Walkthrough from "@/components/walkthrough/Walkthrough.astro";
 import { DotPlot } from "@/components/charts/DotPlot.tsx";
 import { CellFooter, SectionLabel, cellClass } from "@/components/ui/frame";
@@ -10,8 +11,9 @@ import { getCollection } from "astro:content";
 import { getPage } from "@/lib/taxonomy";
 import { ArrowRight } from "lucide-react";
 
-// The page opens with one agent turn as a scroll-driven scene (Walkthrough), then the
-// detector's test results, reading paths, how to run it, the workspace and the arena UI.
+// The page opens with one agent turn as a scroll-driven scene (Walkthrough), then what
+// the detector finds and its test results, the synthetic arena, reading paths, and last
+// the developer part: how to run it and the workspace.
 
 // Reading paths: short routes through the docs for readers who do not want to read
 // every section in order. Page titles come from taxonomy.ts.
@@ -111,6 +113,9 @@ const accentLink =
       0.930, recall 0.823 and F1 0.873.
     </p>
     <div class="mt-8">
+      <DetectionFrame />
+    </div>
+    <div class="mt-10">
       <DotPlot
         client:visible
         title="Precision and recall by class on the independent test set"
@@ -142,8 +147,25 @@ const accentLink =
     </a>
   </section>
 
+
+
+  <section id="arena" class={`${section} reveal`}>
+    <SectionLabel aside="No game needed">Synthetic arena</SectionLabel>
+    <h2 class={sectionTitle}>Compare prompts and models without the game</h2>
+    <p class={sectionIntro}>
+      The synthetic arena plays prompt and model variants against each other in a small simulated AoE2 economy, with no
+      game, VM or screenshots, and ranks them. Its UI replays every run turn by turn. Click a panel to expand it.
+    </p>
+    <div class="mt-8">
+      <ArenaScreenshots client:visible />
+    </div>
+    <a href="/docs/arena/overview" class={`mt-4 ${accentLink}`}>
+      Read about the arena <ArrowRight className="h-4 w-4" />
+    </a>
+  </section>
+
   <section id="reading-paths" class={`${section} reveal`}>
-    <SectionLabel aside="5 sections">Start reading</SectionLabel>
+    <SectionLabel aside={`${READING_PATHS.length} paths`}>Start reading</SectionLabel>
     <h2 class={sectionTitle}>Pick a reading path</h2>
     <p class={sectionIntro}>Short routes through the docs. Or start at the agent overview and read in order.</p>
     <div class="mt-8 grid gap-4 sm:grid-cols-2">
@@ -215,21 +237,13 @@ const accentLink =
 
   <section id="packages" class={`${section} reveal`}>
     <SectionLabel aside="uv workspace">The repository</SectionLabel>
-    <h2 class={sectionTitle}>Nine Python workspace members</h2>
+    <h2 class={sectionTitle}>How the repository fits together</h2>
     <p class={sectionIntro}>
-      Members share types through <code class="font-mono text-[0.9em]">core</code>. Hover a cell to see what it depends on.
+      Nine Python packages share types through <code class="font-mono text-[0.9em]">core</code>. Point at a package, or
+      tap it, to see what it depends on.
     </p>
     <div class="mt-8">
       <PackageMap client:visible />
-    </div>
-  </section>
-
-  <section class={`${section} reveal`}>
-    <SectionLabel aside="Internal tool">The arena UI</SectionLabel>
-    <h2 class={sectionTitle}>Watch a run, turn by turn</h2>
-    <p class={sectionIntro}>The arena UI shows what the agent perceives, decides and does. Click a panel to expand it.</p>
-    <div class="mt-8">
-      <ArenaScreenshots client:visible />
     </div>
   </section>
 </Site>

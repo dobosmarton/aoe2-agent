@@ -1,4 +1,9 @@
 ---
+// Self-hosted variable fonts: served with the site, so no other server blocks the first paint.
+import "@fontsource-variable/inter";
+import "@fontsource-variable/karla";
+import "@fontsource-variable/source-serif-4/wght.css";
+import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "../styles/globals.css";
 import Wordmark from "@/components/Wordmark.astro";
 import ThemeToggle from "@/components/ThemeToggle.astro";
@@ -19,7 +24,7 @@ type Props = {
 };
 
 const {
-  title = "AoE2 LLM Arena: Documentation",
+  title = "AoE2 LLM Arena: an AI agent that plays Age of Empires II from screen pixels",
   description = "An agent that plays Age of Empires II: Definitive Edition from screen pixels, plus a detection model and server, a synthetic arena for comparing prompts and models, a web viewer for arena runs, and an autoresearch loop that scores real games.",
   ogImage = "/og-image.jpg",
   reading = false,
@@ -48,12 +53,6 @@ const footerLink = "text-foreground underline decoration-foreground/20 underline
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Karla:wght@400;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
-    />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />

@@ -220,7 +220,8 @@ const loadArt = async (assets: string, small: boolean): Promise<Art> => {
   const art = `${assets}/aoe2`;
   const [meta, atlas, grass, patchy, dirt, forest, farm, visibility, frame, hud] = await Promise.all([
     loadSpriteMeta(`${art}/sprites.json`),
-    loadTexture(`${art}/sprites.webp`),
+    // The half-size atlas: the sprite rects are divided by the manifest's size, not the image's.
+    loadTexture(`${art}/sprites${small ? "-1024" : ""}.webp`),
     loadTexture(`${art}/grass.webp`),
     loadTexture(`${art}/grass_patchy.webp`),
     loadTexture(`${art}/dirt.webp`),
@@ -416,7 +417,9 @@ const createWidePoses = ({ layout, game, board, inMind, track, spots }: ShotSubj
     hud: inMind(new THREE.Vector3(hudLocal.x + 1.2, hudLocal.y - 1.4, hudLocal.z + 2), 10, 6, 5.2),
     // The frame and the plate the sheets seal into.
     publish: inMind(MIND.slab.clone().lerp(MIND.plate, 0.55).add(new THREE.Vector3(0, 0.5, 1)), 16, -5, 8.5),
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(-1.2, -1.5, 0)), 4, 0, 7),
+    // Wide enough for the Perception card on the left and the executor on the right,
+    // with the card clear of the caption.
+    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(-2.4, -1.5, 0)), 4, 0, 7.8),
     // The whole loop at once: the glass, the frame, the Perception card and the rings,
     // with the return rail under them.
     loop: inMind(new THREE.Vector3(28, -1.8, 3), 8, 6, 27),
@@ -435,7 +438,7 @@ const createNarrowPoses = (wide: Poses, board: Board, inMind: MindPoser): Poses 
     capture: inMind(new THREE.Vector3(2.2, 0, 1), 20, -4, 9.6),
     hud: inMind(new THREE.Vector3(hudLocal.x + 2.4, hudLocal.y - 1.6, hudLocal.z + 2), 10, 6, 7),
     publish: inMind(new THREE.Vector3(27, 1.4, 5), 24, -5, 10.2),
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(0, -1.4, 0)), 12, 2, 7.2),
+    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(-1.5, -2.2, 0)), 12, 2, 8.6),
   };
 };
 

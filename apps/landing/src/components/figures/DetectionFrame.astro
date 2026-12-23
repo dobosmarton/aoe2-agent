@@ -1,0 +1,80 @@
+---
+// The recorded frame of the walkthrough with the detector's boxes drawn on it, coloured
+// by category. The images are the ones the scene loads, so the browser has them cached.
+import Artifact from "@/components/Artifact.astro";
+import { categoryColor } from "@/components/walkthrough/categories";
+import type { TurnData, TurnEntity } from "@/components/walkthrough/scene/types";
+import turnData from "@/components/walkthrough/turn-data.json";
+
+const turn: TurnData = turnData;
+const { width, height } = turn.frame;
+
+const CATEGORY_LABELS: Record<string, string> = {
+  unit: "Units",
+  building: "Buildings",
+  resource: "Resources",
+  animal: "Animals",
+  defense: "Defense",
+};
+
+const counts = new Map<string, number>();
+
+for (const entity of turn.entities) {
+  counts.set(entity.cat, (counts.get(entity.cat) ?? 0) + 1);
+}
+
+const legend = [...counts].sort((a, b) => b[1] - a[1]);
+
+const tipOf = (entity: TurnEntity): string => {
+  const name = entity.cls.replace(/_/g, " ");
+
+  return entity.conf === null ? name : `${name} ${entity.conf.toFixed(2)}`;
+};
+
+const boxes = turn.entities.map((entity) => ({
+  x: entity.x * width,
+  y: entity.y * height,
+  w: entity.w * width,
+  h: entity.h * height,
+  color: categoryColor(entity.cat),
+  tip: tipOf(entity),
+}));
+---
+
+<Artifact
+  label="Detector output"
+  meta={`${boxes.length} boxes`}
+  caption={`One frame of a recorded game, ${width} × ${height}: every box that the served model found, coloured by category.`}
+>
+  <div class="detect-frame">
+    <img
+      src="/walkthrough/frame-1024.webp"
+      srcset="/walkthrough/frame-1024.webp 1024w, /walkthrough/frame-2048.webp 2048w"
+      sizes="(width >= 72rem) 70rem, 100vw"
+      width="2048"
+      height="1132"
+      alt={`A Feudal Age village in Age of Empires II with ${boxes.length} detection boxes.`}
+      loading="lazy"
+      decoding="async"
+    />
+    <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+      {
+        boxes.map((box) => (
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} stroke={box.color}>
+            <title>{box.tip}</title>
+          </rect>
+        ))
+      }
+    </svg>
+  </div>
+  <ul class="detect-legend">
+    {
+      legend.map(([category, count]) => (
+        <li>
+          <span class="detect-swatch" style={`--swatch: ${categoryColor(category)}`} />
+          {CATEGORY_LABELS[category] ?? category} <span class="text-muted-foreground">{count}</span>
+        </li>
+      ))
+    }
+  </ul>
+</Artifact>

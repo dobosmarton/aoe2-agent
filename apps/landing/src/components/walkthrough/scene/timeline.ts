@@ -116,8 +116,11 @@ const captureTweens = ({ state, to, cam }: Tweens): void => {
 
 // Detect: the frame glides to the station; the detector's plates unfold beside it
 // and a pulse runs through them. Then the boxes land, outwards from the Town Center.
+// The glass is done until the loop shot of Act: it goes, so no empty copy of the
+// frame hangs at the side of the next shots.
 const detectTweens = ({ state, to, cam }: Tweens): void => {
   to(state.stamp, 2, 0.08, { on: 0 });
+  to(state.pane, 2, 0.12, { on: 0 });
   cam(2, 0.3, "detect");
   to(state.slab, 2, 0.26, { travel: 1, ease: MOVE });
   to(state.stack, 2.12, 0.2, { on: 1, ease: ENTER });
@@ -135,8 +138,7 @@ const trackTweens = ({ state, to, cam }: Tweens): void => {
   cam(3, 0.34, "track");
   to(state.world, 3.05, 0.2, { dim: 0 });
   to(state.mind, 3.02, 0.14, { space: 0 });
-  // The glass and the frame step aside while the camera is in the village.
-  to(state.pane, 3.12, 0.08, { on: 0 });
+  // The frame steps aside while the camera is in the village.
   to(state.slab, 3.12, 0.04, { on: 0 });
   to(state.world, 3.3, 0.18, { track: 1, ease: ENTER });
 };
@@ -147,7 +149,6 @@ const readHudTweens = ({ state, to, cam }: Tweens): void => {
   to(state.world, 4, 0.12, { track: 0 });
   to(state.world, 4.02, 0.2, { dim: 1 });
   to(state.mind, 4.04, 0.2, { space: 1 });
-  to(state.pane, 4.05, 0.1, { on: 1 });
   to(state.slab, 4.08, 0.04, { on: 1 });
   to(state.boxes, 4, 0.15, { labels: 0, track: 0, alpha: 0.3 });
   cam(4, 0.32, "hud");
@@ -194,6 +195,7 @@ const decideTweens = ({ state, to, cam }: Tweens): void => {
 // hovers over three spots, its footprint red, red, green; the click; it is built.
 const actTweens = ({ state, to, cam }: Tweens): void => {
   cam(7, 0.11, "loop");
+  to(state.pane, 7, 0.06, { on: 1, ease: ENTER });
   to(state.decide, 7, 0.06, { catalog: 0, on: 0.45 });
   to(state.action, 7, 0.04, { on: 1, ease: ENTER });
   to(state.action, 7.03, 0.06, { rail: 1, ease: "power1.inOut" });

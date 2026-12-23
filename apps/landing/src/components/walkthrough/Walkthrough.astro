@@ -62,7 +62,7 @@ const pad = (n: number): string => String(n).padStart(2, "0");
   <div class="wt-chapters">
     <article class="wt-hero" data-wt-chapter="0">
       <div class="wt-hero-inner">
-        <p class="wt-kicker">[ Gameplay agent · Synthetic arena ]</p>
+        <p class="wt-kicker">[ Computer vision · LLM agents ]</p>
         <h1 id="wt-title">An AI agent that plays Age of Empires II from screen pixels.</h1>
         <p class="wt-lede">
           A detector and local OCR turn the screen into text, a policy model and two LLMs decide, and mouse and keyboard
@@ -104,6 +104,7 @@ const pad = (n: number): string => String(n).padStart(2, "0");
       ))
     }
   </div>
+  <div class="wt-fade" data-wt-fade aria-hidden="true"></div>
 </section>
 
 {/* Decide the mode before first paint, so the stage does not jump from banner to pinned. */}
@@ -140,6 +141,8 @@ const pad = (n: number): string => String(n).padStart(2, "0");
   const PUMP_MAX_STEP = 34;
   /** How long (ms) the Lenis loop keeps running after a wheel or click, waiting for it to start scrolling. */
   const PUMP_LINGER = 300;
+  /** The note on what is real shows until this scroll position (timeline units): chapter 1. */
+  const NOTE_UNTIL = 2;
 
   type SafeLayout = { safe: SafeArea; hero: SafeArea; stacked: boolean };
 
@@ -241,11 +244,16 @@ const pad = (n: number): string => String(n).padStart(2, "0");
   };
 
   // The site header sits over the dark stage at the top of the page: give it the dark
-  // tokens while it does, in either theme.
+  // tokens while it does, in either theme. The stage fades into the page at its bottom
+  // edge; the header changes at the middle of that fade.
   const header = document.querySelector<HTMLElement>("[data-site-header]");
+  const fade = root?.querySelector<HTMLElement>("[data-wt-fade]");
 
   const syncHeader = (): void => {
-    header?.classList.toggle("dark", (root?.getBoundingClientRect().bottom ?? 0) > HEADER_HEIGHT);
+    const box = (fade ?? root)?.getBoundingClientRect();
+    const edge = box ? box.bottom - box.height / 2 : 0;
+
+    header?.classList.toggle("dark", edge > HEADER_HEIGHT);
   };
 
   let scene: SceneHandle | null = null;
@@ -314,6 +322,8 @@ const pad = (n: number): string => String(n).padStart(2, "0");
     root.style.setProperty("--wt-hero-o", (1 - smoothstep(HERO_FADE_START, HERO_FADE_END, position)).toFixed(3));
     syncRail(position);
     root.toggleAttribute("data-past-hero", position > 0.85 && position < bounds.length - 0.02);
+    // The note on what is real shows once, with the first chapter.
+    root.toggleAttribute("data-note", position < NOTE_UNTIL);
   };
 
   // Lenis animates the wheel in its own frame loop. Run that loop only while it has

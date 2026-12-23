@@ -65,10 +65,28 @@ type PackageCellProps = {
   onHover: (id: string | null) => void;
 };
 
+// A mouse shows the links while it points at a cell; a tap or the keyboard (focus)
+// toggles them, because a touch screen has no hover.
 const PackageCell = ({ pkg, isHovered, isDependency, dimmed, onHover }: PackageCellProps): React.ReactElement => (
   <article
-    onMouseEnter={() => onHover(pkg.id)}
-    onMouseLeave={() => onHover(null)}
+    tabIndex={0}
+    onPointerEnter={(event) => {
+      if (event.pointerType === "mouse") {
+        onHover(pkg.id);
+      }
+    }}
+    onPointerLeave={(event) => {
+      if (event.pointerType === "mouse") {
+        onHover(null);
+      }
+    }}
+    onPointerUp={(event) => {
+      if (event.pointerType !== "mouse") {
+        onHover(isHovered ? null : pkg.id);
+      }
+    }}
+    onFocus={() => onHover(pkg.id)}
+    onBlur={() => onHover(null)}
     className={cn(
       "flex flex-col overflow-hidden rounded-lg border border-foreground/10 bg-card transition-all duration-200",
       isHovered && "border-accent-foreground/50 shadow-[0_12px_32px_-16px_rgb(0_0_0/0.25)]",
@@ -86,8 +104,8 @@ const PackageCell = ({ pkg, isHovered, isDependency, dimmed, onHover }: PackageC
 
 /**
  * One even cell grid for the uv workspace, in the blog's cell style, ordered by
- * tier. Hovering a cell dims unrelated packages and tints its direct dependencies
- * in the accent color.
+ * tier. Pointing at a cell (or tapping or focusing it) dims unrelated packages and
+ * tints its direct dependencies in the accent color.
  *
  * React island because of the hover-link visualization. Without that, this
  * could be a pure Astro component.

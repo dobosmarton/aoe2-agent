@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { categoryColor } from "./board";
+import { categoryColor } from "../categories";
 import { ACCENT, canvasTexture, createCanvas, createSheet, GOLD, INK, MUTED, roundRectPath, type Sheet } from "./card";
 import { easeInOutCubic, easeOutBack } from "./easing";
 import type { TurnData, TurnEntity } from "./types";

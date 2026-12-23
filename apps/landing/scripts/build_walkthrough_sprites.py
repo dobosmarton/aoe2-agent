@@ -4,7 +4,7 @@ Decodes the chosen .sld files from a local game install (sld.py), bakes each fra
 shadow under its graphics, paints the player-colour mask blue (player 1), packs every
 frame into one atlas and writes, under public/walkthrough/aoe2/:
 
-- sprites.webp: the atlas
+- sprites.webp: the atlas, and sprites-1024.webp at half its size for phones
 - sprites.json: per sprite, its frames as atlas rects plus the ground anchor (the
   frame's hotspot), in atlas pixels
 - terrain textures (grass, dirt, farm, forest floor) as webp
@@ -465,6 +465,10 @@ def write_atlas(sprites: SpriteSet) -> Image.Image:
 
     OUT.mkdir(parents=True, exist_ok=True)
     atlas.save(OUT / "sprites.webp", quality=92, method=6)
+    # Phones draw the village small and load this half-size copy. The rects stay in
+    # full-size pixels: the scene divides them by the manifest's size.
+    half = atlas.resize((atlas.width // 2, atlas.height // 2), Image.Resampling.LANCZOS)
+    half.save(OUT / "sprites-1024.webp", quality=92, method=6)
     manifest: SpriteAtlas = {"size": list(atlas.size), "sprites": rects}
     (OUT / "sprites.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
 

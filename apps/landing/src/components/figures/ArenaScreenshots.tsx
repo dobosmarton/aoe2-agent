@@ -62,7 +62,7 @@ export const ArenaScreenshots = (): React.ReactElement => {
     // Radix needed the grid inside Dialog.Root; react-aria's ModalOverlay is
     // self-contained, so the trigger grid and the modal are plain siblings.
     <>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         {SHOTS.map((shot, i) => (
           <button
             key={shot.panel}

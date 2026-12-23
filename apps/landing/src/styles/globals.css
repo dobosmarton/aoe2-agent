@@ -92,11 +92,11 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
-  --font-heading: "Karla", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+  --font-heading: "Karla Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
-  --font-serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-serif: "Source Serif 4 Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --animate-blink: blink 1.2s ease-in-out infinite;
 }
@@ -810,6 +810,60 @@
   margin-inline: auto;
 }
 
+/* The home page detector figure (components/figures/DetectionFrame.astro): the
+   recorded frame with the boxes over it, then a legend by category. */
+.detect-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.25rem;
+}
+
+.detect-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.detect-frame svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.detect-frame rect {
+  fill: transparent;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+}
+
+.detect-frame rect:hover {
+  fill: rgb(255 255 255 / 0.18);
+}
+
+.detect-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  padding: 0.6rem 0.5rem 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.detect-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.detect-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--swatch);
+  border-radius: 2px;
+}
+
 /*
   Tables: a card with a mono header strip, hairline rows and column dividers.
 */
@@ -1298,6 +1352,32 @@
   letter-spacing: 0.02em;
   font-size: 10.5px;
   color: hsl(var(--muted-foreground) / 0.8);
+  transition: opacity 400ms ease;
+}
+
+/* The note shows once, with the first chapter (data-note, set by the page script). */
+.wt[data-mode="scene"]:not([data-note]) .wt-note {
+  opacity: 0;
+}
+
+/* The stage fades into the page at the bottom of the section, so the dark scene does
+   not end in a hard edge. It covers the stage, not the chapters. The colour is the
+   page background near that point of the page (body in the base layer). */
+.wt-fade {
+  position: absolute;
+  inset: auto 0 0;
+  height: 40vh;
+  height: 40svh;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--wt-fade-to));
+}
+
+:root:not(.dark) .wt {
+  --wt-fade-to: #fcfdfe;
+}
+
+:root.dark .wt {
+  --wt-fade-to: oklch(25% 0.034 260);
 }
 
 /* Chapters scroll over the pinned stage. */

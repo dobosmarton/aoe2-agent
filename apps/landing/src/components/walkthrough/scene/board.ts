@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 
+import { categoryColor } from "../categories";
 import { createFlatBoxes, LAND_DELAY_SPAN, LAND_DURATION } from "./boxes";
 import { fatSegments, loop } from "./lines";
 import { GLSL_OUTPUT_COLOR, GLSL_UV_VERTEX } from "./shaders";
@@ -12,20 +13,6 @@ import type { TurnData, TurnEntity } from "./types";
 // layer. One board unit is 1/16 of the frame width.
 
 export const BOARD_W = 16;
-
-// Category colours of apps/agent/src/overlay.py, lifted in lightness so they glow on
-// the dark stage.
-const UNIT_COLOR = "#ff4f6a";
-const CATEGORY_COLOR = new Map<string, string>([
-  ["resource", "#3fd27a"],
-  ["animal", "#ffae42"],
-  ["building", "#5b8dff"],
-  ["defense", "#b36bff"],
-  ["unit", UNIT_COLOR],
-]);
-
-/** A detection category's colour; an unknown category draws as a unit. */
-export const categoryColor = (category: string): string => CATEGORY_COLOR.get(category) ?? UNIT_COLOR;
 
 // HUD strip crop of scripts/build_walkthrough_data.py, in frame pixels.
 const HUD_STRIP = { x0: 0, y0: 0, x1: 1400, y1: 92 };
