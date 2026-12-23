@@ -1,6 +1,8 @@
 # Switching the broker backend
 
-`ARENA_BROKER_BACKEND` selects the [event broker](../arena/event-broker.md) implementation in every process that calls `make_broker()`: the arena CLI and the web server. Run commands from the root of the agent repository.
+Use this when you want the web viewer to show an arena CLI run while it plays. You end with the CLI and the web server sharing one Redis broker.
+
+`ARENA_BROKER_BACKEND` selects the [event broker](../arena/event-broker.md) in every process that calls `make_broker()`: the arena CLI and the web server. Run commands from the repository root.
 
 | Backend | Value | Use when |
 |---|---|---|
@@ -11,7 +13,7 @@ With the in-process backend the web server sees a CLI run only after the CLI exi
 
 ## Before switching to Redis
 
-1. Install the `redis` package: `just install` (it is in the `dev` dependency group) or `uv sync --all-extras` (the `broker-redis` extra of `evaluation`).
+1. Install the `redis` package: `just install` (it is in the `dev` dependency group) or `just install-all` (the `broker-redis` extra of `evaluation`).
 2. Make Redis reachable at `localhost:6379`, or set `REDIS_URL`. The compose Redis does not publish its port by default; see [Redis broker operations](redis-broker-ops.md#reach-redis-from-the-host).
 
 ## Switch
@@ -62,7 +64,7 @@ Run the recipes without `-redis`, or `unset ARENA_BROKER_BACKEND`. Redis is not 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ValueError: unknown ARENA_BROKER_BACKEND=''` | The variable is exported but empty. Case and surrounding spaces are ignored, but empty is not | `unset ARENA_BROKER_BACKEND` or set a value |
-| `ModuleNotFoundError: No module named 'redis'` | Installed with `just install-prod` (`uv sync --no-dev`) | `just install` or `uv sync --all-extras` |
+| `ModuleNotFoundError: No module named 'redis'` | Installed with `just install-prod` (`uv sync --no-dev`) | `just install` |
 | `/runs` does not list the CLI run until it ends, and `/events` returns 503 while it plays | One of the two processes is on the in-process backend | Start both with the `-redis` recipes |
 | Both on Redis, but the run never appears | They point at different Redis servers (`REDIS_URL` in one shell only) | Use the same `REDIS_URL`, or unset it in both |
 | `ConnectionError` or `AuthenticationError` | Redis unreachable, or no password in the environment | [Redis broker operations](redis-broker-ops.md#symptoms) |

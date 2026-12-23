@@ -1,5 +1,7 @@
 # ADR 0002: Redis Streams as the cross-process broker
 
+**In one sentence:** when producer and reader are separate processes, each run is one Redis stream, because Redis is already in the stack and can replay from any position.
+
 Status: accepted.
 
 ## Context

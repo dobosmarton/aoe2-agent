@@ -1,54 +1,41 @@
-# `arena/` — Synthetic Arena CLI
+# Synthetic arena (`arena`)
 
-The orchestration tier for evaluating the agent against an in-memory AoE2-lite world. No game, no VM, no screenshots. Three subcommands plus a YAML profile system, all wired through one event broker into one DuckDB log per run.
+Compares prompts and models in an in-memory AoE2-lite economy: no game, no VM, no screenshots. Each run writes its full event log to a DuckDB file.
 
-The FastAPI replay/fork web server lives in the sibling `arena-web` package
-(deployed separately so the slim CLI install doesn't pull `fastapi`/`uvicorn`).
-
-## What's here
-
-```
-packages/arena/src/
-├── __main__.py        # CLI: race / smoke / rank
-├── invoke.py          # Synth-arena invoke callables (real Claude + mock)
-├── race.py            # async race controller (asyncio.gather over variants)
-├── ranking.py         # Bradley–Terry pairwise ranking + bootstrap CIs
-├── scenarios.py       # Named starting WorldState scenarios
-├── config_profile.py  # Pydantic schema: ConfigProfile, RaceConfig, RankingConfig
-├── metrics.py         # In-memory summary table from SynthLoopResult
-├── prompts.py         # Prompt-variant registry (looked up by `prompt_variant`)
-└── profiles/          # *.yaml profiles consumed by the CLI
-```
-
-## Common commands
+## Commands
 
 ```bash
-# Offline smoke test, no API key, no spend
-just arena-smoke
-
-# Race profiles head-to-head (real Claude, ~$0.02–$0.20)
-just arena-race                  # default packages/arena/src/profiles/v1.yaml
-just arena-race path/to/v2.yaml  # custom
-
-# Bradley-Terry tournament with 95% CIs (~$1.20 default)
-just arena-rank                  # default packages/arena/src/profiles/ranking-v1.yaml
-
-# Web UI for inspecting any past or live run
-just arena-web-dev               # backend on :8000
-just arena-ui-dev                # frontend on :5173 (separate terminal)
+just arena-smoke                   # mock model, no API key, no cost
+just arena-race [profile.yaml]     # one game per profile, real model calls
+just arena-rank [profile.yaml]     # repeated games, Bradley-Terry ratings with 95% intervals
 ```
 
-Every command writes its event log to `logs/arena/<YYYY-MM-DD>/<label>-<HHMMSS>.duckdb`.
+`race` and `rank` need `AOE2_LLM_API_KEY`. `rank` prints a cost estimate and asks before it spends anything. Logs go to `logs/arena/<YYYY-MM-DD>/<label>-<HHMMSS>.duckdb`; view them with the [arena web app](../api/README.md).
 
-## Where to read more
+> The shipped profiles, `v1.yaml` and `ranking-v1.yaml`, set a `temperature` on `gpt-5.6-luna`. The notes in `config_profile.py` say the gpt-5.6 models reject any value but 1, so remove `temperature` or change `model` before a paid run.
 
-- [Synthetic arena overview](../../docs/arena/overview.md): what each subcommand does, when to use which.
-- [Ranking](../../docs/arena/ranking.md): Bradley-Terry math, scoring, bootstrap.
-- [World sim](../../docs/arena/world-sim.md): the AoE2-lite economy model races run against (`evaluation/world_sim.py`).
-- [Event broker](../../docs/arena/event-broker.md): how every CLI flows through `make_broker()` + `MultiRunBrokerSink`.
+## Code
+
+| File in `apps/arena/src/` | Holds |
+|---|---|
+| `__main__.py` | The `aoe2-arena` command |
+| `race.py`, `ranking.py` | Concurrent races; ratings and bootstrap intervals |
+| `invoke.py` | One model call per turn, or the mock |
+| `scenarios.py` | Named starting states for ranking |
+| `prompts.py` | Prompt variants, looked up by `prompt_variant` |
+| `config_profile.py`, `profiles/` | Profile schema and the shipped YAML files |
+| `metrics.py` | The results table |
+
+The turn loop is `synth_game_loop` in `gameplay-agent`; the economy is `world_sim` in `packages/evaluation`.
 
 ## Conventions
 
-- Profile YAML loaders are frozen Pydantic models (`config_profile.py`). Adding a new field means updating the model.
-- Each variant gets its own `ChatWire`, built by `make_wire` from the profile's `wire` field. They never share API state or any singleton from `gameplay-agent`.
-- `synth_game_loop` (in `gameplay-agent`) is the loop the arena drives, *not* the real `game_loop.py`. They share the same providers but the synth loop talks to `WorldState` instead of pyautogui.
+- Profiles load into frozen Pydantic models, so a new YAML field needs a model field.
+- Each profile builds its own `ChatWire` from its `wire` field and shares no client state. All profiles in a run share one API key, so they must use the same vendor.
+
+## Read more
+
+- [Synthetic arena overview](../../docs/arena/overview.md): commands and profile fields
+- [Ranking](../../docs/arena/ranking.md)
+- [World sim](../../docs/arena/world-sim.md)
+- [Event broker](../../docs/arena/event-broker.md)

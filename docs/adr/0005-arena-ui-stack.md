@@ -1,5 +1,7 @@
 # ADR 0005: Arena UI stack
 
+**In one sentence:** the dashboard is a client-side React app on Vite with TanStack Router and Query and React Aria, because it only consumes a separate FastAPI service and keeps its view state in the URL.
+
 Status: accepted.
 
 ## Context

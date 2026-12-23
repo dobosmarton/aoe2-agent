@@ -1,62 +1,46 @@
-# `arena-web/` — Arena Replay Backend
+# Arena web API (`arena-web`)
 
-FastAPI + SSE backend for inspecting arena event logs and creating
-operator-driven forks. The Vite/React/Tailwind SPA frontend lives at
-`apps/dashboard/` (separate Bun workspace, deployed independently).
+FastAPI backend that lists arena runs, streams their events over SSE and creates forks. The dashboard that uses it is a separate app in `apps/dashboard/`.
 
-## What's here
-
-```
-apps/api/src/
-├── __main__.py     # CLI: aoe2-arena-web --port 8000
-├── server.py       # FastAPI app: /runs(+/summaries,/series), /events, /forks, /metrics, /health
-└── forks.py        # /forks handler + create_fork + background replay
-
-apps/dashboard/                             # ← separate Bun workspace
-├── package.json
-├── vite.config.ts                          # dev proxy for /runs, /events, /forks, /health
-├── .env.example                            # VITE_API_BASE_URL for cross-host dev
-└── src/
-    ├── App.tsx                             # sidebar + run-detail (Tabs) / experiment-overview view
-    ├── components/                         # ui/, charts/, trace/, run-list, sibling-strip, status-badge, …
-    ├── hooks/                              # use-runs, use-events, use-run-summaries, use-operation-series
-    ├── lib/                                # api, events, event-utils, run-grouping, run-format, series-aggregate
-    └── panels/                             # world, trace, diff, operator, experiment-overview
-```
-
-## Two-terminal dev
+## Run it
 
 ```bash
-# Backend on :8000
-just arena-web-dev
-
-# Frontend on :5173 (proxies API calls to :8000)
-just arena-ui-dev
+just arena-web-dev      # backend on 127.0.0.1:8000
+just arena-ui-dev       # dashboard on localhost:5173, in a second terminal
 ```
 
-Browse <http://localhost:5173>, pick a run.
+Open <http://localhost:5173> and pick a run. If there are none, `just arena-smoke` writes one without an API key.
 
-## URL contract
+## Endpoints
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/health` | Liveness. |
-| `GET` | `/runs` | Live runs from the broker (`status: "running"`) merged over finalized runs from every DuckDB under `ARENA_LOGS_ROOT` (`status: "complete"`). |
-| `GET` | `/runs/summaries` | Per-run end-of-run metrics (`profile_name`, final age/population/economy, cost, turns) for the experiment overview. Finalized runs only. |
-| `GET` | `/runs/series?db_path=X` | Per-turn resource trajectories for every run in one operation's DuckDB file — the overview's per-resource charts. Path validated under `ARENA_LOGS_ROOT`. |
-| `GET` | `/events?run_id=X&from_seq=N` | SSE — live broker for active runs (`is_open_remote`), cold DuckDB scan for finalized. |
-| `POST` | `/forks` | Snapshot + optionally mutate + schedule N-turn async replay. |
-| `GET` | `/metrics` | Broker counters (`events_published`, `events_streamed`, `streams_dropped`, `runs_open`). |
+| Method and path | Returns |
+|---|---|
+| `GET /health` | `{"status": "ok"}` |
+| `GET /runs` | Open runs from the broker, merged over finished runs from the DuckDB logs |
+| `GET /runs/summaries` | End-of-run metrics per finished run |
+| `GET /runs/series?db_path=X` | Per-turn resources for every run in one log file |
+| `GET /events?run_id=X&from_seq=N` | SSE: live from the broker for an open run, replayed from DuckDB for a finished one |
+| `POST /forks` | Starts a child run from a parent run's turn, with optional changes to its state |
+| `GET /metrics` | This process's broker counters |
 
-## Reading order
+Logs are read from `ARENA_LOGS_ROOT`, by default `logs/arena`. There is no authentication, so do not expose the server to an untrusted network.
 
-- [Arena web architecture](../../docs/web/architecture.md): backend lifespan, dependencies, `/events` dispatch.
-- [Run viewer](../../docs/web/run-viewer.md): what each tab does.
-- [Running locally](../../docs/web/running-locally.md): dev workflow, env vars, deployment modes.
-- [ADR 0005](../../docs/adr/0005-arena-ui-stack.md): frontend stack choice.
+## Code
 
-## Notes for contributors
+| File in `apps/api/src/` | Holds |
+|---|---|
+| `server.py` | The app, every endpoint and the reaper that drops closed forks from the broker |
+| `forks.py` | `create_fork` and the background replay |
+| `__main__.py` | The `aoe2-arena-web` command (`--host`, `--port`) |
 
-- The lifecycle ordering inside `forks.py:_replay` and `create_fork` is load-bearing. Don't reorder without a test — see the banner comments in source.
-- The SSE handler's broker/cold dispatch in `server.py:events()` relies on byte-equivalent serialization between the broker and `stream_cold`. The `test_payload_roundtrip_is_byte_stable` test guards this.
-- The UI is intentionally library-light: no TanStack Query, no Redux. State is in three hooks + local component state.
+## Before you change it
+
+- The order of steps in `forks.py` (`create_fork` and `_replay`) matters. The docstrings say why; add a test if you reorder anything.
+- Live and replayed events must serialize to the same bytes. `test_payload_roundtrip_is_byte_stable` guards this.
+
+## Read more
+
+- [Arena web architecture](../../docs/web/architecture.md)
+- [Run viewer](../../docs/web/run-viewer.md)
+- [Running locally](../../docs/web/running-locally.md): environment variables and deployment modes
+- [Debugging a stuck fork](../../docs/runbooks/debug-stuck-fork.md)

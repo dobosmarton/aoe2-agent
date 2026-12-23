@@ -1,39 +1,24 @@
-# `data/` — AoE2 Game Knowledge
+# Game reference data (`data`)
 
-A self-contained SQLite database of AoE2 game knowledge — buildings, units,
-techs, civs, counter relationships — plus the loaders that populated it.
-The gameplay agent does not import this package at runtime; see
-[game knowledge](../../docs/agent/game-knowledge.md).
+A SQLite database of AoE2 units and buildings, JSON exports that also cover civilizations, technologies and counters, and the scripts that build both. **The agent does not use it at runtime**; the facts it plays by are in `apps/agent/src/policy/` and the prompts.
 
-## What's here
-
-```
-packages/data/src/
-├── aoe2.db                # SQLite database (ships inside the wheel)
-├── game_knowledge.py      # GameKnowledge accessor class + get_db() singleton
-├── fetch_aoe2_data.py     # Populates the DB from public AoE2 data sources
-├── populate_db.py         # `python -m data.populate_db` to (re)build aoe2.db
-├── _halfon_schema.py      # Pydantic schema for the halfon-format data dump
-├── _narrow.py             # Type-narrowing helpers (as_int, as_str)
-└── knowledge_base/        # *.json + summary.md — source documents the DB is built from
-```
-
-## Common usage
+## Use it
 
 ```python
 from data import GameKnowledge
 
-kb = GameKnowledge()
-castle = kb.get_building("castle")
-print(castle.cost)  # {"food": 0, "wood": 0, "gold": 0, "stone": 650}
+with GameKnowledge() as kb:
+    archer = kb.get_unit_by_name("Archer")
+    print(archer["cost_wood"], archer["cost_gold"])  # 25 45
 ```
 
-The DB is read-only at runtime. Regenerate with:
+## Rebuild it
+
+Both commands download from public sources and overwrite the committed files:
 
 ```bash
-uv run --package data python -m data.populate_db
+uv run --package data python -m data.populate_db       # aoe2.db
+uv run --package data python -m data.fetch_aoe2_data   # knowledge_base/
 ```
 
-## Where to read more
-
-- [Game knowledge](../../docs/agent/game-knowledge.md): schema, the two builds, and where the agent's runtime game facts live.
+[Game knowledge](../../docs/agent/game-knowledge.md) covers the schema, how the two builds differ and where the agent's own game facts live.

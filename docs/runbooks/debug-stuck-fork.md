@@ -1,6 +1,6 @@
 # Debugging a stuck fork
 
-Use this when `POST /forks` fails, or when a fork's child run never shows the turns it should. The fork code is `apps/api/src/forks.py` (`create_fork`, `_replay`); the request lifecycle is in [arena web architecture](../web/architecture.md#forks). Commands assume the backend on `localhost:8000` and run from the agent repo root.
+Use this when `POST /forks` fails, or when a fork's child run never shows the turns it should. The fork code is `apps/api/src/forks.py` (`create_fork`, `_replay`); the request lifecycle is in [arena web architecture](../web/architecture.md#forks). Commands assume the backend on `localhost:8000` and run from the repository root. The `redis-cli` commands apply only to the Redis backend; without a local `redis-cli`, use the [`rcli` helper](redis-broker-ops.md#inspect-runs).
 
 ## Find the symptom
 
@@ -46,7 +46,7 @@ grep -E "fork replay failed for run_id=<child_id>|persister failed for run_id=<c
 
 | Log line | Cause | Fix |
 |---|---|---|
-| `fork replay failed`, an authentication error from the model API | `AOE2_LLM_API_KEY` missing or invalid in the backend's environment | Export it (or put it in `.env` and start through `just`), restart the backend, fork again |
+| `fork replay failed`, an authentication error from the model API | `AOE2_LLM_API_KEY` is missing, invalid or for another vendor. Forks always use the `openai` wire, whatever `AOE2_LLM_WIRE` says | Export an OpenAI key (or put it in `.env` and start through `just`), restart the backend, fork again |
 | `fork replay failed`, rate limit or API error | The fork profile (`DEFAULT_FORK_PROFILE`: wire `openai`, model `gpt-6-luna`) hit a provider error after the SDK's retries | Retry later |
 | `persister failed` | The child log could not be written | Check disk space and permissions under `ARENA_LOGS_ROOT`; the child's events stay only in the broker until the reaper drops them |
 

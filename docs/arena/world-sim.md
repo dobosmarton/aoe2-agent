@@ -1,53 +1,52 @@
 # World sim
 
-`packages/evaluation/src/world_sim.py` is a small model of the AoE2 Dark Age economy. Arena races drive it instead of the real game: a model reads the state, returns actions, the sim applies them and advances one turn. It is coarse on purpose: enough economy to compare prompts and models cheaply and to catch regressions such as stuck loops or a failed age-up.
+`packages/evaluation/src/world_sim.py` is a small model of the AoE2 Dark Age economy. The arena drives it instead of the real game: a model reads the state and returns actions, and the sim applies them and advances one turn. It is coarse on purpose. It has enough economy to compare prompts and models cheaply and to catch regressions such as stuck loops or a failed age-up.
+
+## In short
+
+- The goal a model can reach is the Feudal Age, which needs a mill, a lumber camp, 22 population and 500 food at the same time ([actions and costs](#actions-and-costs)).
+- Income is flat, +20 food and +15 wood per turn, so the only decision is what to spend it on ([differences from the real game](#differences-from-the-real-game)).
+- An action the state cannot afford does nothing and gives the model no error, so a prompt that does not check prerequisites wastes turns.
+- The economy has no randomness: differences between runs come from the model alone ([determinism](#determinism)).
 
 ## State
 
-`WorldState` lives in `packages/core/src/world_state.py` so that producers and consumers can share it without importing the simulator. `world_sim` re-exports it together with `AGE_SEQUENCE` (`Dark Age`, `Feudal Age`, `Castle Age`, `Imperial Age`).
+`WorldState` lives in `packages/core/src/world_state.py`, so other code can use the type without importing the simulator.
 
 | Field | Type | Notes |
 |---|---|---|
 | `food`, `wood`, `gold`, `stone` | float | Stockpiles |
 | `population` | int | Villagers on the map |
 | `pop_cap` | int | Raised by houses |
-| `age` | str | One of `AGE_SEQUENCE` |
+| `age` | str | `Dark Age`, `Feudal Age`, `Castle Age` or `Imperial Age` |
 | `buildings` | list of str | Building names; duplicates allowed |
-| `villager_queue` | list of int | Ticks left for each queued villager |
+| `villager_queue` | list of int | Turns left for each queued villager |
 | `age_up_ticks_remaining` | int | 0 when no age-up is running |
-| `turn` | int | Incremented by `tick` |
+| `turn` | int | Incremented once per turn |
 
-Every function in the module returns a modified copy made with `dataclasses.replace` and leaves its input untouched. The event log stores a Pydantic copy, `WorldStateSnapshot`, on each `turn_start` event, which is what forking restarts from (see [event log and replay](event-log-and-replay.md)).
+The sim never changes a state in place: every function returns a modified copy. The event log stores a snapshot at the start of each turn, which is what [forking](event-log-and-replay.md#forking-a-run) restarts from.
 
 ## One turn
 
-`synth_game_loop` in `apps/agent/src/synth_game_loop.py` runs a fixed number of turns. It is the loop behind `race`, `rank` and `smoke` (see [arena overview](overview.md)).
-
 ```mermaid
 flowchart TD
-    S[WorldState] --> P["emit turn_start, llm_prompt"]
-    P --> I["invoke(state)<br/>actions, reasoning, cost"]
-    I --> A["apply_action per action<br/>emit action, action_result"]
-    A --> T["tick"]
-    T --> Q["villager countdowns -1<br/>finished ones join population"]
+    S[WorldState] --> I["model returns actions"]
+    I --> A["apply each action"]
+    A --> Q["villager countdowns -1<br/>finished ones join population"]
     Q --> G["age-up countdown -1<br/>advance age at 0"]
     G --> R["food +20, wood +15, turn +1"]
-    R --> M["emit metric cost_usd"]
-    M --> S
+    R --> S
 ```
 
-Actions apply before the tick, so a turn's gather income arrives after that turn's spending. `action_result` carries `state_changed`, which is false for every action the sim ignores or refuses.
+Actions apply before income, so a turn cannot spend what it is about to gather. The loop is `synth_game_loop` in `apps/agent/src/synth_game_loop.py`; the events it emits are in [event log and replay](event-log-and-replay.md#events).
 
-## Accepted actions
-
-`apply_action` dispatches on the action's `type` through `_ACTION_HANDLERS`. An unknown type is a no-op, as is any action the state cannot afford.
+## Actions and costs
 
 | Action | Effect | Requirement |
 |---|---|---|
-| `{"type": "queue_villager"}` | Food -50, appends a 3-tick countdown | Food at least 50 |
-| `{"type": "build", "building_key": k}` | Wood minus the cost, appends the building; a house adds 5 to `pop_cap` | Known key, enough wood |
-| `{"type": "press", "key": "z"}` | Food -500, starts a 6-tick age-up | Feudal prerequisites, no age-up running |
-| `press` with any other key, `click`, `right_click`, `drag`, `wait`, `scroll`, `detect` | None | None |
+| `{"type": "queue_villager"}` | Food -50; a villager arrives after 3 turns | Food at least 50 |
+| `{"type": "build", "building_key": k}` | Pays the wood and adds the building; a house adds 5 to `pop_cap` | Known key, enough wood |
+| `{"type": "press", "key": "z"}` | Food -500; the Feudal Age arrives after 6 turns | Dark Age, food at least 500, population at least 22, a `mill` and a `lumber_camp`, no age-up running |
 
 | Key | Building | Wood |
 |---|---|---|
@@ -59,43 +58,32 @@ Actions apply before the tick, so a turn's gather income arrives after that turn
 | `s` | blacksmith | 150 |
 | `t` | dock | 150 |
 
-`_feudal_prereqs_met` requires all of: age is `Dark Age`, food at least 500, population at least 22, and both `mill` and `lumber_camp` built. A `press z` that misses any of them does nothing and reports no error.
+Everything else is accepted and ignored: other key presses, unknown types, and the real agent's mouse actions. The model is not told that an action failed. The event log is: each `action_result` event has `state_changed`, which is false for an ignored or refused action.
 
 ## What the model sees
 
-In an arena race the model never sees entities. `build_synth_invoke` in `apps/arena/src/invoke.py` sends the profile's system prompt from `apps/arena/src/prompts.py` and one user line built by `_state_to_prompt`:
+The model never sees entities. It gets the profile's system prompt and one line, built by `_state_to_prompt` in `apps/arena/src/invoke.py`:
 
 ```
 food=200 wood=150 gold=0 stone=0 pop=8/25 age=Dark Age buildings=[none] queued_villagers=0 age_up=not started
 ```
 
-The reply is capped at 256 tokens. `_parse_actions` reads the first JSON array in it as the action list; a reply without a valid array becomes an empty list. Both prompt variants list `queue_villager`, builds for `q`, `w`, `r`, `e`, `a`, `s`, and `press z`, and state the gather rates. `strategy` adds the four age-up prerequisites and a rule to stop queueing villagers while food is below 500.
-
-## Perception projection
-
-`render(state, width, height, id_factory, seed)` turns a `WorldState` into the `DetectedEntity` list that YOLO inference produces (`packages/core/src/entity.py`), for code that consumes detections:
-
-- one `town_center` at the screen centre, offset by up to 100 px horizontally and 50 px vertically
-- one `villager` per unit of `population`, scattered within 150 by 100 px of the town centre; queued villagers are left out
-- one entity per building, on a 4-column grid with 120 px spacing, starting 220 px right of the town centre
-
-Each class has a fixed box size (`_CLASS_BBOX_DIMS_PX`) and every entity has confidence 1.0. The default canvas is 1920 by 1080. The list is sorted by class name.
-
-`packages/detection/src/inference/mock.py` (`mock_detect_from_world`) wraps `render` at a screenshot's dimensions. The arena loop does not call it. `tests/test_detector.py` runs the same schema contract over `mock_detect_from_world` and the fixed `mock_detect` fixture.
-
-## Determinism
-
-The economy has no randomness: the same state and actions always give the same next state. `render` uses a local `random.Random` seeded with `seed`, or with `state.turn` when no seed is given, and never touches the global generator, so the same state, size and seed give identical entities. All run-to-run variation in a race comes from the model. The mock invoke used by `just arena-smoke` and `rank_with_mock` cycles through canned replies and is fully deterministic.
+Both prompt variants state the gather rates and list every action above except the dock.
 
 ## Differences from the real game
 
-- Gathering is a flat +20 food and +15 wood per turn regardless of villager count or assignment. Gold and stone never change.
-- `pop_cap` is never enforced. Villagers train with food alone, so houses have no effect on growth.
-- Every queued villager counts down in parallel. The real Town Center trains one at a time.
-- Only the Feudal Age is reachable: the age-up check requires `Dark Age`, so `press z` in Feudal does nothing.
-- Buildings have no position, build time or builder, and apart from houses, the mill and the lumber camp they do nothing.
-- There is no map, no enemy, no military and no way to lose.
+- Gathering is flat, whatever the villager count. Gold and stone never change.
+- `pop_cap` is never enforced, although both prompts say it is. Villagers cost only food, so houses do not affect growth.
+- Queued villagers all count down in parallel. A real Town Center trains one at a time.
+- Only the Feudal Age is reachable: `press z` does nothing after the Dark Age.
+- Buildings have no position, build time or builder. Apart from houses, the mill and the lumber camp, they do nothing.
+- There is no map, enemy or military, and no way to lose.
 
-## Other helpers
+## Determinism
 
-`init_from_fixture`, `state_to_fixture_inputs` and `evaluate_end_state` convert between `WorldState` and a fixture `inputs` block and check end-state assertions (numbers as minimums, strings as exact matches). Their only callers are in `tests/test_world_sim.py`.
+The same state and actions always give the same next state. All variation between runs comes from the model, so the mock model behind `just arena-smoke` gives identical results every time.
+
+## Parts the arena does not use
+
+- `render(state, ...)` turns a `WorldState` into the `DetectedEntity` list that YOLO inference produces: a town center, one villager per unit of population and one entity per building, all with confidence 1.0. The layout is seeded with `seed`, or with `state.turn`, so it is reproducible. `mock_detect_from_world` in `packages/detection/src/inference/mock.py` wraps it, and `tests/test_detector.py` holds its output to the real entity schema.
+- `init_from_fixture`, `state_to_fixture_inputs` and `evaluate_end_state` convert test fixtures and check end states. Only `tests/test_world_sim.py` calls them.

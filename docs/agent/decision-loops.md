@@ -1,18 +1,26 @@
 # Decision loops
 
-The gameplay agent decides with three roles on three asyncio clocks that read the same immutable perception frames. TypeSafe System One picks routine economy, age-up and basic military actions from a catalog of currently feasible actions. An LLM strategist sets goals and the villager allocation in the background, and an LLM executor acts only on an alarm, a tactical handoff, or a recovery trigger.
+Three roles decide what the agent does, and all of them read the same immutable perception frames. The TypeSafe policy picks routine actions from a catalog of what is possible right now. An LLM strategist sets goals in the background. An LLM executor acts only on an alarm, a tactical handoff or a recovery trigger.
+
+## In short
+
+- Three asyncio loops run side by side, so a slow LLM call does not stop the agent from seeing the game or taking routine actions.
+- The policy can only choose from [actions that are feasible now](#the-feasible-action-catalog), so it cannot invent one or pick one it cannot pay for.
+- Advice is checked again on the newest frame. When it is late, stale or unsure, a [deterministic fallback](#the-deterministic-fallback) picks instead.
+- Idle villagers and an idle Town Center are [obligations](#obligations-the-policy-cannot-decline): after 5 s they run first, because the policy once skipped an overdue villager for 18 s.
+- The LLM executor wakes for [three triggers only](#the-deliberate-loop), and the game stops after three recovery cycles without progress.
 
 ## Roles and clocks
 
-| Role | Code | Model | Runs | Produces |
-|---|---|---|---|---|
-| Policy | `apps/agent/src/policy/`, `apps/agent/src/providers/typesafe_policy.py` | `AOE2_TYPESAFE_MODEL`, default `jev-1.14.0` | Act loop, at most one request started per 0.5 s | One catalog action id and an allocation focus |
-| Strategist | `apps/agent/src/providers/strategist.py`, `apps/agent/src/strategist_phase.py`, `apps/agent/src/strategist_brief.py` | `AOE2_STRATEGIST_MODEL` | Background task launched from the deliberate loop | Goals and a villager allocation |
-| Executor | `apps/agent/src/providers/executor_provider.py` | `AOE2_MODEL` | Deliberate loop, on alarm, handoff or recovery | Tool calls executed through `executor.py` |
+| Role | Runs | Produces |
+|---|---|---|
+| Policy | On each frame, at most one request per 0.5 s | One catalog action and an allocation focus |
+| Strategist | In the background, [every 25 s or sooner](#when-the-strategist-runs) | Goals and a villager allocation |
+| Executor | On an alarm, a tactical handoff or recovery | Tool calls, each checked before the next |
 
-`game_loop` in `apps/agent/src/game_loop.py` owns what a game needs once. It creates the per-game `ActionLedger` and binds it, starts the wire and OCR warm-ups, runs the macOS checks (permissions, keyboard layout, game profile, open menu, zoom), builds the `LoopContext`, and points the executor's refresh callbacks at the frame pipe. It then issues the opening ground commands (a zoom scroll on Windows, `,` to select the scout, `g` for auto scout) and `_run_clocks` starts four tasks: `perceive_loop`, `act_loop`, `deliberate_loop` and a time-budget watcher. The first task to return ends the game, and the rest are cancelled. `_close_out` marks unresolved ledger commitments uncertain, writes `game_metrics_final`, and logs the game end to the goal log.
+The act loop runs the policy. The deliberate loop starts the strategist and runs the executor. The third loop, [perceive](perception.md), produces the frames. They share one input lock, the goals and the action ledger, and the first loop to return ends the game.
 
-`LoopContext` (`apps/agent/src/loops/context.py`) holds everything the clocks share: the `FramePipe` that perception publishes to, the `input_lock`, the `tactical_requested` event, the `stop` event, the `AgentController`, the goal manager and the ledger. `request_stop(reason)` keeps the first reason given, such as `timeout`, `essential_progress_unverified`, `detector_unavailable` or `error`. `max_iterations` counts perception frames. How frames are produced is in [perception](perception.md).
+The models are in [LLM providers](llm-providers.md#wire-selection-and-model-defaults).
 
 ## One routine decision
 
@@ -24,98 +32,134 @@ sequenceDiagram
     participant X as executor.py
     participant L as ActionLedger
     P->>A: frame n
-    A->>A: PolicyState, feasible candidates, goals
+    A->>A: state, feasible candidates, goals
     A->>T: advise(request)
     P-->>A: frames n+1, n+2
-    Note over A: abort on alarm, other input, overdue obligation, 2 s timeout
-    T-->>A: action choice, allocation focus, confidences
-    A->>A: take input_lock, rebuild candidates on latest frame
-    A->>X: rendered catalog commands
+    Note over A: give up on alarm, other input,<br/>overdue obligation, 2 s timeout
+    T-->>A: action, allocation focus, confidences
+    A->>A: take input lock, rebuild candidates
+    A->>X: catalog commands
     X->>L: pending operation
     P->>L: later HUD reading settles it
 ```
 
-A newer frame alone never invalidates advice. The choice is applied if it is still in the feasible set computed from the frame that is current when the actor takes the input lock.
+A newer frame alone never invalidates advice. The choice runs if it is still feasible on the frame that is current when the act loop takes the input lock.
 
-## The actor loop
+The act loop works through one frame like this:
 
-`act_loop` (`apps/agent/src/loops/act.py`) waits for a frame newer than the last one it consumed and starts a policy request at most every 0.5 s; an alarm frame skips that wait. `act_once` then does the following.
+1. Skip the frame when an alarm is up or another loop holds the input lock.
+2. Build a frozen `PolicyRequest`: state, feasible candidates, active goals, revisions and the last five failures.
+3. Skip the model call when an obligation is overdue or a [reading](#readings-the-agent-takes-itself) is due.
+4. Otherwise wait for advice, up to `AOE2_POLICY_TIMEOUT` (2.0 s). Give up early on shutdown, an alarm, another loop's input, or an obligation that became overdue.
+5. Take the input lock and read the latest frame. An alarm or an input the frame has not seen ends the attempt as `superseded`.
+6. Rebuild the candidates from that frame and [choose](#applying-or-rejecting-advice).
+7. Run the action. `tactical_handoff` only sets an event for the deliberate loop.
 
-1. It skips the frame when `frame.alarm` is set or another loop holds the input lock.
-2. `policy_request` builds a frozen `PolicyRequest`: the `PolicyState` for the frame, the feasible candidates, the active goals, the source tick and capture time, the input and goal revisions, and the ledger's last five failures.
-3. If the controller already has an overdue obligation, it skips the model call.
-4. `_await_advice` calls the advisor and polls every 0.1 s until `AOE2_POLICY_TIMEOUT` (2.0 s). It gives up early on shutdown, an alarm, an input revision that moved (`intervening_execution`), or an obligation that became overdue. A `PolicyAdvisorError` or any other exception becomes `provider_error:<type>`.
-5. Under the input lock it re-reads the latest frame. An alarm, an invalid spatial view on a non-HUD frame, or an input revision that differs from the ledger's ends the attempt as `superseded`.
-6. It rebuilds `PolicyState` and candidates from that frame and calls `_choose_action`.
-7. `tactical_handoff` sets `tactical_requested` and executes nothing. Any other candidate renders its commands, which go through `models.validate_actions` and `ctx.actuator.execute`. If execution failed and the executor recorded no ledger outcome, the actor records a `failed` outcome itself.
-
-`state_for_frame` (`apps/agent/src/policy/request.py`) uses the `PolicyState` that perception attached to the frame (`ledger_policy_state`, observed facts plus unsettled commitments) and adds the visible classes and spatial validity. Spatial evidence older than 5 s (`POLICY_SPATIAL_AGE_SECONDS`) counts as invalid.
+Positions older than 5 s count as invalid here, which hides build and assign actions. The limit was 1 s until that hid them at 61% of decisions in a Mac game. The executor still takes a fresh view before it clicks.
 
 ## The feasible action catalog
 
-`apps/agent/src/policy/catalog.py` defines 94 `ActionSpec` entries: `wait`, 14 buildings, 13 trainable units (`queue_villager` among them), 57 researches (the three age advances among them), four `assign_<resource>` actions, four `reassign_to_<resource>` actions and `tactical_handoff`. Each spec has a cost, a minimum age, required buildings, menu and key bindings, and a `unique` flag. `feasible_candidates` keeps the specs for which `eligible` (`apps/agent/src/policy/candidates.py`) is true.
+The catalog has 98 entries, each with a cost, a minimum age, required buildings and key bindings.
+
+| Kind | Entries |
+|---|---|
+| Buildings | 14 |
+| Units | 13, `queue_villager` among them |
+| Technologies | 57, the three age advances among them |
+| `assign_<resource>`, `reassign_to_<resource>` | 4 each |
+| `attack_<colour>` | 4: red, green, yellow, cyan |
+| `tactical_handoff`, `wait` | 1 each |
+
+The policy sees only the entries that are possible now. The filter judges what the game allows; goals and timing are left to the policy.
 
 | Kind | Eligible only when |
 |---|---|
-| Any | Not pending or suppressed in the ledger; age reached; required buildings confirmed; every cost resource read from the HUD and stock minus reservations covers the price. Unknown age blocks research and anything past Dark Age |
-| Build | Spatial view valid; same class not pending; idle villager or visible villager; unique buildings once; house only when cap minus population minus pending units is 2 or less (cap under 200); lumber camp needs a visible tree, mining camp a visible gold or stone mine |
-| Research | Not researched, pending or paid. An age advance must be the current age's and needs 2 of its buildings, from the `AGE_UPS` table in the catalog: Feudal from mill, lumber camp, mining camp, barracks; Castle from archery range, stable, blacksmith, market; Imperial from siege workshop, monastery, university, castle |
-| Train | Population known and below cap counting pending units; `queue_villager` stops at 2 pending villagers |
-| Assign | Spatial view valid; idle villager present; no assignment pending; no gold or stone in Dark Age; a matching resource class visible |
-| Reassign | Spatial view valid; no assignment pending; the state's allocation known and every gathered resource's worker count read; the target resource at least one villager short of its share and another, in view, at least one over (`move_source`); a villager and a target of the resource visible |
-| `tactical_handoff` | An own military unit is visible |
-| `wait` | Always |
+| Any but `wait` | Not pending or held back; offered by the player's civilization; age reached; required buildings confirmed; the stock minus reservations covers the price. An unread stock counts as not enough; an unread age blocks research and anything past the Dark Age |
+| Build | View valid; a villager idle or in view; same class not pending; one of each building except houses and farms. A house only when 2 or fewer population slots are left. A lumber camp needs a tree in view, a mining camp a gold or stone mine |
+| Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age |
+| Train | Population read and below the cap, pending units included. At most 2 villagers pending |
+| Assign | An idle villager; no gather order pending; the resource in view; no gold or stone in the Dark Age |
+| Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; both in view |
+| Attack | Soldiers exist and are not known to be busy; that colour has a group on the minimap |
+| `tactical_handoff` | An own military unit is in view |
 
-`candidate_for` renders a spec as one executor action: `build` with menu and key, `research` with the tech name, `queue_villager` or `train_unit`, `assign_idle` with the resource, or `reassign` with the source `move_source` picked and the resource. A reassign's description names both, as Jev sees it. What those actions do is in [actions and execution](actions-and-execution.md).
+Every colour but blue counts as an enemy. The player's civilization changes the list too: what it lacks or gets free is removed, prices are adjusted, and the unique unit appears once its price has been read from the castle.
 
-## TypeSafe advice
+| To reach | Two of |
+|---|---|
+| Feudal Age | Mill, lumber camp, mining camp, barracks |
+| Castle Age | Archery range, stable, blacksmith, market |
+| Imperial Age | Siege workshop, monastery, university, castle |
 
-`PolicyAdvisor` in `apps/agent/src/providers/policy.py` is the protocol the actor awaits (`advise`, `aclose`); `PolicyAdvisorError` marks an expected service failure. `TypeSafePolicyAdvisor` sends one `system_one` request whose state holds the observed game, computed signals (food crisis, stalls, pending assignment, population blocked), active goals and recent failures. It asks `allocation_focus` every time and `gameplay_action` when more than one candidate exists. The returned `PolicyAdvice` is tied to the request's source tick and capture time. Request shape, retries and the model are in [LLM providers](llm-providers.md).
+What each action does in the game is in [actions and execution](actions-and-execution.md). What the policy is asked, and how, is in [LLM providers](llm-providers.md#typesafe-policy-client).
 
 ## Applying or rejecting advice
 
-`_choose_action` decides in this order and logs `policy_advice_outcome` with the status, reason, source and execution ticks, state age and latency. When advice arrived, the event also carries TypeSafe's own pick and confidence, its top three actions by probability, and its allocation focus (`advised`, `advised_confidence`, `advised_ranking`, `allocation_focus`).
+The act loop takes the first match and logs `policy_advice_outcome` with the status and reason:
 
-| Condition | Status | Reason |
-|---|---|---|
-| An obligation is overdue | `fallback` | `obligation_overdue` (the controller's candidate runs) |
-| The advisor timed out | `timed_out` | `provider_timeout` |
-| Any other advisor failure | `fallback` | the failure reason |
-| Advice from another frame | `rejected` | `source_frame_mismatch` |
-| Input revision moved | `rejected` | `input_revision_changed` |
-| Goals or allocation changed | `rejected` | `goal_revision_changed` |
-| Age changed | `rejected` | `age_changed` |
-| Chosen id not among the latest candidates | `rejected` | `candidate_unavailable` |
-| Action confidence below `AOE2_POLICY_MIN_CONFIDENCE` (0.65), and the fallback would choose `wait` | `applied` | `fallback_had_nothing` (TypeSafe's pick runs) |
-| Action confidence below `AOE2_POLICY_MIN_CONFIDENCE` (0.65) | `rejected` | `low_confidence` |
-| Otherwise | `applied` | `eligible_on_latest_frame` |
+| Condition | Runs | Status | Reason |
+|---|---|---|---|
+| An obligation is overdue | The obligation | `fallback` | `obligation_overdue` |
+| A reading is due | The reading | `reading` | `reading_due` |
+| The policy timed out | Fallback | `timed_out` | `provider_timeout` |
+| The policy failed | Fallback | `fallback` | The failure |
+| Advice is for another frame | Fallback | `rejected` | `source_frame_mismatch` |
+| Input, goals or age changed since | Fallback | `rejected` | `input_revision_changed`, `goal_revision_changed`, `age_changed` |
+| The choice is no longer feasible | Fallback | `rejected` | `candidate_unavailable` |
+| Confidence below 0.65 | Fallback | `rejected` | `low_confidence` |
+| Same, but the fallback would only `wait` | The policy's choice | `applied` | `fallback_had_nothing` |
+| Otherwise | The policy's choice | `applied` | `eligible_on_latest_frame` |
 
-Once the revision and age checks pass, an allocation focus with confidence at or above 0.65 is applied even when the action is then rejected. Every non-applied row runs `select_fallback` over the same candidates. An overdue obligation is never TypeSafe's to decline.
+The threshold is `AOE2_POLICY_MIN_CONFIDENCE`. The allocation focus is judged separately: with advice that is not stale and a focus confidence of 0.65 or more, it applies even when the action is rejected. The log event also carries the policy's own pick, its confidence and its top three actions, so a run review can compare them with what ran.
 
-## Obligations and the deterministic fallback
+## Obligations the policy cannot decline
 
-`AgentController` (`apps/agent/src/policy/controller.py`) tracks two obligations: an idle worker (served by `assign_*` or `build_farm`) and Town Center production (`queue_villager`). It notes when each becomes observable; once one has waited 5 s and its action is feasible, `overdue` returns that candidate and it pre-empts TypeSafe before the request, during the wait and at selection. The idle-worker action is the resource furthest below its allocation share, or a farm when food is wanted and no food source is visible. `record_attempt` restarts the clock.
+There are two: an idle villager, and a Town Center with nothing in production. Once one has waited 5 s and its action is feasible, it runs before the policy is asked, while it is answering, or in place of its answer.
 
-`select_fallback` (`apps/agent/src/policy/fallback.py`) takes the first feasible match:
+An idle villager goes to the resource furthest below its allocation share, or builds a farm when food is wanted and none is in view. Each attempt restarts the 5 s.
 
-1. Stall fixes: `queue_villager` when the Town Center stalled with nothing queued; `assign_food`, `build_farm` or `build_mill` when food stalled.
-2. The highest-priority unmet goal: `villagers` prefers `queue_villager`, `build_house`, `assign_food`; `food_workers` prefers `assign_food`, `build_farm`, `build_mill`, `assign_wood`; `age` follows the age path.
-3. An idle villager goes to the allocation's most-wanted resource.
-4. A house when housing is needed.
-5. The age path: the next advance, then two buildings for that age (mill and lumber camp in Dark Age, blacksmith and market in Feudal, siege workshop and monastery in Castle).
-6. `queue_villager` while fewer than 30 (Dark Age) or 35 (Feudal Age) villagers are ordered, without a cap later.
-7. Barracks, archery range, stable; then the age's units; then double-bit axe, horse collar, gold mining, loom, wheelbarrow.
-8. `wait`.
+## Readings the agent takes itself
 
-The fallback never chooses `tactical_handoff`.
+Some facts can only be read by looking them up in the game, so the act loop runs two readings that no model chooses:
 
-## Goals and allocation
+| Reading | Due when |
+|---|---|
+| `read_unique_unit` | A castle stands and its unique unit is unread, or, in the Imperial Age, the elite upgrade's price |
+| `read_army` | Soldiers exist and an enemy shows on the minimap: once, then every 30 s while the last look found none idle |
 
-`GoalManager` (`apps/agent/src/goals.py`) holds the active and completed `Goal` objects (name, `local` or `global`, metric, target, priority 1 to 10, progress), the current `Allocation` and a `revision`. The game starts with `get_default_goals`: queue villagers to 10 (priority 9), 3 food workers (8), Feudal Age (4). `set_goals` keeps the progress of goals that share a name, and the revision increments when the goal set, the allocation or the emergency goals change. The actor rejects in-flight advice whose request carried an older revision.
+## The deterministic fallback
 
-Perception calls `evaluate_progress` with the HUD fields it actually read, so an unread metric keeps its last progress. Metrics are `population`, `villagers`, `<resource>_workers`, a resource stock, or `age`; the strategist's response schema accepts only these names (`GoalMetric`). A goal completes at progress 1.0 and fails when it passes `deadline_turns`.
+The fallback takes the first feasible match:
 
-An `Allocation` is a target villager count per resource. Before the strategist answers, `seeded(age)` applies:
+1. **Stalls.** `queue_villager` when the Town Center stalled; `assign_food`, `build_farm` or `build_mill` when food did.
+2. **The top unmet goal**, for villagers, food workers, an age, an enemy (attack it) or a unit (train it).
+3. **An idle villager**, sent to the most-wanted resource.
+4. **A house**, when housing is needed.
+5. **The next age**: the advance itself, then two buildings that count toward it.
+6. **Villagers**, up to 30 ordered in the Dark Age and 35 in the Feudal Age, uncapped later.
+7. **Army and economy**: barracks, archery range, stable, the age's units, then five economy technologies.
+8. **`wait`.**
+
+It never chooses `tactical_handoff`.
+
+## Goals
+
+The strategist's goals steer the policy and the fallback. When the goals or the allocation change, advice requested before the change is rejected. A game starts with three default goals: villagers to 10, 3 food workers, Feudal Age.
+
+Each goal names a metric the agent can measure (`GoalMetric`, 16 names):
+
+| Metrics | Progress |
+|---|---|
+| `villagers`, `population`, `military`, `<resource>_workers`, `food`, `wood`, `gold`, `stone` | Count against the target |
+| `age`, `building`, `research` | Reached, standing or bought |
+| `enemy` | The share of that colour's largest minimap area that is gone |
+| `unit` | Units bought this game against the count, as in "knight 40". Losses are not seen |
+
+An unread metric keeps its last progress.
+
+## Villager allocation
+
+The allocation is a target villager count per resource. Three writers set it, and the latest wins: the strategist, a confident policy focus (the default mix plus one on that resource), and these defaults:
 
 | Age | Food | Wood | Gold | Stone |
 |---|---|---|---|---|
@@ -124,45 +168,63 @@ An `Allocation` is a target villager count per resource. Before the strategist a
 | Castle | 2 | 1 | 2 | 1 |
 | Imperial | 1 | 1 | 2 | 1 |
 
-The strategist's allocation and a confident TypeSafe focus (the seeded mix plus one on the focused resource) both write `GoalManager.allocation`; the latest write wins. `for_state` drops targets for resources the agent does not gather in the current age (`gatherable_kinds`: only food and wood in the Dark Age) and uses the seeded mix when nothing is left. It overrides the result when food is under 60: food 2 and wood 1 if wood is under 80, otherwise food only. In Feudal Age with gold under 200 it adds one gold slot. `next_kind` returns the resource furthest below its share. `state_for_frame` puts the result on `PolicyState.allocation`, and the TypeSafe request shows it as `villager_targets`. `move_source` is the mirror for villagers already working: it names the resource furthest over its share when the target is at least one villager short and that resource at least one over, so a move never overshoots and the next one never moves the villager back.
+The targets are then adjusted to the moment:
 
-`maybe_launch_strategist` runs on every deliberate tick with a `StrategistView` of the frame (alarm flag, entity summary, HUD readings, known-buildings line and the [strategist brief](prompts-and-context.md#strategist-input)) and never starts a second call while one is in flight. `StrategistProvider.should_run` only answers; the run itself stamps its start time, alarm time and the age it planned for.
+- Only food and wood are gathered in the Dark Age.
+- Food under 60 puts everyone on food, or food 2 and wood 1 when wood is under 80 as well.
+- In the Feudal Age, gold under 200 adds one gold slot.
 
-| Condition | Strategist runs |
+Idle villagers go to the resource furthest below its share. A working villager moves only when the target is at least one short and its current resource at least one over, so a move never overshoots and is never undone by the next one.
+
+## When the strategist runs
+
+The deliberate loop checks on every tick and never starts a second call while one is in flight.
+
+| Condition | Runs |
 |---|---|
-| No run has started | At once |
-| The agent's age differs from the age the last run planned for | At once |
-| Alarm | At once, at most once per 10 s |
-| The last run failed, or no active goal is left | 5 s after the last run started |
+| No run yet, or the age changed since the last plan | At once |
+| Alarm | At once, at most every 10 s |
+| The last run failed, or every goal is met | 5 s after the last run started |
 | Otherwise | `AOE2_STRATEGIST_PERIOD` (25 s) after the last run started |
 
-A run that fails before any plan exists returns the default goals. One that fails later raises, `_run_strategist_async` logs `strategist_failed`, and the current goals stand. `GoalLogger` appends goal creation, progress, completion, strategist updates and the game end to `logs/goals.log`.
+A failed run keeps the current goals, or the defaults when no plan exists yet. What the strategist reads is in [prompts and context](prompts-and-context.md#strategist-input).
 
 ## Alarms
 
-Perception calls `GoalManager.check_alarm` on each spatial frame. A candidate is an entity in one of 21 `THREAT_CLASSES` detected at confidence 0.45 or higher, and only units the ownership classifier marks `ENEMY` count. Three or more raise the alarm: the frame is published with `alarm=True` and a priority-10 "Defend base" goal is injected once. The actor skips alarm frames and abandons in-flight advice, the deliberate loop hands control to the executor, and the strategist may run early.
+Three or more enemy military units in view raise the alarm. Only units in the 21 `THREAT_CLASSES`, detected at confidence 0.45 or higher and marked `ENEMY` by the ownership classifier, count.
+
+During an alarm the act loop stands aside and drops advice in flight, the LLM executor takes over, the strategist may run early, and a priority-10 "Defend base" goal is added once.
 
 ## The deliberate loop
 
-`deliberate_loop` (`apps/agent/src/loops/deliberate.py`) takes each frame newer than the last one, launches the strategist when due, and on non-HUD frames picks at most one trigger.
+The deliberate loop starts the strategist when it is due and picks at most one trigger per frame:
 
 ```mermaid
 flowchart TD
     F["Frame published"] --> H{"HUD-only frame?"}
     H -->|yes| N["No executor call"]
-    H -->|no| A{"alarm?"}
+    H -->|no| A{"Alarm or<br/>tactical handoff?"}
     A -->|yes| ACT["provider.act<br/>14 tools"]
-    A -->|no| T{"tactical_requested?"}
-    T -->|yes| ACT
-    T -->|no| C{"30 s since last recovery?"}
-    C -->|no| N
-    C -->|yes| R{"3 failures in a row,<br/>or TC or food stalled?"}
+    A -->|no| R{"Recovery due?"}
     R -->|no| N
-    R -->|yes| B{"recovery budget left?"}
+    R -->|yes| B{"Recovery budget left?"}
     B -->|yes| REC["provider.act_recovery<br/>6 tools, 3 actions"]
-    B -->|no| S["request_stop<br/>essential_progress_unverified"]
+    B -->|no| S["Stop the game:<br/>essential_progress_unverified"]
 ```
 
-A stall is 30 s without progress in the ledger's food income or villager count. The TC stall counts only with no villager pending, and the food stall only with no assignment pending. `RecoveryBudget` allows three recovery cycles while neither progress timestamp moves, and resets when one does.
+Recovery is due after three failed actions in a row, or after 30 s without progress in food income or villager count, at most once per 30 s. A stall does not count while a villager or a gather order is still pending. The budget is three recovery cycles, and any progress resets it.
 
-`deliberate_once` builds the executor context with `build_llm_context` (see [prompts and context](prompts-and-context.md)), prefixes the trigger and the ledger's recent failures, and calls `act` or `act_recovery` with a `ToolExecutionGate`. The gate takes the input lock for one tool at a time and drops the rest of a response once the input revision moves, so the actor keeps running while the model thinks. `record_llm_turn` books the turn, goal progress and reward. Executor output that arrives as a plain action list is logged as `unexecuted_deliberate_actions_rejected` and never executed.
+The model's tool calls take the input lock one at a time. The loop drops the rest of a response once other input has gone out, so the act loop keeps working while the model thinks. Output that is not a tool call is logged and never executed.
+
+## Where the code lives
+
+Paths are under `apps/agent/src/`.
+
+| File | Holds |
+|---|---|
+| `game_loop.py`, `loops/context.py` | Starting and ending the loops; what they share |
+| `loops/act.py`, `loops/deliberate.py` | The act loop and its choice; the deliberate loop and its triggers |
+| `policy/catalog.py`, `policy/candidates.py` | The actions; which are feasible |
+| `policy/controller.py`, `policy/reading.py`, `policy/fallback.py` | Obligations; readings; the fallback |
+| `policy/allocation.py`, `goals.py` | Villager shares; goals and alarms |
+| `strategist_phase.py`, `strategist_brief.py` | Running the strategist; the facts it plans from |

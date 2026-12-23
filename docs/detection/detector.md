@@ -1,98 +1,109 @@
 # Entity detector
 
-The detector turns one game frame into a list of `DetectedEntity` boxes (class, box, centre, confidence) from a fine-tuned YOLO26n model. The library is `packages/detection/src/inference/`. The agent uses it in-process or through an HTTP client that calls the [detection server](serving-and-evaluation.md), and both paths share one preprocessing function and one decoder.
+The detector turns one game frame into a list of `DetectedEntity` boxes (class, box, centre, confidence) with a fine-tuned YOLO26n model. The library is `packages/detection/src/inference/`. The agent runs it in its own process or calls the [detection server](serving-and-evaluation.md) over HTTP.
 
-## Pipeline
+## In short
+
+- Both paths share one preprocessing function and one decoder, so the model sees and returns the same thing [in the agent or on the server](#from-frame-to-entity-list).
+- The served model, release v12, knows 65 classes and scores [F1 0.873 on held-out Dark Age screenshots](serving-and-evaluation.md#release-accuracy).
+- Objects must reach the model at the size it trained on, so the agent runs one pass over the whole frame and [never tiles it](#tiled-and-multi-pass-inference).
+- [Confidence thresholds](#confidence-thresholds) differ per class: low for small animals that are easy to miss, high for the mill, where a false detection stops the agent from building one.
+- When the server is down, the agent gets a real local model's boxes or none, never invented ones, and [a recorded experiment stops](#choosing-a-detector).
+
+## From frame to entity list
 
 ```mermaid
-flowchart LR
-    F["Frame (RGB)"] --> S{"AOE2_DETECTION_HOST set?"}
-    S -- no --> L["EntityDetector.detect_fast"]
-    S -- yes --> R["RemoteDetector.detect_fast"]
-    R -- "JPEG over HTTP" --> SV["detection server"]
-    L --> LB["letterbox to 736x1280"]
-    SV --> LB
-    LB --> M["ONNX forward pass"]
-    M --> D["decode_example:<br/>best class, floor, class-wise NMS"]
-    D --> T["per-class thresholds,<br/>undo letterbox"]
-    T --> N["postprocess.nms"]
-    N --> E["DetectedEntity list"]
+flowchart TB
+    F["RGB frame"] --> S{"AOE2_DETECTION_HOST set?"}
+    S -- no --> L["EntityDetector<br/>in the agent process"]
+    S -- yes --> R["RemoteDetector<br/>sends a JPEG"]
+    R --> V["Detection server"]
+    L --> I["letterbox, ONNX pass,<br/>decode_example"]
+    V --> I
+    I --> T["Class thresholds,<br/>boxes back to frame pixels"]
+    T --> E["nms, then the<br/>DetectedEntity list"]
 ```
 
-The agent's only call is `detect_fast`, made by `detect_frame` in `apps/agent/src/detection_phase.py`. Before that call the agent may shrink the frame so objects reach the model at the size it trained on (`apps/agent/src/detector_scale.py`, covered in [perception](../agent/perception.md)). Ownership and tracking run on the result afterwards.
+The live agent calls only `detect_fast`, through `detect_frame` in `apps/agent/src/detection_phase.py`. Before that call it may shrink the frame so objects match their training size (`apps/agent/src/detector_scale.py`, see [perception](../agent/perception.md)).
+
+Each call is independent. IDs restart on every call, so `sheep_0` in one frame and `sheep_0` in the next are unrelated. Identity across frames is the job of the [tracker](../agent/tracking.md).
 
 ## Choosing a detector
 
-`init_detector` and `init_required_detector` in `apps/agent/src/detection_phase.py` build the detector once per game.
+`detection_phase.py` builds the detector once per game: `init_detector` for interactive play, `init_required_detector` for recorded experiments (`apps/autoresearch/src/game_runner.py`).
 
-| Condition | Detector | On failure |
+| `AOE2_DETECTION_HOST` | Interactive game | Recorded experiment |
 |---|---|---|
-| `AOE2_DETECTION_HOST` unset | `EntityDetector` via `get_detector(use_sahi=False, imgsz=1280, model_name=config.detection_model)` | Interactive: falls back to mock if no weights load. Required: raises `DetectionUnavailableError` if the result is a mock |
-| `AOE2_DETECTION_HOST` set, interactive (`init_detector`) | `RemoteDetector` from `get_remote_detector` | A local `EntityDetector` fallback if real weights exist on this machine, otherwise an empty list |
-| `AOE2_DETECTION_HOST` set, recorded experiment (`init_required_detector`, used by `apps/autoresearch/src/game_runner.py`) | `RequiredRemoteDetector` | Raises `DetectionUnavailableError` |
+| Unset | `EntityDetector` with the weights named by `AOE2_DETECTION_MODEL`. If no weights load, it returns mock detections | Same detector, but raises `DetectionUnavailableError` instead of using the mock |
+| Set | `RemoteDetector`. On failure it uses a local model if this machine has real weights, otherwise returns an empty list | `RequiredRemoteDetector`, which raises `DetectionUnavailableError` on failure |
 
-`get_detector` keeps a process-wide singleton. `EntityDetector.takes_pixels` is true, so the agent hands it a PIL image built from the capture's pixels; `RemoteDetector` needs an encoded JPEG.
+`resolve_model_path` looks for `<name>.onnx`, then `<name>.pt`, in `packages/detection/src/inference/models/`. Weights there are gitignored except v5, so each host copies them in. If the configured name is missing, the detector logs a warning and loads the highest-numbered `aoe2_yolo_v<N>` file it finds. On a fresh clone that is v5.
 
 ## The served model
 
-| Property | Value | Source |
-|---|---|---|
-| Name | `aoe2_yolo_v12_nms736` | `config.detection_model`, env `AOE2_DETECTION_MODEL` |
-| Base | Ultralytics YOLO26n, fine-tuned at imgsz 1280 | registry `README.md` |
-| Classes | 65, names embedded in the ONNX metadata | `inference-contract.json` |
-| Input | `images`, `[1, 3, 736, 1280]` float32, static | `inference-contract.json` |
-| Output | `output0`, `[1, 69, 19320]`: 4 box rows (cx, cy, w, h) plus 65 class scores per anchor | `inference-contract.json` |
-| Head | One-to-many (exported with `end2end=False`), so the host must run NMS | `export_onnx.py` |
+| Property | Value |
+|---|---|
+| Name | `aoe2_yolo_v12_nms736` (`detection_model` in `apps/agent/src/config.py`, env `AOE2_DETECTION_MODEL`) |
+| Base | Ultralytics YOLO26n, fine-tuned at image size 1280 |
+| Classes | 65, with the names embedded in the ONNX metadata |
+| Input | `[1, 3, 736, 1280]` float32, static |
+| Output | `[1, 69, 19320]`: 4 box rows (cx, cy, w, h) and 65 class scores for each of 19,320 anchors |
+| Head | One-to-many, so the host runs NMS |
 
-`resolve_model_path` looks for `<name>.onnx`, then `<name>.pt`, in `packages/detection/src/inference/models/`. Weights there are gitignored (only v5 is committed), so each host copies them in. If the configured name is missing, `_resolve_or_substitute` logs a warning and uses the highest `aoe2_yolo_v<N>` file with a purely numeric suffix; if there is none, the detector degrades to mock with a warning.
+Two export choices define this file:
 
-The 736x1280 rectangle gives a 16:9 or wider frame the same scale as the 1280 square the model trained on, with less padding to compute. A static graph accepts only its own shape, so the detector and the server read the input shape from the graph and ignore `detection_imgsz` (1280).
+- **736x1280 instead of 1280x1280.** A 16:9 or wider frame keeps the scale the model trained on, with 42% fewer pixels to compute. The CoreML forward pass on an M2 Pro takes 10.0 ms instead of 15.3 ms (`export_onnx.py`). A narrower frame, such as 16:10, is scaled down more than in training.
+- **One-to-many head instead of end-to-end.** With the same weights it scored F1 0.876 against 0.867 on the independent test set (`onnx_layout.py`). The price is that the decoder must remove duplicate boxes. [Two heads](../appendix/01-yolo-and-object-detection.md#two-heads) explains the difference.
+
+A static graph accepts only its own shape, so the detector and the server read the shape from the graph and ignore `detection_imgsz` (1280).
 
 ## Backends
 
-`EntityDetector._load_model` picks the backend from the file extension.
+`EntityDetector` picks the backend from the file extension.
 
 | File | Backend | Notes |
 |---|---|---|
-| `.onnx` | onnxruntime | Providers in order of availability: DirectML, CoreML (`ModelFormat: MLProgram`), CPU. Graph optimisation `ORT_ENABLE_ALL`, up to 8 intra-op threads |
-| `.pt` | Ultralytics `YOLO` | If `ultralytics` is not importable, tries the sibling `.onnx` |
-| none or load error | mock | `mock_detect`: a town centre, 2 to 4 sheep, 3 villagers and a scout, seeded with `random.seed(42)` |
+| `.onnx` | onnxruntime | First available of DirectML (Windows), CoreML (macOS), CPU |
+| `.pt` | Ultralytics `YOLO` | Without `ultralytics` installed, tries the `.onnx` beside it |
+| Missing or unreadable | mock | `mock_detect`: a fixed Dark Age scene with a town centre, sheep, 3 villagers and a scout |
 
-CoreML must compile to MLProgram. Its default NeuralNetwork format stores integer tensors as floats, which breaks the end-to-end head's top-k selection (`onnx_providers` docstring). The synthetic arena uses `mock_detect_from_world`, which renders a `WorldState` into detections (see [world sim](../arena/world-sim.md)).
+CoreML must compile to `ModelFormat: MLProgram`. Its default format stores integers as floats, which breaks the end-to-end head: v9 fell from F1 0.842 to 0.282 (`onnx_providers`).
 
-Class names come from the model first. `parse_ultralytics_names` reads the `names` metadata that Ultralytics writes into ONNX and CoreML exports, and accepts it only if IDs run `0..n-1`. Without it the detector falls back to `training/config/classes.yaml`.
+Class names come from the model's own metadata when it has them, otherwise from `training/config/classes.yaml`. The synthetic arena uses neither: `mock_detect_from_world` turns a `WorldState` into detections (see [world sim](../arena/world-sim.md)).
 
 ## Preprocessing
 
-`letterbox` in `preprocess.py` is shared by the detector and the server. It scales the frame by `min(target_w / w, target_h / h)` with `cv2.INTER_AREA`, centres it on a `(114, 114, 114)` canvas, and returns a CHW float32 tensor in `[0, 1]` plus the scale and padding. A 3024x1672 capture scales by 0.423 to 1280x708 and gets 14 px of grey above and below. Boxes map back with `orig = (coord - pad) / scale`.
+`letterbox` in `preprocess.py` resizes the frame by one factor for both axes, centres it on a `(114, 114, 114)` grey canvas, and returns a float32 tensor in `[0, 1]` with the scale and padding. A 3024x1672 capture shrinks by 0.423 to 1280x708 and gets 14 px of grey above and below. Boxes map back with `orig = (coord - pad) / scale`.
+
+The resize uses `cv2.INTER_AREA`. Bilinear skips pixels at this shrink factor and changed a tenth of the detections on Mac frames.
 
 ## Decoding and postprocessing
 
-`decode_example` in `onnx_layout.py` is the one decoder for the local detector, the SAHI tile path and the server. It accepts two layouts per batch entry:
+`decode_example` in `onnx_layout.py` is the only decoder. It accepts two layouts per image:
 
 | Layout | Shape | Handling |
 |---|---|---|
-| End-to-end | `(num_boxes, 6)` as x1, y1, x2, y2, conf, class | Drop rows below the floor |
-| One-to-many (served) | `(4 + num_classes, num_anchors)` | Best class per anchor, drop below the floor, xywh to xyxy, class-wise greedy NMS at IoU 0.5 (`RAW_NMS_IOU`) |
+| One-to-many (served) | `(4 + num_classes, num_anchors)` | Best class per anchor, confidence floor, class-wise NMS at IoU 0.5 |
+| End-to-end | `(num_boxes, 6)` as x1, y1, x2, y2, confidence, class | Confidence floor only |
 
-Any other shape raises `UnknownOnnxLayoutError`; callers log it and return no detections. The floor passed in is the lowest per-class threshold (0.20).
+Any other shape raises `UnknownOnnxLayoutError`; callers log it and return no detections. The floor is the lowest per-class threshold, 0.20.
 
-After decoding, `_onnx_detect` applies each class's threshold, undoes the letterbox, clips to the frame and drops empty boxes. `detect_fast` then runs `postprocess.nms` (IoU 0.5, same class only, so a villager may overlap a house), which returns boxes in descending confidence.
+The caller then applies each class's own threshold, maps the boxes back to the frame, clips them and drops empty ones. A last `postprocess.nms` compares boxes of the same class only, so a villager may overlap a house.
 
 ## Confidence thresholds
 
-`thresholds.py` holds the thresholds as a reviewable literal.
+`thresholds.py` holds the thresholds as a literal, so every change shows up as a diff.
 
 | Class | Threshold |
 |---|---|
-| default (`DEFAULT_CONFIDENCE`) | 0.35 |
+| Default | 0.35 |
 | `deer`, `relic`, `sheep` | 0.20 |
 | `berry_bush`, `villager` | 0.25 |
-| `mill` (`BUILDING_FALSE_POSITIVE_FLOORS`) | 0.55 |
+| `mill` | 0.55 |
 
-The mill floor exists because a house misread as a mill makes the agent believe its food drop-off is built. `get_threshold` applies it, and the server and release evaluation use `get_threshold`. The in-process `EntityDetector` reads only `CLASS_THRESHOLDS` and its own `confidence_threshold` (0.35), so it does not apply the mill floor.
+The mill floor exists because a house misread as a mill makes the agent believe its food drop-off is already built. Only `get_threshold` applies it, which the server and the release evaluation use. The in-process `EntityDetector` reads `CLASS_THRESHOLDS` directly, so there the mill threshold is 0.35.
 
-`sync_thresholds` rewrites the block between the `BEGIN/END GENERATED CLASS_THRESHOLDS` markers from the best-F1 sweep that `packages/detection/src/testing/evaluate_real.py --conf-sweep` writes to `eval_real_summary.json`. Swept classes overwrite their value; others keep theirs. Without `--write` it only prints.
+To tune thresholds after a retrain, run `packages/detection/src/testing/evaluate_real.py --conf-sweep`, then merge its best-F1 values into the file. Without `--write` the command only prints them:
 
 ```bash
 uv run --package detection python -m detection.inference.sync_thresholds path/to/eval_real_summary.json --write
@@ -100,40 +111,40 @@ uv run --package detection python -m detection.inference.sync_thresholds path/to
 
 ## Remote client
 
-`RemoteDetector` (`remote_detector.py`) is async. `detect_fast` encodes a PIL image as JPEG quality 85 (bytes pass through unchanged), posts it to `/detect?imgsz=<detection_imgsz>` with a 10 s timeout, validates the JSON with Pydantic, assigns `{class}_{n}` IDs and applies the same `nms`. It logs `remote_detection_latency` with round trip, server time and transport overhead.
+`RemoteDetector.detect_fast` posts a JPEG to `/detect` with a 10 s timeout, validates the JSON, assigns `{class}_{n}` IDs and applies the same `nms`. Its `remote_detection_latency` log line separates server time from transport.
 
 | Server answer | Client behaviour |
 |---|---|
-| 200 | Detections returned |
-| 503 with `reason: detector_busy` | Raises `DetectionBusyError`; the server stays marked available and the frame is not retried locally |
-| Connection error, other HTTP error, invalid JSON | Marks the server unavailable, then uses the fallback (see the table under "Choosing a detector") |
-| Any call while unavailable | Returns the fallback result until 30 s pass, then probes `GET /health` and resumes on 200 |
+| 200 | Returns the detections |
+| 503 with `reason: detector_busy` | Raises `DetectionBusyError`. The frame is discarded, not retried, and the server still counts as available |
+| Connection error, other HTTP error, invalid JSON | Marks the server unavailable and uses the fallback from [Choosing a detector](#choosing-a-detector) |
+| Any call while unavailable | Uses the fallback for 30 s, then probes `GET /health` and resumes on 200 |
 
-A mock detector is never used as the remote fallback, so a server outage produces no detections instead of invented ones. The agent counts busy frames as discarded (see [perception](../agent/perception.md)).
-
-## Statelessness
-
-Each call is independent. `EntityDetector` resets its per-class counters on every call, so `sheep_0` in one frame and `sheep_0` in the next are unrelated; the server keeps only the loaded model and an inference lock. Identity across frames is the job of the [tracker](../agent/tracking.md).
+A mock detector is never the remote fallback, so an outage cannot produce invented detections.
 
 ## Ownership
 
-`ownership.py` labels units and buildings by colour after detection. `summarize_frame` in `detection_phase.py` runs `classify_entities_pixels` in a thread on the capture's RGB pixels, for classes in `THREAT_CLASSES | GATE_BUILDING_CLASSES`. It always runs in the agent process, whichever detector produced the boxes.
+`ownership.py` labels units and buildings by player colour after detection. It runs in the agent process whichever detector produced the boxes, and only for threat classes and the buildings the agent can build.
 
-`classify_entity` samples two regions: a 14 px strip starting 12 px above the box top (the health bar) and the top 30% of the box. A pixel counts as blue when B > 120 and B is more than 1.5 times both R and G.
+`classify_entity` samples the strip around the health bar (14 px high, from 12 px above the box) and the top 30% of the box:
 
-1. With a verified game profile (`roster_verified` and `ownership_verified`), it scores seven colour masks. If the top colour covers at least 4% of a region and at least twice the runner-up, the owner is that colour's relationship from the profile, or `UNKNOWN` for a colour not in the roster.
-2. Otherwise a blue ratio of at least 0.04 means `OWN`, since player 1 is blue.
-3. Anything else is `UNKNOWN`.
-
-`Owner` has `own`, `ally`, `enemy`, `neutral` and `unknown`.
+1. With a game profile whose roster and ownership are verified, it scores seven colours. A colour that covers at least 4% of a region and at least twice the runner-up gives that player's relationship, or `unknown` if the colour is not in the roster.
+2. Otherwise, at least 4% blue pixels means `own`, since player 1 is blue.
+3. Anything else is `unknown`. A unit that is not blue may be an ally, so it is not called an enemy.
 
 ## Tiled and multi-pass inference
 
-The library also has inference modes that no agent path calls. `EntityDetector.detect` tiles frames wider than 640 px into 640x640 tiles with 32 px overlap when `use_sahi` is true (`sahi.py`; ONNX batches the tiles when the graph has a dynamic batch axis). `detect_fast_multi` adds a second pass on the centre half of the frame. `sahi.py` also holds ROI tiling helpers (`compute_sahi_rois`, `sahi_detect_rois`, `merge_detections`). The agent builds every detector with `use_sahi=False` and calls only `detect_fast`. A 640 px tile of a 3024 px capture shows objects at about 2.4 times the scale the model trained on.
+The library also has inference modes that the live agent does not use:
+
+- `EntityDetector.detect` cuts frames wider than 640 px into 640x640 tiles when `use_sahi` is true, which is the default of `get_detector`.
+- `detect_fast_multi` adds a second pass on the centre half of the frame.
+- `sahi.py` has helpers that tile only regions of interest.
+
+Tiling enlarges small objects, but a 640 px tile of a 3024 px capture shows them about 2.4 times larger than the model learned. On real frames an earlier comparison gave F1 0.04 with tiles and 0.42 with a single pass (comment in `init_detector`).
 
 ## Class taxonomy
 
-`packages/detection/src/training/config/classes.yaml` defines 65 classes, typed by `ClassesYaml` in `packages/detection/src/_classes_schema.py`.
+`packages/detection/src/training/config/classes.yaml` defines the 65 classes.
 
 | IDs | Group | Classes |
 |---|---|---|
@@ -148,12 +159,14 @@ The library also has inference modes that no agent path calls. `EntityDetector.d
 | 55-58 | Naval and siege tower | fish, galley, fire_galley, siege_tower |
 | 59-64 | Animals | goose, goat, cow, buffalo, horse, rhinoceros |
 
-A `_line` class covers a unit's upgrade path (`militia_line` is Militia through Champion). `unique_*` classes group civilisation units by type and carry `examples` lists used for open-vocabulary prompts. `label_aliases` lets reviewers label `ibex` and `elephant`, which train as `deer` and `boar`.
+- A `_line` class covers a unit's upgrade path: `militia_line` is Militia through Champion.
+- A `unique_*` class groups civilisation units by type.
+- Reviewers also label `ibex` and `elephant`, which train as `deer` and `boar` (see [label aliases](labeling.md#label-aliases-and-class-mapping)).
 
-The detection server bundles its own `apps/detection-server/src/classes.yaml` with the first 60 names. It is a fallback for models without embedded names; the served model carries all 65.
+The detection server bundles its own `classes.yaml` with the first 60 names, used only for a model without embedded names.
 
 ## Related
 
-- [YOLO and object detection](../appendix/01-yolo-and-object-detection.md)
-- [Training](training.md) and [labeling](labeling.md)
-- [Sprite extraction](sprite-extraction.md)
+- [YOLO and object detection](../appendix/01-yolo-and-object-detection.md): the concepts this page assumes
+- [Detector accuracy and serving](serving-and-evaluation.md): scores and their limits, the server, exports
+- [Training](training.md), [labeling](labeling.md) and [sprite extraction](sprite-extraction.md): where the model comes from

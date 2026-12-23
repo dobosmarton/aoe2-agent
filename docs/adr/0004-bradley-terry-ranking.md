@@ -1,5 +1,7 @@
 # ADR 0004: Bradley-Terry ranking for arena profiles
 
+**In one sentence:** arena profiles are ranked by pairwise wins with a Bradley-Terry model and bootstrap intervals, so a result shows both an order and how certain it is.
+
 Status: accepted.
 
 ## Context

@@ -1,6 +1,10 @@
 # ADR 0003: basedpyright as the Python type checker
 
+**In one sentence:** basedpyright checks the Python source and rejects every `Any`, so untyped SDK results cannot slip into typed code unnoticed.
+
 Status: accepted.
+
+Updated 2026-12-23: `include` is now `apps/**/src` and `packages/**/src`. basedpyright 1.39 matched no file with the patterns below, so the check passed on zero files until 2026-12-17. The pre-commit hook now runs only when a covered file, a `pyproject.toml` or `uv.lock` changes.
 
 ## Context
 

@@ -1,49 +1,27 @@
-# `evaluation/` — Event Broker, Persister, World Sim
+# Events and world sim (`evaluation`)
 
-Pure infrastructure: the live event substrate, the DuckDB cold-path
-materialization, snapshot-fork, and the synthetic AoE2-lite economy
-the arena races against. **Zero coupling to `gameplay_agent`** —
-scenario-runner helpers that need the real agent live in `gameplay-agent`
-now.
+The infrastructure under the synthetic arena: the live event stream, the DuckDB log, forking and the AoE2-lite economy. It does not depend on `gameplay-agent`, so code that needs both belongs in an app.
 
-## What's here
+| File in `packages/evaluation/src/` | Holds |
+|---|---|
+| `event_broker.py` | The `EventBroker` protocol and the in-process broker |
+| `redis_broker.py` | The Redis Streams broker, for watching a run from another process |
+| `broker_factory.py` | `make_broker()`, the only place that reads `ARENA_BROKER_BACKEND` |
+| `event_log.py` | `DuckDBEventSink` and `stream_cold`, which replays a finished run |
+| `duckdb_persister.py` | Copies broker events into DuckDB |
+| `fork.py` | Starts a new run from a recorded turn |
+| `world_sim.py` | The economy, and `render()`, which turns a state into detector-style entities |
 
-```
-packages/evaluation/src/
-├── event_broker.py       # Protocol + InProcessEventBroker (Phase 1/3)
-├── redis_broker.py       # RedisStreamsBroker (Phase C cross-process)
-├── broker_factory.py     # make_broker() — single place ARENA_BROKER_BACKEND is read
-├── event_log.py          # DuckDBEventSink + stream_cold (types live in `core`)
-├── duckdb_persister.py   # persist_to_duckdb, MultiRunBrokerSink (CLI case)
-├── fork.py               # Snapshot-fork from a parent turn_start event
-└── world_sim.py          # AoE2-lite economy + render() for synthetic perception
-```
+Import shared types from `core`; `event_log.py` re-exports them only for older code.
 
-Types (`Event`, `Payload`, `EventSink` Protocol, `WorldState`,
-`DetectedEntity`) live in `core`. `event_log.py` re-exports them for
-backwards-compat within `evaluation`; new consumers should
-`from core import ...` directly.
+## Rules to keep
 
-## Common entry points
+- **One writer per DuckDB file.** Readers open it read-only. [ADR 0001](../../docs/adr/0001-broker-first-architecture.md) explains why.
+- **`Seq` orders a run's events.** Several events can share a turn number, so do not sort by `t` alone.
+- **`render()` is deterministic.** It uses its own `random.Random(seed)`, never the global one.
 
-```bash
-# Run a single scenario fixture (the runner lives in gameplay-agent now)
-uv run --package gameplay-agent python -m gameplay_agent.scenario_runner \
-    packages/gameplay-agent/src/scenarios/age_up_gate_fires.yaml
+## Read more
 
-# Run every fixture
-just eval-all
-```
-
-## Reading order
-
-- Broker mechanics: [event broker](../../docs/arena/event-broker.md).
-- DuckDB persister + the cold path + fork primitive: [event log and replay](../../docs/arena/event-log-and-replay.md).
-- World sim economy + `render()` perception projection: [world sim](../../docs/arena/world-sim.md).
-
-## Invariants worth knowing
-
-- **Only one writer per DuckDB file.** The persister owns the connection RW; readers (cold path, web UI) open read-only. Breaking this triggers DuckDB's cross-connection invariant — the bug that motivated [ADR 0001](../../docs/adr/0001-broker-first-architecture.md).
-- **`Seq` is per-run and totally ordered.** Multiple events can share `Event.t` (turn number); `Seq` resolves their ordering.
-- **No back-edges to `gameplay-agent`.** This was the layering fix that unblocked the workspace split. Anything that needs `ExecutorProvider`, `AgentMemory`, etc. lives in `gameplay-agent` (or `arena` / `arena-web` for things that depend on both).
-- **`render()` never touches global `random` state.** Local `random.Random(seed)`. Determinism is the point.
+- [Event broker](../../docs/arena/event-broker.md)
+- [Event log and replay](../../docs/arena/event-log-and-replay.md)
+- [World sim](../../docs/arena/world-sim.md)

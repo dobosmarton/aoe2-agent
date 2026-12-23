@@ -1,6 +1,6 @@
-# Record baseline experiments
+# Record a scored game
 
-Record scored games for the current commit in `experiments/results.tsv`, so later changes can be compared against them and `just experiment-gate` passes. How games are scored and what makes a run invalid is in [autoresearch](../autoresearch/overview.md).
+Use this before a change that affects how the agent plays, and again after it. You end with scored games for the current commit in `experiments/results.tsv` and a passing `just experiment-gate`. How games are scored and what makes a run invalid is in [autoresearch](../autoresearch/overview.md).
 
 ## Before you start
 
@@ -11,11 +11,15 @@ Record scored games for the current commit in `experiments/results.tsv`, so late
 
 ## Record
 
+Start a fresh game, then run the command. For a baseline, do this three to five times:
+
 ```bash
-just experiment-baseline 3 --time-budget 1200
+just experiment "baseline" --time-budget 1200
 ```
 
-This runs `python -m autoresearch.game_runner` three times with descriptions `baseline run 1/3` to `3/3`. Start a fresh game before each run. Each run prints its scores and appends one ledger row.
+Each run prints its scores and appends one ledger row.
+
+`just experiment-baseline 3 --time-budget 1200` runs three games in a row, but it does not pause between them: the next run starts as soon as the last one ends. Use it only if you can have a new game on screen by then.
 
 A run that prints `Run invalid for scoring` was logged with `accepted=false` and git SHA `(reverted)`. It does not count for the gate. Check that the profile is verified, then look in the run's log for actions that ended `uncertain`.
 

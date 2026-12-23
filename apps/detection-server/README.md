@@ -1,50 +1,32 @@
-# `detection-server/` — Macos-Hosted YOLO Inference Endpoint
+# Detection server (`detection-server`)
 
-A tiny FastAPI server that hosts the YOLO detector and answers POST requests
-with bounding-box detections. Lives in its own package so the slim agent
-install (Windows VM) doesn't pull `fastapi`/`uvicorn`, and so the macOS host
-can run the heavy inference with CoreML/ANE while the VM does only screen
-capture + click execution.
+A small FastAPI server that runs the YOLO detector on a Mac, so a Windows VM only has to capture the screen and send input. It handles one frame at a time and replies `503 detector_busy` rather than queueing, because a queued frame would be stale.
 
-## What's here
+## Run it
 
-```
-packages/detection-server/src/
-├── app.py            # FastAPI app: POST /detect, POST /detect/sahi, GET /health
-└── classes.yaml      # Class mapping for the deployed checkpoint
-```
-
-## Common entry points
+Weights are not in git. Download them as described in the [deployment runbook](../../docs/runbooks/deployment.md#detector-weights), then:
 
 ```bash
 just server --model packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
-just server --model packages/detection/src/inference/models/aoe2_yolo_v5.mlpackage  # CoreML build (only v5 is exported to .mlpackage; v9 serves via ONNX)
+curl -s http://localhost:8420/health
+# {"status":"ok","model_path":"...","backend":"onnx_coreml","num_classes":65}
 ```
 
-Or directly:
+It listens on `0.0.0.0:8420`; change that with `--host` and `--port`. Point the agent at it with `AOE2_DETECTION_HOST=http://<mac-ip>:8420`.
 
-```bash
-uv run --package detection-server aoe2-server --host 0.0.0.0 --port 8420 \
-    --model packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
-```
+An `.onnx` model uses the CoreML provider when onnxruntime has one, and the CPU otherwise. An `.mlpackage` needs the `coreml` extra (`just install-all`).
 
-Health check from a peer machine (replace with your Mac's IP):
+## Code
 
-```bash
-curl http://192.168.64.1:8420/health
-# {"backend": "onnx_cpu", "classes": 65, "model": "aoe2_yolo_v12_nms736.onnx"}
-```
+| File in `apps/detection-server/src/` | Holds |
+|---|---|
+| `app.py` | `GET /health`, `POST /detect`, `POST /detect/sahi` |
+| `classes.yaml` | Fallback class names (60), used only when a model file has none embedded. v12 embeds its 65 |
+| `evaluate.py`, `evaluate_sessions.py` | Precision, recall and F1 on labeled frames |
+| `benchmark_latency.py` | CPU latency |
+| `session_tools.py` | Prelabels, imports, audits and seals capture sessions |
 
-## Conventions
+## Read more
 
-- `classes.yaml` is bundled inside the wheel via `package-data`. It must match
-  the checkpoint being served. The training schema now has 65 classes, while
-  the deployed checkpoint still has 60; append the five new classes here when
-  deploying a model trained with them.
-- CoreML inference is opt-in via the `coreml` extra on `detection`
-  (`coremltools` is macOS-only, so it's not in the default deps).
-
-## Where to read more
-
-- [Deployment runbook](../../docs/runbooks/deployment.md): Windows VM and native macOS setup.
-- [Serving and evaluation](../../docs/detection/serving-and-evaluation.md) and [entity detector](../../docs/detection/detector.md): the server, its inference backends, the model it serves.
+- [Detector accuracy and serving](../../docs/detection/serving-and-evaluation.md): backends, endpoints, exports
+- [Entity detector](../../docs/detection/detector.md): the model it serves

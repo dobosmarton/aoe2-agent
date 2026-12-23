@@ -6,7 +6,7 @@ An event broker sits between the code that produces events and the code that rea
 
 Without a broker, a producer calls each consumer directly: it writes to the database, pushes to every open browser connection, and so on. Adding a consumer means changing the producer, and a slow consumer slows the producer down. With a broker, the producer publishes once and each consumer subscribes on its own. The broker holds events until the slower consumers catch up.
 
-## Queue, pub/sub and log
+## Three models: queue, pub/sub and log
 
 | Model | Who receives a message | Late subscriber | Examples |
 |---|---|---|---|
@@ -18,13 +18,13 @@ A queue spreads work across workers. Pub/sub fans out with minimal latency but k
 
 The arena broker is a log with one stream per run. The DuckDB persister and each browser connection are independent consumers of the same run.
 
-## Offsets
+## Offsets let a consumer resume
 
 In a log, an offset is a consumer's position. The broker numbers entries in order, and a consumer asks for everything at or after a number. Kafka calls it an offset, Redis Streams uses entry IDs, and the arena calls it `Seq`. Because the consumer owns its offset, the broker does not track who has read what, and a consumer can reread from the start.
 
 Offsets order events within one log only. Two runs are separate streams, and their numbers cannot be compared.
 
-## Backpressure
+## Backpressure: when a consumer falls behind
 
 When a producer is faster than a consumer, the backlog grows until something gives. There are three standard policies:
 
@@ -34,9 +34,9 @@ When a producer is faster than a consumer, the backlog grows until something giv
 | Drop oldest | Never waits | Oldest discarded | Live views, where recent events matter most |
 | Drop newest | Never waits | Incoming events discarded | Cases where the first events matter most |
 
-The arena broker drops oldest, with a 10,000-event limit per run. A consumer whose next event has already been dropped receives an error naming the oldest event still available, so the gap is visible to it. The full history is in DuckDB.
+The arena broker drops oldest, with a 10,000-event limit per run. A consumer whose next event has already been dropped receives an error naming the oldest event still available, so the gap is visible to it. The full history is in DuckDB, apart from the [events a Redis run can lose](../arena/event-broker.md#redis).
 
-## Redis Streams
+## Redis Streams commands
 
 A Redis stream is an append-only log stored under one key. Each entry has an ID and a small map of fields.
 
@@ -60,7 +60,7 @@ Points that matter in practice:
 
 Streams sit beside ordinary keys. A key written with `SET key value EX seconds` expires on its own, which makes it a liveness marker: if the producer dies without deleting it, the key disappears after the TTL. `SCAN` with `MATCH` walks the keyspace in batches without blocking the server, where `KEYS` does not.
 
-## Durability
+## What survives a restart
 
 Redis keeps data in memory. With `appendonly yes`, as in the compose file, it also logs every write to an append-only file and replays it on restart, so streams survive a container restart. With `maxmemory-policy noeviction`, Redis refuses writes once a memory limit is reached instead of evicting keys; the compose file sets no limit, so streams can grow until host memory runs out. Untrimmed streams and forgotten keys therefore stay until something deletes them.
 
@@ -68,4 +68,4 @@ Redis keeps data in memory. With `appendonly yes`, as in the compose file, it al
 
 - Redis documentation, [Redis Streams](https://redis.io/docs/latest/develop/data-types/streams/).
 - Martin Kleppmann, *Designing Data-Intensive Applications*, chapter 11, "Stream Processing".
-- Jay Kreps, [The Log: What every software engineer should know about real-time data's unifying abstraction](https://engineering.linkedin.com/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying).
+- Jay Kreps, [The Log: What every software engineer should know about real-time data's unifying abstraction](https://www.linkedin.com/blog/engineering/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying).

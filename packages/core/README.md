@@ -1,28 +1,18 @@
-# `core/` — Shared Types
+# Shared types (`core`)
 
-Pure-Python leaf package with zero I/O. The only dependency is `pydantic`.
-Every other package in the workspace consumes types from here; nothing here
-imports from another workspace package. Breaking that rule re-introduces the
-back-edges the broker rewrite was designed to eliminate.
+The types that cross package boundaries. It does no I/O and imports no other workspace package, which is what keeps the dependency graph free of cycles.
 
-## What's here
+| File in `packages/core/src/` | Holds |
+|---|---|
+| `event_log.py` | `Event`, the nine `Payload` kinds, the `EventSink` protocol, `WorldStateSnapshot` |
+| `world_state.py` | `WorldState`, the synthetic game state, and `AGE_SEQUENCE` |
+| `entity.py` | `DetectedEntity`, produced by the detector and by the world sim |
+| `json_utils.py` | Extracting a JSON object from model output |
 
-```
-packages/core/src/
-├── event_log.py     # Event, Payload union (9 kinds), EventSink Protocol, WorldStateSnapshot
-├── world_state.py   # WorldState dataclass + AGE_SEQUENCE
-└── entity.py        # DetectedEntity dataclass
-```
+`Event` and `Payload` are the stored format: the DuckDB log and the Redis stream both hold them, so changing a field affects old logs.
 
-These are the types that cross package boundaries:
+## Read more
 
-- **`Event`** / **`Payload`** — the wire format every consumer reads and every producer writes. DuckDB and Redis materializations bind to this shape.
-- **`EventSink`** Protocol — producer-side contract; `evaluation.DuckDBEventSink`, `evaluation.BrokerEventSink`, and the in-memory test sinks all implement it.
-- **`WorldState`** — the canonical mid-game state of the synth arena. The simulator (economy, perception projection) lives in `evaluation.world_sim` and operates on this type.
-- **`DetectedEntity`** — the schema YOLO inference emits AND synthetic perception projects into. Putting it here breaks the would-be cycle between `detection` and `evaluation`.
-
-## Where to read more
-
-- [Event broker](../../docs/arena/event-broker.md): how the `Event` / `EventSink` Protocol is consumed.
-- [Event log and replay](../../docs/arena/event-log-and-replay.md): the nine `Payload` kinds and their DuckDB schema.
-- [World sim](../../docs/arena/world-sim.md): what consumers do with `WorldState`.
+- [Event log and replay](../../docs/arena/event-log-and-replay.md): payload kinds and the DuckDB schema
+- [Event broker](../../docs/arena/event-broker.md)
+- [World sim](../../docs/arena/world-sim.md)

@@ -1,13 +1,18 @@
 # Deployment
 
-First-time setup, from a clean checkout to a running agent, for the two topologies the code supports: the game and agent in a Windows VM with the detection server on the macOS host, and the native macOS game with the agent on the same Mac. The [agent overview](../agent/overview.md) explains how the pieces fit together.
+Use this once per machine, to get from a clean checkout to an agent that plays. Two setups are supported:
+
+- **Windows VM:** the game and agent run in the VM, the detection server on the macOS host.
+- **Native macOS:** the game, agent and detector run on one Mac.
+
+Do [Install](#install), [Detector weights](#detector-weights) and [Environment file](#environment-file), then the section for your setup, then [Verification](#verification). The [agent overview](../agent/overview.md) explains how the pieces fit together.
 
 ## Prerequisites
 
 | Machine | Needs |
 |---|---|
 | macOS host (both topologies) | Apple Silicon for the CoreML execution provider, [uv](https://docs.astral.sh/uv/), [just](https://github.com/casey/just) |
-| Windows VM | AoE2:DE, uv, an x64 build of Python 3.11, and a network route to the host |
+| Windows VM | AoE2:DE, uv, an x64 build of Python 3.11, and a network route to the host. For `just` recipes, also just and a `sh`, such as the one in Git for Windows |
 | Native macOS game | AoE2:DE for Mac, full screen on the built-in 3024x1964 Retina panel |
 | Credentials | `AOE2_LLM_API_KEY` for the chosen wire (OpenAI by default) and `TYPESAFE_API_KEY` |
 
@@ -18,12 +23,12 @@ The repo pins Python 3.11 in `.python-version`. On a Windows VM running on ARM64
 On every machine that runs Python code:
 
 ```bash
-git clone <repo-url> aoe2-llm-arena
-cd aoe2-llm-arena/agent
+git clone https://github.com/dobosmarton/aoe2-agent.git
+cd aoe2-agent
 uv sync                      # same as: just install
 ```
 
-`uv sync` installs every workspace member editable into `.venv/`, plus the dev tools. On Windows, point it at the x64 interpreter if uv would otherwise pick another one: `uv sync --python C:\path\to\x64\python.exe`. The agent needs no JavaScript; `bun install` is only for the dashboard and landing apps ([running the UI locally](../web/running-locally.md)).
+`uv sync` installs every workspace member editable into `.venv/`, plus the dev tools. `just install-all` also adds the optional extras for training, CoreML export and the type check; playing needs none of them. On Windows, point it at the x64 interpreter if uv would otherwise pick another one: `uv sync --python C:\path\to\x64\python.exe`. The agent needs no JavaScript; `bun install` is only for the dashboard and landing apps ([running the UI locally](../web/running-locally.md)).
 
 ## Detector weights
 
@@ -35,7 +40,9 @@ curl -L -o packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx \
 shasum -a 256 packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
 ```
 
-The hash must equal `model_sha256` in `packages/detection/registry/aoe2-entity-detector/inference-contract.json` (`838c1a10...a209`). Without the file, an in-process detector loads the newest bundled weights instead (v5) and logs a warning. Model details are in [detector](../detection/detector.md) and [serving and evaluation](../detection/serving-and-evaluation.md).
+The hash must be `838c1a10198f7629c761cda7bbb35ae4b61d60992c4d91899f4d025487d3a209`, the `model_sha256` in the [release's inference contract](https://huggingface.co/martondobos/aoe2-entity-detector/blob/v12/inference-contract.json). Do not compare it with the contract under `packages/detection/registry/`, which still describes v9.
+
+Without the file, an in-process detector loads the newest bundled weights instead (v5) and logs a warning. Model details are in [detector](../detection/detector.md) and [serving and evaluation](../detection/serving-and-evaluation.md).
 
 ## Environment file
 
@@ -52,7 +59,7 @@ Fill in the values for your topology and leave the arena entries alone unless yo
 | `AOE2_DETECTION_HOST` | `http://<host-ip>:8420` | Empty for in-process detection, or `http://127.0.0.1:8420` with a local server |
 | `AOE2_GAME_PROFILE` | Optional | Required |
 
-Every variable is listed in the [agent overview](../agent/overview.md#configuration).
+Every variable is listed in [configuration and startup](../agent/configuration.md).
 
 ## Windows VM with a host detection server
 
@@ -135,4 +142,4 @@ A healthy start logs these events, on the console and in `logs/runs/<UTC start>.
 | `act_execution_outcome` | `success=True` for most actions |
 | `strategist_goals_updated` | A goal count, soon after the first frame and then about every 25 s |
 
-`loop_latency` gives per-loop timings with a breakdown by phase. Stop the agent with Ctrl+C. To record a scored game in the experiment ledger, see [Windows VM agent bring-up](./windows-vm-agent-bringup.md#recording-a-game).
+`loop_latency` gives per-loop timings with a breakdown by phase. Stop the agent with Ctrl+C. To record a scored game in the experiment ledger, see [record a scored game](./baseline-experiments.md).

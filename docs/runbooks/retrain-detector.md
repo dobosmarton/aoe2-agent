@@ -1,8 +1,20 @@
 # Retrain the detector
 
-Takes reviewed real frames to a served detector: label, build the dataset, train, export, score on the independent test set, register, deploy. Run every command from the `agent/` repo root on the Mac unless a step says otherwise. Background for each step is in [labeling](../detection/labeling.md) and [training](../detection/training.md).
+Use this when you have new real frames, or a training change to test, and want a new detector release. You end up with a model scored against the served one on the same test frames and, if it wins, registered and running on the server.
 
-`<date>` and `vN` stand for the dataset date and the next model version. Every output directory must not exist yet; the tools refuse to overwrite.
+| Steps | What happens | Where |
+|---|---|---|
+| 1 to 2 | Get and label real frames | Game machine, then the Mac |
+| 3 to 5 | Build the training dataset | Mac |
+| 6 | Train | NVIDIA GPU |
+| 7 to 8 | Export and score the candidate | Mac |
+| 9 to 10 | Register and deploy the winner | Mac |
+
+Before you start:
+
+- Run commands from the repository root. `<date>` and `vN` stand for the dataset date and the next model version, `<batch>` for the batch folder's path.
+- The dataset, test-set and export directories you name as outputs must not exist yet; the tools refuse to overwrite.
+- The existing datasets, labeling batches, test set and sprites (`tmp/sprites_v8`) are gitignored and not published. Without the maintainer's copies, build your own first: [labeling](../detection/labeling.md), [sprite extraction](../detection/sprite-extraction.md) and [training](../detection/training.md) explain how.
 
 ## 1. Get frames
 
@@ -15,7 +27,9 @@ uv run --no-sync python -m gameplay_agent.capture_dataset --session-id dev_<date
   --game-stage dark_age --zoom default --count 20 --interval 15
 ```
 
-Copy whole session directories to the Mac without re-encoding. Put the chosen frames in a batch folder `real_screenshots/labeling_batch_<date>_<name>/images/` and write its `manifest.csv` with the columns `image`, `source_path`, `source_session`, `split` (`development`), `width`, `height`, `sha256`. Do not pick frames from a session in the independent test batch (`labeling_batch_20261029_independent_test/manifest.csv`).
+1. Copy whole session directories to the Mac without re-encoding.
+2. Put the chosen frames in `packages/detection/src/real_screenshots/labeling_batch_<date>_<name>/images/`. Do not pick frames from a session in the independent test batch (`labeling_batch_20261029_independent_test/manifest.csv`).
+3. Write the batch's `manifest.csv` with the columns `image` (path relative to the batch folder), `source_path`, `source_session`, `split` (`development`), `width`, `height`, `sha256`.
 
 ## 2. Prelabel and review
 
@@ -44,7 +58,7 @@ xanylabeling convert --task xlabel2coco --mode detect \
 
 ## 3. Build the real-only dataset
 
-This dataset is the background source for the composites. `prepare_training` takes one `--images-dir`, and the exports together must cover exactly the frames in the manifests passed. Copy the images and sidecars of every reviewed batch into one directory (`<reviewed>`), then pass every export and every manifest:
+The composites in step 4 use this dataset's training frames as backgrounds. `prepare_training` takes one `--images-dir`, and the exports together must cover exactly the frames in the manifests. Copy the images and sidecars of every reviewed batch into one directory (`<reviewed>`), then pass every export and every manifest:
 
 ```bash
 R=packages/detection/src/real_screenshots
@@ -72,7 +86,13 @@ uv run python -m detection.training.generate_composites \
   --train 1000 --val 100
 ```
 
-Open a sample of `train/images/` with its labels before going on. Then make `packages/detection/src/training_data_synth_<date>/` with a copy of `dataset.yaml` and `train` and `val` directories whose `images/` and `labels/` symlink both `training_data_v9_synth` (prefix `render_`) and the composite set (prefix `comp_`). Image and label stems must match.
+Open a sample of `train/images/` with its labels before going on.
+
+Then join the renders and the composites in `packages/detection/src/training_data_synth_<date>/`. No script does this:
+
+- Copy the composite set's `dataset.yaml` into it.
+- In `train/` and `val/`, fill `images/` and `labels/` with symlinks to the files of `training_data_v9_synth` (prefix the names with `render_`) and of the composite set (prefix `comp_`).
+- Each image and its label need the same stem.
 
 ## 5. Build the training dataset
 
@@ -87,9 +107,11 @@ just train yolo26n.pt --data packages/detection/src/training_data_<date>/dataset
   --name aoe2_yolo_vN --cache ram
 ```
 
-On a rented GPU, tar the dataset, upload it with `packages/detection/src/training/train_yolo.py`, and run the same flags with `python train_yolo.py`. The RunPod scripts in `tmp/r1_optimizer_2x2/` automate pod creation, upload, polling, download and pod deletion; copy them and edit the run list and dataset hashes first (see [training](../detection/training.md#where-training-runs)). Keep the defaults (MuSGD, lr 0.01, 150 epochs, no early stop) unless the change is the experiment.
+On a rented GPU, tar the dataset, upload it with `packages/detection/src/training/train_yolo.py`, and run `python train_yolo.py --model yolo26n.pt` with the same flags. [Where training runs](../detection/training.md#where-training-runs) covers smaller uploads and the maintainer's RunPod scripts.
 
-Copy the final checkpoint to `packages/detection/src/inference/models/aoe2_yolo_vN.pt`. Use `last.pt`, not `best.pt`.
+Keep the defaults (MuSGD, lr 0.01, 150 epochs, no early stop) unless the change is the experiment.
+
+Copy the final checkpoint, `runs/aoe2_yolo_vN/weights/last.pt`, to `packages/detection/src/inference/models/aoe2_yolo_vN.pt`. Do not use `best.pt`: it was picked on a validation split too small to choose by.
 
 ## 7. Export
 
@@ -122,11 +144,21 @@ for m in aoe2_yolo_v12_nms736 aoe2_yolo_vN_nms736; do
 done
 ```
 
-Compare micro precision, recall and F1, per-class recall for villager, sheep, deer, boar, berry bush, town center and house, and the `fine_labels` ibex recall. Promote only a candidate that wins on the same frames. A frame that informed training or threshold choice cannot stay in the test set; if one did, label a fresh test batch.
+Compare:
+
+- micro precision, recall and F1
+- recall per class for villager, sheep, deer, boar, berry bush, town center and house
+- ibex recall, under `fine_labels`
+
+Promote only a candidate that wins on the same frames. A frame that informed training or threshold choice cannot stay in the test set; if one did, label a fresh test batch.
 
 ## 9. Register
 
-Update `packages/detection/registry/aoe2-entity-detector/` (`README.md`, `EVALUATION.md`, `evaluation.json` from step 8, `inference-contract.json` with the model, checkpoint and class-schema SHA-256) and publish `model.onnx`, `model.pt` and `classes.yaml` as a tagged version. Contents and rules are in [serving and evaluation](../detection/serving-and-evaluation.md).
+1. Update `packages/detection/registry/aoe2-entity-detector/`: `README.md`, `EVALUATION.md`, `evaluation.json` from step 8, and `inference-contract.json` with the SHA-256 of the model, checkpoint and class schema.
+2. Commit those files.
+3. Publish them to the Hugging Face repository with `model.onnx`, `model.pt` and `classes.yaml`, as a tagged version.
+
+[Model registry](../detection/serving-and-evaluation.md#model-registry) lists what each file holds.
 
 ## 10. Deploy
 

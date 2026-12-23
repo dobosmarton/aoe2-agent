@@ -1,102 +1,65 @@
-# `gameplay-agent/` — Real-Game Agent + Scenario Runner
+# Gameplay agent (`gameplay-agent`)
 
-The Windows VM tier captures AoE2:DE screenshots, reads the HUD locally,
-detects entities, and issues mouse/keyboard input. TypeSafe chooses routine
-named actions; the actor enforces basic-economy deadlines and shared catalog
-feasibility. Strategic and bounded tactical calls use the configured provider.
-Automated replays test logic, not live Windows game effects.
+Plays the real game: it captures the AoE2: DE window on Windows or macOS, reads the HUD and detects entities locally, decides, and sends mouse and keyboard input. How it works is in the [agent overview](../../docs/agent/overview.md).
 
-## What's here
-
-```
-apps/agent/src/            # importable as `gameplay_agent`
-├── main.py                # CLI entry: `aoe2-agent`
-├── game_loop.py           # Real-game capture → detect → think → act cycle
-├── policy/                # Shared action catalog, fallback, and economy obligations
-├── villager_roles.py      # Villager job inference (what each detected villager is gathering)
-├── synth_game_loop.py     # Stripped-down loop arena uses (talks to WorldState, no pyautogui)
-├── executor.py            # Action dispatch + execution (pyautogui)
-├── models.py              # Pydantic action types (click, press, build, queue_villager, etc.)
-├── memory.py              # AgentMemory + working_memory + metrics snapshot
-├── memory_chain.py        # Cross-game persistent memory (loads + saves notes-to-self)
-├── goals.py               # Goal manager + alarm system + reward tracking
-├── entity_utils.py        # DetectedEntity formatting helpers
-├── resource_ocr.py        # Local resource-bar + idle-badge OCR (RapidOCR / template backend; replaced Claude vision)
-├── game_profile.py        # Validated roster and fixed 4v4 setup contract
-├── preflight.py           # Read-only live-window/HUD/selection qualification checks
-├── detection_phase.py     # YOLO call + ownership classification per loop iteration
-├── strategist_phase.py    # Periodic Sonnet text call (resources via local OCR) → goal updates
-├── turn_phases.py         # Glue between detection / strategist / executor per turn
-├── screen.py              # mss-based screenshot capture
-├── window.py              # AoE2 window detect + focus (pygetwindow optional)
-├── overlay.py             # Tkinter live overlay (optional)
-├── goal_logger.py         # Per-game goal/score TSV writer
-├── config.py              # Pydantic config from env vars
-├── providers/             # ExecutorProvider (executor) + StrategistProvider (text + local OCR)
-├── prompts/               # System prompts (core.md, hotkeys.md, strategist.md, ages/*.md)
-├── scenario_runner.py     # Production-path input-driven replay harness
-├── strategist_eval.py     # Standalone strategist evaluation harness
-└── scenarios/production/  # Input-driven replay fixtures
-```
-
-## Common entry points
+## Run it
 
 ```bash
-just agent                                       # Real game on Windows VM
-just agent --iterations 50
-
-# Copy the Windows or macOS example, fill the actual eight-player lobby
-# roster and exported hotkey/game-build details, then validate.
-uv run --no-sync python -m gameplay_agent.preflight --profile my-4v4-profile.json
-AOE2_GAME_PROFILE=my-4v4-profile.json just agent
-
-just eval-all                                    # Run every scenario fixture
-uv run --package gameplay-agent \
-    python -m gameplay_agent.scenario_runner \
-    apps/agent/src/scenarios/production/castle_imperial_army.yaml
+just agent                      # play until stopped
+just agent --iterations 50      # stop after 50 perception frames
+just eval-all                   # offline: replay every production scenario
+just eval apps/agent/src/scenarios/production/castle_imperial_army.yaml
 ```
 
-The [Windows](profiles/magyars_highland_4v4.example.json) and
-[macOS](profiles/magyars_highland_4v4.macos.example.json) examples are deliberately
-unqualified. The declared map is recorded for comparison but does not change
-gameplay or require verification; the screen reader cannot recognize a map name.
+A real game needs `AOE2_LLM_API_KEY`, `TYPESAFE_API_KEY` and detector weights or a detection server. First-time setup is in the [deployment runbook](../../docs/runbooks/deployment.md).
 
-**Choose a mostly green map** with a temperate or highland look, such as
-Highland. The object detector works best on grassland. On a snow map it missed
-sheep and trees and misread unexplored ground, and other terrain hasn't been
-checked.
-Recorded experiments with no profile or unverified roster, hotkeys, or ownership
-colors are invalid for scoring. Preflight exits nonzero until the window, HUD,
-selection, roster, hotkey, and ownership-color gates are satisfied. It
-checks geometry and screen readings without sending input; a human must verify
-hotkey effects and labeled team colors in the game before setting those flags.
-Without qualified ownership colors, non-blue units remain `unknown` and cannot
-trigger team alarms. The September 27 run was
-a four-player game, not the target 4v4 profile.
+Play on a mostly green map such as Highland. The detector works best on grassland: on a snow map it missed sheep and trees, and other terrain has not been checked.
 
-Input-dependent captures use a lightweight HUD read without age text OCR. A
-resource assignment requires a fresh detector view after the idle-villager
-camera jump; old screen coordinates cannot authorize the click. If that view
-has no safe target, the specific assignment is deferred so another eligible
-resource or infrastructure action can proceed.
+## Game profiles
 
-The screen-controlled 4v4 profile is not yet qualified as a playable game
-agent. Current tests cover HUD replay, selection guards, catalog feasibility,
-and scripted economic/age actions. They do not validate hover feedback,
-production queues, construction previews, minimap navigation, tactical control
-groups, or live binding effects. The Windows opening, sustained-play, and
-three-match gates remain required before claiming successful team play. Highland
-has water-separated terrain, but this profile does not yet qualify cross-river
-navigation or naval play; its first gate is the same land-opening economy.
+A profile records the lobby, the capture size and the hotkeys. It is required on macOS and for scored games, and optional otherwise.
 
-## Where to read more
+1. Copy the [Windows](profiles/magyars_highland_4v4.example.json) or [macOS](profiles/magyars_highland_4v4.macos.example.json) example and fill in the real roster.
+2. With the game open and a villager or the Town Center selected, run the preflight. It sends no clicks or keys, and exits 1 while a blocking check fails:
 
-- [Gameplay agent overview](../../docs/agent/overview.md), [decision loops](../../docs/agent/decision-loops.md) and [actions and execution](../../docs/agent/actions-and-execution.md): roles, the three loops, the action model.
-- [LLM providers](../../docs/agent/llm-providers.md) and [prompts and context](../../docs/agent/prompts-and-context.md): providers, prompts, what each role reads per turn.
-- [Autoresearch](../../docs/autoresearch/overview.md): uses this package's `game_loop` + `memory_chain` to drive prompt-mutation experiments.
+   ```bash
+   uv run --package gameplay-agent python -m gameplay_agent.preflight --profile my-profile.json
+   ```
+3. Set `AOE2_GAME_PROFILE=my-profile.json` and start the agent.
+
+Set the `roster_verified`, `hotkeys_verified` and `ownership_verified` flags only after checking those things in the game yourself. Without all three, a scored game is invalid.
+
+## Where things are
+
+Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
+
+| Path | Holds |
+|---|---|
+| `main.py`, `game_loop.py` | The `aoe2-agent` entry point; per-game setup and shutdown |
+| `loops/` | The perceive, act and deliberate loops, and the frame they share |
+| `policy/` | Action catalog, eligibility, civilizations, fallback, villager allocation |
+| `providers/` | LLM vendor adapters, strategist, executor, TypeSafe client, pricing |
+| `executor.py`, `targeting.py`, `placement_preview.py` | Carrying out actions, the action ledger, where to click |
+| `resource_ocr.py`, `help_panel.py`, `minimap.py` | Reading the HUD, the help panel and the minimap |
+| `detection_phase.py`, `tracking.py`, `temporal_entities.py` | Detection, ownership and tracking |
+| `capture.py`, `screen*.py`, `window*.py`, `keyboard_macos.py` | Capture, window and input per platform |
+| `goals.py`, `memory.py`, `memory_chain.py` | Goals and alarms, in-game memory, cross-game memory |
+| `prompts/` | `core.md`, `hotkeys.md`, `strategist.md` and one file per age |
+| `scenario_runner.py`, `scenarios/production/` | Offline replays |
+| `synth_game_loop.py` | The loop the synthetic arena uses instead of `game_loop.py` |
+
+## Limits
+
+Replays and tests cover decisions, ledger settlement and scripted input. They do not prove that a hotkey does the right thing in the live game, so a new binding still needs a smoke test there.
 
 ## Conventions
 
-- **Pure leaves only inside `core`.** Anything here can import from `core`, `detection`, or `evaluation` — never the reverse.
-- **Prompt files ship inside the wheel** via `package-data = ["prompts/**/*.md"]`. `PROMPTS_DIR = Path(__file__).parent.parent / "prompts"` resolves correctly in both editable and installed modes.
-- **Scenario fixtures live with their consumer.** `scenarios/production/*.yaml` ship inside this package; the scenario runner finds them via `Path(__file__).resolve().parent / "scenarios"`.
+- This package may import `core`, `detection` and `evaluation`. They never import it.
+- Prompts, scenarios and `policy/*.json` ship in the wheel through `package-data` in `pyproject.toml`.
+
+## Read more
+
+- [Decision loops](../../docs/agent/decision-loops.md)
+- [Actions and execution](../../docs/agent/actions-and-execution.md)
+- [LLM providers](../../docs/agent/llm-providers.md)
+- [Prompts and context](../../docs/agent/prompts-and-context.md)

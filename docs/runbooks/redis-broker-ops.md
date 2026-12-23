@@ -1,20 +1,21 @@
 # Redis broker operations
 
-Procedures for the compose Redis that backs `RedisStreamsBroker`. Run every command from the root of the agent repository, where `docker-compose.yml`, `.env` and the `justfile` are. How the broker uses Redis is in [event broker](../arena/event-broker.md).
+Use this to run the Redis that lets the web viewer show an arena run live, and to inspect, clean up or repair it. You only need Redis when `ARENA_BROKER_BACKEND=redis`; the default broker needs no services. How the broker uses Redis is in [event broker](../arena/event-broker.md).
+
+Run every command from the repository root, where `docker-compose.yml`, `.env` and the `justfile` are.
 
 ## Start Redis
 
-1. Set `REDIS_PASSWORD` in `.env` (`.env.example` has it under "Synthetic Arena: Redis"). Use a hex password, because `make_broker()` puts the password into a URL without escaping:
+1. Set `REDIS_PASSWORD` in `.env`. Use a hex password, because `make_broker()` puts the password into a URL without escaping:
 
    ```bash
    openssl rand -hex 24
    ```
 
-2. Start Redis alone, or the whole stack:
+2. Start it. The broker needs no other service:
 
    ```bash
    docker compose up -d redis
-   just arena-infra-up          # docker compose up -d --wait, every service
    ```
 
 3. Check it is healthy. The healthcheck runs `redis-cli -a $REDIS_PASSWORD ping` every 5 s with 10 retries.
@@ -23,7 +24,7 @@ Procedures for the compose Redis that backs `RedisStreamsBroker`. Run every comm
    docker compose ps redis
    ```
 
-Redis runs with `--appendonly yes` and `--maxmemory-policy noeviction` on the `redis-data` volume, with no memory limit. `just arena-infra-nuke` (`docker compose down -v`) deletes the volume along with every other volume in the stack.
+Redis runs with `--appendonly yes` and `--maxmemory-policy noeviction` on the `redis-data` volume, with no memory limit.
 
 ## Reach Redis from the host
 
@@ -37,6 +38,39 @@ services:
 ```
 
 Apply it with `docker compose up -d redis`. `docker-compose.ci.yml` has the same mapping, but it also puts every volume on tmpfs. To use a Redis outside the stack, set `REDIS_URL` instead.
+
+## Start the full stack (optional)
+
+`just arena-infra-up` starts every service in `docker-compose.yml`: Redis, Langfuse with its databases, and an OpenTelemetry collector. No code in this repository sends traces to Langfuse or the collector yet, so most work does not need it. The services are listed in [the arena overview](../arena/overview.md).
+
+1. Have Docker running and about 10 GB of disk free for images and volumes.
+2. Generate the secrets, add them to `.env`, and set `MINIO_ROOT_USER` to a name of your choice:
+
+   ```bash
+   {
+     echo "LANGFUSE_SALT=$(openssl rand -base64 32)"
+     echo "LANGFUSE_NEXTAUTH_SECRET=$(openssl rand -base64 32)"
+     echo "LANGFUSE_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+     echo "LANGFUSE_DB_PASSWORD=$(openssl rand -hex 24)"
+     echo "CLICKHOUSE_PASSWORD=$(openssl rand -hex 24)"
+     echo "REDIS_PASSWORD=$(openssl rand -hex 24)"
+     echo "MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)"
+   }
+   ```
+
+   `LANGFUSE_ENCRYPTION_KEY` must be 32 bytes in hex.
+3. Start and check it:
+
+   ```bash
+   just arena-infra-up          # docker compose up -d --wait
+   just arena-infra-status
+   ```
+
+Langfuse is then at <http://localhost:3000> and the MinIO console at <http://localhost:9001>. The collector shows no health status, because its image has no shell to run a check with.
+
+`just arena-infra-down` stops the stack. `just arena-infra-nuke` also deletes every volume, Redis included.
+
+> The stack is a fresh Langfuse v4 deployment. If you ran the older v3 stack, either delete its data with `just arena-infra-nuke`, or keep it by following the [v3 to v4 migration guide](https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4).
 
 ## Point the arena at it
 
@@ -107,6 +141,9 @@ A run's events are already in its DuckDB file once the CLI has exited, so nothin
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `dial unix .../docker.sock: no such file or directory` | Docker is not running | Start Docker Desktop or OrbStack (`orb start`) |
+| A pull fails with `unexpected EOF`, or `failed to register layer: ... file exists` | Often a full disk, which can leave broken image layers behind | Check `df -h`, run `docker image prune -a -f`, restart Docker and retry. If it persists, reset Docker's data, which deletes every image and volume |
+| `dependency failed to start: container ... is unhealthy` | A service or its healthcheck is failing | `docker logs <container>`, then `docker inspect <container> --format '{{json .State.Health}}'` |
 | `ConnectionError` connecting to `localhost:6379` | Redis is not running, or its port is not published | `docker compose ps redis`; add the override from [Reach Redis from the host](#reach-redis-from-the-host) |
 | `AuthenticationError` on the first publish | `REDIS_PASSWORD` is not in the process environment, so the URL has no password | Run through `just`, or `set -a; . ./.env; set +a` first, or set `REDIS_URL` |
 | `ValueError: Port could not be cast to integer value` when the broker is built | The password contains `/`, `#` or `?`, which end the host part of the auto-built URL (a `%` instead corrupts the password and gives `AuthenticationError`) | Use a hex password, or set `REDIS_URL` with the password percent-encoded |

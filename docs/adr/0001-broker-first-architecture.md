@@ -1,5 +1,7 @@
 # ADR 0001: broker-first event architecture
 
+**In one sentence:** producers publish events to a broker and every reader, including the DuckDB log, is a consumer of it, so nobody reads a file that is still being written.
+
 Status: accepted.
 
 ## Context

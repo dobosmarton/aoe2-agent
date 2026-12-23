@@ -1,6 +1,6 @@
 # Glossary
 
-Terms used across the wiki, with the page that explains each one.
+Terms used across the documentation, with the page that explains each one. Jump to [gameplay agent](#gameplay-agent), [detection](#detection), or [arena, web and autoresearch](#arena-web-and-autoresearch).
 
 ## Gameplay agent
 
@@ -9,6 +9,7 @@ Terms used across the wiki, with the page that explains each one.
 | ActionLedger | Per-game record of HUD baselines, pending commitments, reservations and settled outcomes, kept in `apps/agent/src/executor.py`. | [Actions and execution](agent/actions-and-execution.md) |
 | ActionOutcome | One ledger record, with status pending, purchased, confirmed, failed, uncertain or cancelled. | [Actions and execution](agent/actions-and-execution.md) |
 | Allocation focus | TypeSafe's `balanced`, `food`, `wood`, `gold` or `stone` choice. At confidence 0.65 or above it adds one villager slot to the per-age mix. | [Decision loops](agent/decision-loops.md) |
+| Army attack | The `attack_<colour>` catalog actions, which send idle soldiers to an enemy's largest group on the minimap. Offered only when the HUD shows soldiers, none are known to be busy, and that enemy shows on the minimap. | [Decision loops](agent/decision-loops.md) |
 | camera_revision | Ledger counter bumped by camera inputs and by detected pans or resets. A box from another revision cannot be clicked. | [Perception](agent/perception.md) |
 | capture_id | Increasing number of a native capture within one `GameSource`. Boxes and HUD readings each record the capture they came from. | [Perception](agent/perception.md) |
 | ChatWire | The protocol each LLM vendor adapter implements. It holds every vendor detail and no game logic. | [LLM providers](agent/llm-providers.md) |
@@ -16,10 +17,11 @@ Terms used across the wiki, with the page that explains each one.
 | Deterministic fallback | `select_fallback`, the ordered preferences the actor uses when TypeSafe advice times out, fails or is rejected. When it would only `wait`, TypeSafe's low-confidence pick runs instead. | [Decision loops](agent/decision-loops.md) |
 | EntitySnapshot | Immutable published entity: track ID, smoothed and raw label, class agreement, box and capture stamps. | [Perception](agent/perception.md) |
 | Feasible catalog | The `ActionSpec` entries in `apps/agent/src/policy/catalog.py`, filtered by `eligible()` against the current `PolicyState`. | [Decision loops](agent/decision-loops.md) |
-| Footprint | A building's ground in frame pixels, its edge in tiles scaled from the detected Town Center's width (4 tiles). Placement ranks a spot whose footprint overlaps a building, tree or mine below every clear one. | [Actions and execution](agent/actions-and-execution.md) |
+| Footprint | A building's ground in frame pixels, its edge in tiles scaled from the detected Town Center's width (4 tiles). Placement leaves out a spot whose footprint overlaps a building, tree or mine while free ground exists. | [Actions and execution](agent/actions-and-execution.md) |
 | FramePipe | Single-writer channel from the perception loop to the act and deliberate loops. It holds the latest `Perception` and wakes waiters on each publication. | [Perception](agent/perception.md) |
 | Input revision | Ledger counter bumped by every input. A decision computed from an older frame is discarded. | [Actions and execution](agent/actions-and-execution.md) |
 | Memory | A Markdown rule in `apps/agent/memories/NNN_title.md`, written after a game by `MemoryChain` and loaded into the executor's cached system prompt. | [Prompts and context](agent/prompts-and-context.md) |
+| Minimap reading | Each player's groups of colour on the minimap (`apps/agent/src/minimap.py`). It tells the agent where enemies are and how much of them is left. | [Perception](agent/perception.md) |
 | Obligation | Idle-worker or Town Center production work that `AgentController` forces once it has been observable for 5 s. TypeSafe cannot decline it. | [Decision loops](agent/decision-loops.md) |
 | Perception | The frozen frame the loops share: screenshot, entities, HUD readings and separate spatial and HUD capture IDs, versions and times. | [Perception](agent/perception.md) |
 | Placement preview | The game's drawing of the building on the cursor, red where it cannot go. The agent hovers up to 8 spots and clicks the first one whose preview is drawn and not red (`apps/agent/src/placement_preview.py`). | [Actions and execution](agent/actions-and-execution.md) |
@@ -41,7 +43,7 @@ Terms used across the wiki, with the page that explains each one.
 |---|---|---|
 | Checked sidecar | An X-AnyLabeling per-image JSON with `checked: true`, accepted as review evidence. | [Labeling](detection/labeling.md) |
 | Composite | A real frame with game sprites pasted onto it at real screen scale (`training/generate_composites.py`). | [Training](detection/training.md) |
-| detector_busy | The detection server's 503 reply while an inference is running. The agent discards that frame. | [Serving and evaluation](detection/serving-and-evaluation.md) |
+| detector_busy | The detection server's 503 reply while an inference is running. The agent discards that frame. | [Detector accuracy and serving](detection/serving-and-evaluation.md) |
 | Independent test set | 40 frames from 10 agent sessions that no training manifest uses, built by `labeling/build_test_set.py`. | [Labeling](detection/labeling.md) |
 | IoU | Intersection over union of two boxes, used for NMS, matching and accuracy. | [YOLO primer](appendix/01-yolo-and-object-detection.md) |
 | Label alias | A reviewer label finer than a class that trains as an existing class, such as ibex as deer. | [Labeling](detection/labeling.md) |

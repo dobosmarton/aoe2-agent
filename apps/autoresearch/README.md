@@ -1,59 +1,45 @@
-# `autoresearch/` — Prompt Optimization Loop
+# Autoresearch (`autoresearch`)
 
-LLM-driven evolution of `prompts/system.md` against real-game evidence. Inspired by [Karpathy's autoresearch](https://github.com/karpathy/autoresearch): modify → evaluate → keep/revert → repeat.
+Plays real games with the agent, scores them and keeps a ledger. A merge gate checks that ledger, and a tournament loop, inspired by [Karpathy's autoresearch](https://github.com/karpathy/autoresearch), is meant to evolve prompts against the scores.
 
-## What's here
+## Commands
 
-```
-packages/autoresearch/src/
-├── orchestrator.py        # Main loop: mutate → run → score → accept/revert → log
-├── prompt_mutator.py      # LLM-driven prompt edits with protected-section guards
-├── game_runner.py         # Wraps gameplay_agent.game_loop, adds metrics + memory extraction
-├── metrics.py             # Composite GameScore (survival/pop/age/economy/action-success)
-├── experiment_log.py      # TSV ledger at experiments/results.tsv
-├── json_utils.py          # extract_json_object — tolerant LLM-output parser
-└── config.yaml            # Scoring weights + loop toggles
-```
-
-Note: `memory_chain.py` was relocated to `gameplay-agent` since it's runtime-agent
-code (loads cross-game memories into the executor's context, extracts new ones
-after a game finishes). Autoresearch's orchestrator imports it from there.
-
-## Common commands
+Start a game yourself first; nothing here launches AoE2.
 
 ```bash
-# One-off manual game with metrics + memory extraction (logged as a manual entry)
-uv run --package autoresearch python -m autoresearch.game_runner \
-    --time-budget 600 --description "baseline"
-
-# Full prompt loop (prompts you to start each game manually)
-just autoresearch --max-experiments 5 --time-budget 1200
-
-# Same loop, no baseline game
-just autoresearch --no-baseline
+just experiment "what changed" --time-budget 1200   # play one game, add one ledger row
+just experiment-gate                                 # pass only if HEAD has a valid scored game
+just autoresearch --max-experiments 5                # prompt tournaments (see the warning)
 ```
 
-Each accepted change is a git commit on the main repo (`[autoresearch] <id>: <description>`). Each rejected change is reverted via `git checkout -- prompts/system.md` and committed as `[autoresearch] revert: prompt change rejected`. Run history is in `experiments/results.tsv` (not source-controlled; per-machine state).
+A scored game needs a working detector and a [game profile](../agent/README.md#game-profiles) with all three flags verified. The full procedure is in [record a scored game](../../docs/runbooks/baseline-experiments.md).
 
-## Reading order
+> **Warning:** `just autoresearch` does not work today. `prompt_mutator.py` edits `apps/autoresearch/prompts/system.md`, which does not exist; the agent's prompts are in `apps/agent/src/prompts/`. [The tournament](../../docs/autoresearch/overview.md#the-tournament) has the details.
 
-- [Autoresearch overview](../../docs/autoresearch/overview.md): the loop and the scoring composite.
-- [Mutation and memory](../../docs/autoresearch/mutation-and-memory.md): mutator + memory-chain internals.
+## Code
 
-## When to use this vs `arena rank`
+| File in `apps/autoresearch/src/` | Holds |
+|---|---|
+| `game_runner.py` | Plays one game, scores it, saves memories and a trace |
+| `metrics.py` | `GameScore` and its weights |
+| `experiment_log.py`, `experiment_gate.py` | The ledger, `experiments/results.tsv`, and the merge gate |
+| `orchestrator.py`, `pareto.py` | The tournament and its Pareto frontier |
+| `prompt_mutator.py` | Model-proposed prompt edits, with protected sections |
+| `trace.py` | Short per-game traces for the mutator |
+| `config.yaml` | Not read by any code; settings come from CLI flags and constants |
 
-| | Arena rank | Autoresearch |
+The ledger is ignored by git and stays on the machine that played the games. Cross-game memory (`memory_chain.py`) lives in `gameplay-agent`.
+
+## Autoresearch or the arena?
+
+| | `just arena-rank` | Autoresearch |
 |---|---|---|
-| What it changes | A static set of profile variants you authored | The prompt itself, evolved over runs |
-| Runs against | Synthetic AoE2-lite world | Real AoE2 on the Windows VM |
-| Cost / experiment | ~$0.01 / variant / round | $1–$5 (20-min game) |
-| Statistical guarantee | Bradley-Terry CIs at 95% | Single-sample greedy accept/reject |
-| Auditability | DuckDB event log | Git commits + TSV ledger + memory files |
+| World | Synthetic economy | Real AoE2 |
+| Compares | Profiles you wrote | Commits, or proposed prompt edits |
+| Evidence | Many games, 95% intervals | A few games, no intervals |
+| Needs | An API key | The game, a detector and someone to start each match |
 
-Complementary, not interchangeable.
+## Read more
 
-## Notes for contributors
-
-- The mutator has hard constraints baked into its system prompt — don't loosen them without thinking about reversibility. The `PROTECTED_SECTIONS` list in `prompt_mutator.py` is the second line of defence.
-- `memories/*.md` files are human-reviewable by design. If a memory is bad advice, delete the file.
-- `EXTRACTION_SYSTEM` in `memory_chain.py` demands first-person imperative voice — if you tweak it, keep that property; the agent's downstream context assembly assumes it.
+- [Autoresearch overview](../../docs/autoresearch/overview.md): scoring, ledger, gate and tournament
+- [Mutation and memory](../../docs/autoresearch/mutation-and-memory.md)

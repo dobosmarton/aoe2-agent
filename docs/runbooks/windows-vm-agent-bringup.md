@@ -1,13 +1,12 @@
-# Windows VM agent bring-up
+# Start the agent on the Windows VM
 
-The everyday procedure for starting the agent on a VM that is already set up: the game and agent in the Windows VM, the detection server on the macOS host. First-time setup is in [deployment](./deployment.md).
+Use this each time you start the agent on a Windows VM that is already set up. You end with the agent playing in the VM and the detection server running on the Mac. First-time setup is in [deployment](./deployment.md). If the start fails, go to [Symptoms](#symptoms).
 
-## Fast path
+## Start the server, then the agent
 
-On the Mac:
+Run these from the repository checkout on each machine. On the Mac:
 
 ```bash
-cd aoe2-llm-arena/agent
 just server --model packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
 ```
 
@@ -16,7 +15,6 @@ The VM-facing address can change between sessions. If the VM cannot reach the se
 On the VM, in Command Prompt:
 
 ```cmd
-cd %USERPROFILE%\aoe2-llm-arena\agent
 curl http://<host-ip>:8420/health
 ```
 
@@ -36,7 +34,14 @@ The start worked when the log shows `detector_initialized mode=remote`, `game_lo
 just experiment "what changed since the last row"
 ```
 
-It takes `--time-budget SECONDS`, `--max-iterations N` (perception frames) and `--overlay`. Its detector has no local fallback, so a detection outage ends the game with `detector_unavailable`. Unless `AOE2_GAME_PROFILE` names a profile with the roster, hotkeys and ownership colours verified, the runner logs `recorded_profile_unqualified` and exits with "Run invalid for scoring". Leave `AOE2_SAVE_SCREENSHOTS` on: the frames saved under `logs/screenshots/` are what `scripts/calibrate_resource_bar.py` builds a HUD calibration from. Drop `--overlay` for timed runs. The ledger and scoring are in [baseline experiments](./baseline-experiments.md) and [autoresearch](../autoresearch/overview.md).
+It takes `--time-budget SECONDS`, `--max-iterations N` (perception frames) and `--overlay`. Before you record:
+
+- **Verify the profile.** Unless `AOE2_GAME_PROFILE` names a profile with the roster, hotkeys and ownership colours verified, the runner logs `recorded_profile_unqualified` and exits with "Run invalid for scoring".
+- **Keep the detection server up.** This runner has no local fallback, so an outage ends the game with `detector_unavailable`.
+- **Leave `AOE2_SAVE_SCREENSHOTS` on.** `scripts/calibrate_resource_bar.py` builds HUD calibrations from the frames in `logs/screenshots/`.
+- **Drop `--overlay`** for timed runs.
+
+The full procedure is in [record a scored game](./baseline-experiments.md); scoring is in [autoresearch](../autoresearch/overview.md).
 
 ## Symptoms
 
@@ -51,7 +56,7 @@ It takes `--time-budget SECONDS`, `--max-iterations N` (perception frames) and `
 | `ocr_autodetect` on every HUD read, or `ocr_no_calibration_autodetect_failed` | The capture size has no calibration; only 3024x1672, 3024x1898 and 3024x1964 ship one | Size the game area to 3024x1672, or build a calibration from saved frames with `scripts/calibrate_resource_bar.py` |
 | `tracker_native_unavailable` | `screentrack` is not installed, usually because the venv uses ARM64 Python | Recreate the venv on x64 Python 3.11: `uv sync --python <x64 python.exe>` |
 | `warning: Using incompatible environment (.venv) due to --no-sync` | `--no-sync` reused a venv built for another Python; the repo pins 3.11 | Drop `--no-sync`, or run `uv sync` first |
-| Every executor call logs `llm_api_error` with a 400 response | `AOE2_TEMPERATURE` is set while the wire serves `gpt-5.6`, which accepts only its default | Unset `AOE2_TEMPERATURE` |
+| Every executor call logs `llm_api_error` with a 400 response | `AOE2_TEMPERATURE` is set and the model accepts only its default, as the `gpt-5.6` models do | Unset `AOE2_TEMPERATURE` |
 | `policy_advice_outcome status=timed_out reason=provider_timeout` on most frames | TypeSafe answers slower than `AOE2_POLICY_TIMEOUT` (2.0 s); the fallback picks every action | Check the VM's network, or raise `AOE2_POLICY_TIMEOUT` |
 | `game_profile_unusable` | The profile's `platform` does not match the machine | Use a profile with `"platform": "windows"` |
 | `api_cost` reports $0.00 and `pricing_unknown_model` appears | The model name is missing from `apps/agent/src/providers/pricing.py` | Add the exact name there ([LLM providers](../agent/llm-providers.md#cost-accounting)) |
