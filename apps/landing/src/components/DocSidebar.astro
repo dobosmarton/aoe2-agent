@@ -1,5 +1,5 @@
 ---
-import { SECTIONS } from "@/lib/taxonomy";
+import { DOCS_HOME, REFERENCE_GROUPS, SECTIONS } from "@/lib/taxonomy";
 import { BracketLabel } from "@/components/ui/frame";
 
 interface Props {
@@ -9,57 +9,23 @@ interface Props {
 
 const { currentSlug } = Astro.props;
 
-const referenceGroups = [
-  {
-    label: "Runbooks",
-    items: [
-      { href: "/docs/runbooks/deployment", label: "Deployment" },
-      { href: "/docs/runbooks/windows-vm-agent-bringup", label: "Windows VM agent bring-up" },
-      { href: "/docs/runbooks/retrain-detector", label: "Retrain the detector" },
-      { href: "/docs/runbooks/baseline-experiments", label: "Baseline experiments" },
-      { href: "/docs/runbooks/redis-broker-ops", label: "Redis broker operations" },
-      { href: "/docs/runbooks/switching-broker-backend", label: "Switching the broker backend" },
-      { href: "/docs/runbooks/debug-stuck-fork", label: "Debugging a stuck fork" },
-    ],
-  },
-  {
-    label: "Decisions",
-    items: [
-      { href: "/docs/adr/0001-broker-first-architecture", label: "0001 Broker-first event architecture" },
-      { href: "/docs/adr/0002-redis-streams-for-cross-process", label: "0002 Redis Streams for cross-process events" },
-      { href: "/docs/adr/0003-basedpyright", label: "0003 basedpyright" },
-      { href: "/docs/adr/0004-bradley-terry-ranking", label: "0004 Bradley-Terry ranking" },
-      { href: "/docs/adr/0005-arena-ui-stack", label: "0005 Arena UI stack" },
-    ],
-  },
-  {
-    label: "Appendix",
-    items: [
-      {
-        href: "/docs/appendix/01-yolo-and-object-detection",
-        label: "A · YOLO and object detection",
-      },
-      {
-        href: "/docs/appendix/02-event-brokers-and-redis-streams",
-        label: "B · Event brokers and Redis Streams",
-      },
-      {
-        href: "/docs/appendix/03-bradley-terry-and-bootstrap",
-        label: "C · Bradley-Terry and the bootstrap",
-      },
-    ],
-  },
-  {
-    label: "Reference",
-    items: [
-      { href: "/docs/index", label: "Documentation index" },
-      { href: "/docs/glossary", label: "Glossary" },
-    ],
-  },
+const linkClass = (isActive: boolean): string[] => [
+  "-ml-px block border-l-2 py-1 pr-2 pl-3 leading-snug transition-colors",
+  isActive
+    ? "border-accent-foreground font-medium text-foreground"
+    : "border-transparent text-muted-foreground hover:text-foreground",
 ];
+
 ---
 
 <nav class="space-y-8 text-sm" aria-label="Documentation navigation">
+  <a
+    href={DOCS_HOME}
+    aria-current={currentSlug === "index" ? "page" : undefined}
+    class="block font-heading font-bold text-foreground hover:text-accent-foreground aria-[current=page]:text-accent-foreground"
+  >
+    All docs
+  </a>
   <div>
     <BracketLabel className="mb-3 block">Guide</BracketLabel>
     <ol class="space-y-4">
@@ -71,17 +37,14 @@ const referenceGroups = [
               {section.pages.map((page) => {
                 const slug = `${section.id}/${page.slug}`;
                 const isActive = currentSlug === slug;
+
                 return (
                   <li>
                     <a
                       href={`/docs/${slug}`}
                       title={page.blurb}
-                      class:list={[
-                        "-ml-px block border-l-2 py-1 pr-2 pl-3 leading-snug transition-colors",
-                        isActive
-                          ? "border-accent-foreground font-medium text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground",
-                      ]}
+                      aria-current={isActive ? "page" : undefined}
+                      class:list={linkClass(isActive)}
                     >
                       {page.title}
                     </a>
@@ -95,20 +58,21 @@ const referenceGroups = [
     </ol>
   </div>
   {
-    referenceGroups.map((group) => (
+    REFERENCE_GROUPS.map((group) => (
       <div>
-        <BracketLabel className="mb-3 block">{group.label}</BracketLabel>
+        <BracketLabel className="mb-3 block">{group.title}</BracketLabel>
         <ul class="border-l border-foreground/10">
-          {group.items.map((item) => (
-            <li>
-              <a
-                href={item.href}
-                class="-ml-px block border-l-2 border-transparent py-1 pr-2 pl-3 leading-snug text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {item.label}
-              </a>
-            </li>
-          ))}
+          {group.pages.map((page) => {
+            const isActive = currentSlug === page.slug;
+
+            return (
+              <li>
+                <a href={`/docs/${page.slug}`} aria-current={isActive ? "page" : undefined} class:list={linkClass(isActive)}>
+                  {page.title}
+                </a>
+              </li>
+            );
+          })}
         </ul>
       </div>
     ))

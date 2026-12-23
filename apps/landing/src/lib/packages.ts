@@ -1,8 +1,7 @@
 /**
  * Static manifest of the nine Python members of the uv workspace (apps/* and
  * packages/*, listed in the root pyproject.toml). Each entry powers a card in
- * <PackageMap />. Keep in sync with each member's pyproject.toml and the
- * repository layout table in docs/agent/overview.md.
+ * <PackageMap />. Keep in sync with each member's pyproject.toml.
  */
 
 import type { SectionId } from "./taxonomy";
@@ -106,7 +105,7 @@ export const PACKAGES: PackageInfo[] = [
     id: "autoresearch",
     title: "autoresearch",
     blurb:
-      "Plays and scores real games, keeps the experiment ledger and merge gate, and runs prompt tournaments.",
+      "Plays and scores real games and keeps the experiment ledger and merge gate. The prompt tournament does not run yet.",
     path: "apps/autoresearch",
     doc: "autoresearch/overview",
     dependsOn: ["core", "gameplay-agent"],

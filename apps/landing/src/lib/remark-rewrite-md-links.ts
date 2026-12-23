@@ -54,7 +54,8 @@ export const remarkRewriteMdLinks: Plugin<[], Root> = () => {
       const relative = resolved.slice(docsIdx + docsMarker.length);
       const slug = relative.replace(/\\/g, "/").replace(/\.md$/i, "");
 
-      node.url = `/docs/${slug}${anchor}`;
+      // docs/index.md is served at /docs itself.
+      node.url = slug === "index" ? `/docs${anchor}` : `/docs/${slug}${anchor}`;
     });
   };
 };

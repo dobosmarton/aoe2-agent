@@ -8,7 +8,7 @@
 // draw that shot (data-placed), and the scene fades in over it once it draws (data-ready).
 import { ArrowRight } from "lucide-react";
 
-import { FIRST_PAGE } from "@/lib/taxonomy";
+import { DOCS_HOME } from "@/lib/taxonomy";
 import { ACTION_INPUT, CHAPTERS } from "./chapters";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -69,10 +69,10 @@ const pad = (n: number): string => String(n).padStart(2, "0");
           input does the rest. Scroll to follow one turn from a recorded game.
         </p>
         <div class="wt-ctas">
-          <a href={`/docs/${FIRST_PAGE.fullSlug}`} class="wt-btn wt-btn-primary">
-            Start reading <ArrowRight className="h-4 w-4" />
+          <a href="#highlights" class="wt-btn wt-btn-primary">
+            See the highlights <ArrowRight className="h-4 w-4" />
           </a>
-          <a href="#wt-capture" class="wt-btn">Follow one turn</a>
+          <a href={DOCS_HOME} class="wt-btn">Read the docs</a>
         </div>
       </div>
       <p class="wt-scroll-hint" aria-hidden="true">Scroll</p>

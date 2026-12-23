@@ -6,26 +6,70 @@ import { ArenaScreenshots } from "@/components/figures/ArenaScreenshots.tsx";
 import DetectionFrame from "@/components/figures/DetectionFrame.astro";
 import Walkthrough from "@/components/walkthrough/Walkthrough.astro";
 import { DotPlot } from "@/components/charts/DotPlot.tsx";
-import { CellFooter, SectionLabel, cellClass } from "@/components/ui/frame";
+import { SectionLabel, cellClass } from "@/components/ui/frame";
 import { getCollection } from "astro:content";
-import { getPage } from "@/lib/taxonomy";
+import { readMinutes } from "@/lib/read-time";
+import { getPage, REFERENCE_GROUPS } from "@/lib/taxonomy";
 import { ArrowRight } from "lucide-react";
 
-// The page opens with one agent turn as a scroll-driven scene (Walkthrough), then what
-// the detector finds and its test results, the synthetic arena, reading paths, and last
-// the developer part: how to run it and the workspace.
+// The page opens with one agent turn as a scroll-driven scene (Walkthrough), then the
+// highlights, what the detector finds and its test results, the synthetic arena, reading
+// paths, and last the developer part: how to run it and the workspace.
+
+type Highlight = { title: string; body: string; href: string; link: string };
+
+// The ideas worth knowing if you read nothing else. Facts follow the "In short" list of
+// the linked page.
+const HIGHLIGHTS: Highlight[] = [
+  {
+    title: "The models read text, not screenshots",
+    body: "A detector and local text recognition turn each frame into a list of objects and resources. The three models that decide never get an image.",
+    href: "/docs/agent/perception",
+    link: "Perception",
+  },
+  {
+    title: "Slow models never stall the game",
+    body: "Perceiving, acting and deliberating run as separate loops. If the policy takes longer than 2 s, fixed rules pick the action instead.",
+    href: "/docs/agent/decision-loops",
+    link: "Decision loops",
+  },
+  {
+    title: "Code decides what is possible",
+    body: "The policy model picks from a list of actions that the newest frame allows. It cannot invent one, and its choice is checked again before input.",
+    href: "/docs/agent/decision-loops",
+    link: "Decision loops",
+  },
+  {
+    title: "A purchase counts when the screen shows it",
+    body: "Every purchase stays pending in a ledger until a later reading of the resources confirms it. Failures go back to the models.",
+    href: "/docs/agent/actions-and-execution#action-ledger-and-reconciliation",
+    link: "Action ledger",
+  },
+  {
+    title: "A detector trained for this game",
+    body: "93% of what it reports is right, and it finds 82% of the objects a person labelled, on early Dark Age frames it never trained on.",
+    href: "/docs/detection/serving-and-evaluation",
+    link: "Detector accuracy",
+  },
+  {
+    title: "Prompts are compared without the game",
+    body: "A synthetic arena plays prompt and model variants in a small simulated economy and ranks them with confidence intervals.",
+    href: "/docs/arena/ranking",
+    link: "Ranking",
+  },
+];
 
 // Reading paths: short routes through the docs for readers who do not want to read
 // every section in order. Page titles come from taxonomy.ts.
 const READING_PATHS = [
   {
-    title: "15-minute tour",
-    description: "The whole system in one sitting: how the agent decides, what it sees, and how the arena compares variants.",
+    title: "Short tour",
+    description: "The whole system in one sitting: the agent, its eyes, and the arena.",
     pages: ["agent/overview", "detection/detector", "arena/overview"],
   },
   {
     title: "LLM-agent design",
-    description: "The strategist, policy and executor split, the provider wires, prompts and context, and prompt evolution scored on real games.",
+    description: "How three models share the decisions, what each one reads, and how prompts are scored.",
     pages: [
       "agent/overview",
       "agent/decision-loops",
@@ -37,7 +81,7 @@ const READING_PATHS = [
   },
   {
     title: "Computer vision",
-    description: "The YOLO26n detector and its 65 classes, serving and evaluation, training data, labeling and sprite extraction.",
+    description: "The YOLO26n detector: accuracy, serving, training data and labels.",
     pages: [
       "detection/detector",
       "detection/serving-and-evaluation",
@@ -48,7 +92,7 @@ const READING_PATHS = [
   },
   {
     title: "Arena infrastructure",
-    description: "The event broker, the DuckDB event log, Bradley-Terry ranking, the world sim, the API and the run viewer.",
+    description: "The simulated economy, the event log, the ranking and the run viewer.",
     pages: [
       "arena/overview",
       "arena/event-broker",
@@ -61,18 +105,24 @@ const READING_PATHS = [
   },
 ];
 
-const QUICK_START = `# Python workspace and the two frontend apps
-uv sync
-bun install
+// Needs uv and just, no API key and no game.
+const QUICK_START = `git clone https://github.com/dobosmarton/aoe2-agent.git
+cd aoe2-agent
+just install
 
-# Detection server on the macOS host
-just server --model packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
+# Replay a scripted game through the real decision and execution code
+just eval-all
 
-# The agent: stop after 20 perception frames
-just agent --iterations 20`;
+# Run the synthetic arena with a mock model
+just arena-smoke`;
 
-// Release v12 on the independent test set (packages/detection/registry/aoe2-entity-detector/
-// evaluation.json): the ten classes with the most labelled boxes.
+// The recorded games: one row each, `age` 0.33 is the Feudal Age.
+const BASELINE_URL = "https://github.com/dobosmarton/aoe2-agent/blob/main/apps/agent/knowledge/seed/baseline.tsv";
+
+// Release v12 on the independent test set: the ten classes with the most labelled boxes.
+// The copy under packages/detection/registry still describes v9; the source is the
+// release itself.
+const EVALUATION_URL = "https://huggingface.co/martondobos/aoe2-entity-detector/blob/v12/evaluation.json";
 const DETECTOR_ROWS = [
   { row: "tree (405)", precision: 0.978, recall: 0.877 },
   { row: "villager (335)", precision: 0.854, recall: 0.8 },
@@ -87,17 +137,24 @@ const DETECTOR_ROWS = [
 ];
 
 const docs = await getCollection("docs");
-const runbooks = docs.filter((doc) => doc.id.startsWith("runbooks/")).sort((a, b) => a.id.localeCompare(b.id));
+const bodies = new Map(docs.map((doc) => [doc.id, doc.body ?? ""]));
 
-const runbookTitle = (id: string): string => {
-  const name = id.split("/").pop()?.replace(/\.md$/, "").replace(/^\d+-/, "").replace(/-/g, " ") ?? id;
+type PathPage = { href: string; title: string; minutes: number };
 
-  return name.charAt(0).toUpperCase() + name.slice(1);
+// An "Overview" alone says nothing in a list of pages: name its section as well.
+const pathPage = (slug: string): PathPage => {
+  const entry = getPage(slug);
+  const title = entry?.page.title === "Overview" ? `${entry.section.title}: overview` : (entry?.page.title ?? slug);
+
+  return { href: `/docs/${slug}`, title, minutes: readMinutes(bodies.get(slug) ?? "") };
 };
+
+const runbooks = REFERENCE_GROUPS.find((group) => group.title === "Runbooks")?.pages ?? [];
 
 const section = "mx-auto max-w-6xl px-4 pt-28";
 const sectionTitle = "mt-5 font-heading text-3xl font-bold tracking-tight text-balance sm:text-4xl";
 const sectionIntro = "mt-3 max-w-2xl text-muted-foreground";
+const inlineLink = "text-accent-foreground underline underline-offset-4 hover:text-foreground";
 const accentLink =
   "inline-flex items-center gap-2 py-2 text-sm text-accent-foreground underline-offset-4 hover:text-muted-foreground hover:underline";
 ---
@@ -105,12 +162,37 @@ const accentLink =
 <Site>
   <Walkthrough />
 
+  <section id="highlights" class={`${section} reveal`}>
+    <SectionLabel aside="1 min read">Highlights</SectionLabel>
+    <h2 class={sectionTitle}>Six ideas that make it work</h2>
+    <div class={`${cellClass} mt-8 grid gap-px bg-foreground/10 sm:grid-cols-2 lg:grid-cols-3`}>
+      {
+        HIGHLIGHTS.map((highlight) => (
+          <article class="flex flex-col bg-card p-5">
+            <h3 class="font-heading text-lg leading-snug font-bold text-foreground">{highlight.title}</h3>
+            <p class="mt-2 mb-3 text-sm leading-relaxed text-muted-foreground">{highlight.body}</p>
+            <a href={highlight.href} class={`mt-auto ${accentLink}`}>
+              {highlight.link} <ArrowRight className="h-4 w-4" />
+            </a>
+          </article>
+        ))
+      }
+    </div>
+    <p class="mt-6 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+      <strong class="font-medium text-foreground">How well does it play?</strong> There are only early results. The committed
+      <a href={BASELINE_URL} target="_blank" rel="noreferrer" class={inlineLink}>baseline</a> holds 14 games from March to
+      July 2026: each stopped at a time or turn limit, and one reached the Feudal Age. Newer versions of the agent have no
+      published results. <a href="/docs/autoresearch/overview" class={inlineLink}>How games are scored</a>
+    </p>
+  </section>
+
   <section id="detector" class={`${section} reveal`}>
     <SectionLabel aside="40 test screenshots">What the agent sees</SectionLabel>
     <h2 class={sectionTitle}>A small detector, tested on real screenshots</h2>
     <p class={sectionIntro}>
-      The served YOLO26n model finds 65 classes. On 40 held-out screenshots with 1,248 labelled boxes it scores precision
-      0.930, recall 0.823 and F1 0.873.
+      The served YOLO26n model knows 65 classes. On 40 screenshots from games it never trained on, 93% of what it reports
+      is right, and it finds 82% of the 1,248 objects a person labelled (F1 0.873). All 40 are from the early Dark Age, so
+      castles, walls and later-age armies are untested.
     </p>
     <div class="mt-8">
       <DetectionFrame />
@@ -143,18 +225,19 @@ const accentLink =
       />
     </div>
     <a href="/docs/detection/serving-and-evaluation" class={`mt-4 ${accentLink}`}>
-      Read about serving and evaluation <ArrowRight className="h-4 w-4" />
+      How the accuracy was measured <ArrowRight className="h-4 w-4" />
+    </a>
+    <a href={EVALUATION_URL} target="_blank" rel="noreferrer" class={`ml-6 ${accentLink}`}>
+      Raw evaluation on Hugging Face <ArrowRight className="h-4 w-4" />
     </a>
   </section>
-
-
 
   <section id="arena" class={`${section} reveal`}>
     <SectionLabel aside="No game needed">Synthetic arena</SectionLabel>
     <h2 class={sectionTitle}>Compare prompts and models without the game</h2>
     <p class={sectionIntro}>
       The synthetic arena plays prompt and model variants against each other in a small simulated AoE2 economy, with no
-      game, VM or screenshots, and ranks them. Its UI replays every run turn by turn. Click a panel to expand it.
+      game, VM or screenshots. A ranking run rates them. Its UI replays every run turn by turn. Click a panel to expand it.
     </p>
     <div class="mt-8">
       <ArenaScreenshots client:visible />
@@ -171,24 +254,33 @@ const accentLink =
     <div class="mt-8 grid gap-4 sm:grid-cols-2">
       {
         READING_PATHS.map((path) => {
-          const first = getPage(path.pages[0]);
+          const pages = path.pages.map(pathPage);
+          const total = pages.reduce((sum, page) => sum + page.minutes, 0);
+
           return (
-            <a
-              href={`/docs/${path.pages[0]}`}
-              class="group flex flex-col overflow-hidden rounded-lg border border-foreground/10 bg-card transition-[border-color,box-shadow] duration-200 hover:border-accent-foreground/50 hover:shadow-[0_12px_32px_-16px_rgb(0_0_0/0.25)]"
-            >
+            <div class={`${cellClass} flex flex-col`}>
               <div class="cell-header">
-                <span class="bracket-label">{path.pages.length} pages</span>
-                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-accent-foreground" />
+                <span class="bracket-label">{pages.length} pages</span>
+                <span class="cell-aside">{total} min</span>
               </div>
-              <div class="flex-1 px-4 py-4">
-                <h3 class="font-heading text-xl font-bold text-foreground group-hover:text-accent-foreground">
-                  {path.title}
-                </h3>
+              <div class="px-4 pt-4 pb-3">
+                <h3 class="font-heading text-xl font-bold text-foreground">{path.title}</h3>
                 <p class="mt-1.5 text-sm leading-snug text-muted-foreground">{path.description}</p>
               </div>
-              <CellFooter>Starts with {first?.section.title}: {first?.page.title}</CellFooter>
-            </a>
+              <ol class="list-none divide-y divide-foreground/[0.07] border-t border-foreground/[0.07]">
+                {pages.map((page) => (
+                  <li>
+                    <a
+                      href={page.href}
+                      class="group flex items-baseline gap-3 px-4 py-2 text-sm transition-colors hover:bg-accent-foreground/[0.06]"
+                    >
+                      <span class="flex-1 text-foreground group-hover:text-accent-foreground">{page.title}</span>
+                      <span class="font-mono text-[11px] text-muted-foreground">{page.minutes} min</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </div>
           );
         })
       }
@@ -197,16 +289,16 @@ const accentLink =
 
   <section id="quick-start" class={`${section} reveal`}>
     <SectionLabel aside="Repository root">Run it</SectionLabel>
-    <h2 class={sectionTitle}>Install, start, and fix</h2>
+    <h2 class={sectionTitle}>Try it without the game</h2>
     <p class={sectionIntro}>
-      The agent runs in a Windows VM that calls a detection server on the Mac host, or natively on macOS. The runbooks
-      cover what to do when something breaks.
+      These commands need uv and just, but no API key. A real game also needs AoE2: DE, two API keys and the detector
+      weights; the deployment runbook has the steps for a Windows VM and for macOS.
     </p>
     <div class="mt-8 grid gap-10 lg:grid-cols-5 lg:gap-8">
       <div class="artifacts min-w-0 lg:col-span-3">
         <CodeFigure code={QUICK_START} lang="bash" />
         <a href="/docs/runbooks/deployment" class={`mt-4 ${accentLink}`}>
-          Deployment runbook <ArrowRight className="h-4 w-4" />
+          Play a real game: deployment runbook <ArrowRight className="h-4 w-4" />
         </a>
       </div>
       <div id="runbooks" class="min-w-0 lg:col-span-2">
@@ -220,10 +312,10 @@ const accentLink =
               runbooks.map((runbook) => (
                 <li>
                   <a
-                    href={`/docs/${runbook.id}`}
+                    href={`/docs/${runbook.slug}`}
                     class="group flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-accent-foreground/[0.06]"
                   >
-                    <span class="flex-1 text-foreground group-hover:text-accent-foreground">{runbookTitle(runbook.id)}</span>
+                    <span class="flex-1 text-foreground group-hover:text-accent-foreground">{runbook.title}</span>
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                   </a>
                 </li>
@@ -236,7 +328,7 @@ const accentLink =
   </section>
 
   <section id="packages" class={`${section} reveal`}>
-    <SectionLabel aside="uv workspace">The repository</SectionLabel>
+    <SectionLabel aside="uv workspace">Code map</SectionLabel>
     <h2 class={sectionTitle}>How the repository fits together</h2>
     <p class={sectionIntro}>
       Nine Python packages share types through <code class="font-mono text-[0.9em]">core</code>. Point at a package, or

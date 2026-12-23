@@ -1,7 +1,7 @@
 ---
 import Site from "@/layouts/Site.astro";
 import { ArrowLeft } from "lucide-react";
-import { FIRST_PAGE } from "@/lib/taxonomy";
+import { DOCS_HOME } from "@/lib/taxonomy";
 import { CellFooter, CellHeader, Corners, cellClass } from "@/components/ui/frame";
 ---
 
@@ -25,10 +25,10 @@ import { CellFooter, CellHeader, Corners, cellClass } from "@/components/ui/fram
               Home
             </a>
             <a
-              href={`/docs/${FIRST_PAGE.fullSlug}`}
+              href={DOCS_HOME}
               class="inline-flex h-10 items-center gap-2 rounded-md bg-foreground px-4 text-sm font-medium text-background transition-colors hover:bg-foreground/85"
             >
-              Start reading
+              All docs
             </a>
           </div>
         </div>

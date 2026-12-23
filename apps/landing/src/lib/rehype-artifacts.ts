@@ -140,7 +140,20 @@ const DIAGRAM_COLUMN = 640;
 
 const diagramWidth = (svg: Element): number => Number(String(svg.properties.viewBox ?? "").split(/\s+/)[2]) || 0;
 
+// Inside an svg a <br> is written as <br></br>, which a browser reads as two breaks: the
+// label then needs one line more than its box has. An empty block breaks the line once.
+const replaceLineBreaks = (svg: Element): void => {
+  visit(svg, "element", (node: Element) => {
+    if (node.tagName === "br") {
+      node.tagName = "span";
+      node.properties = { style: "display: block" };
+    }
+  });
+};
+
 const wrapDiagram = (svg: Element): Element => {
+  replaceLineBreaks(svg);
+
   const minWidth = Math.round(diagramWidth(svg) * DIAGRAM_MIN_SCALE);
 
   if (minWidth > 0) {

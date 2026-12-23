@@ -20,15 +20,15 @@ const SHOTS: Shot[] = [
     src: "/screenshots/arena/world.png",
     panel: "World",
     caption: "Resources, population against cap, age and building counts across the turns of a run.",
-    docHref: "/docs/arena/world-sim",
-    docLabel: "World sim",
+    docHref: "/docs/web/run-viewer",
+    docLabel: "Run viewer",
   },
   {
     src: "/screenshots/arena/trace.png",
     panel: "Trace",
     caption: "Every event of the run, grouped by turn, each expandable to its full JSON payload.",
-    docHref: "/docs/arena/event-log-and-replay",
-    docLabel: "Event log and replay",
+    docHref: "/docs/web/run-viewer",
+    docLabel: "Run viewer",
   },
   {
     src: "/screenshots/arena/diff.png",
@@ -126,7 +126,7 @@ export const ArenaScreenshots = (): React.ReactElement => {
                 href={open.docHref}
                 className="mt-3 inline-flex items-center gap-1 text-sm underline"
               >
-                Read about the {open.docLabel} panel
+                Read about the {open.panel} panel
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>

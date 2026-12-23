@@ -11,7 +11,7 @@ import SiteBackground from "@/components/SiteBackground.astro";
 import SearchPalette from "@/components/SearchPalette.tsx";
 import { BracketLabel, Corners } from "@/components/ui/frame";
 import Analytics from "@vercel/analytics/astro";
-import { FIRST_PAGE } from "@/lib/taxonomy";
+import { DOCS_HOME } from "@/lib/taxonomy";
 
 type Props = {
   title?: string;
@@ -35,12 +35,14 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? Astro.url).toString(
 const year = new Date().getFullYear();
 
 const NAV_LINKS = [
-  { href: `/docs/${FIRST_PAGE.fullSlug}`, label: "Docs" },
-  { href: "/#packages", label: "Packages" },
-  { href: "/#runbooks", label: "Runbooks" },
+  { href: "/#highlights", label: "Highlights" },
+  { href: DOCS_HOME, label: "Docs" },
+  { href: "/#quick-start", label: "Run it" },
   { href: "/docs/glossary", label: "Glossary" },
 ];
 const REPO = "https://github.com/dobosmarton/aoe2-agent";
+const navLink =
+  "rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground";
 const footerLink = "text-foreground underline decoration-foreground/20 underline-offset-4 hover:decoration-foreground";
 ---
 
@@ -101,7 +103,7 @@ const footerLink = "text-foreground underline decoration-foreground/20 underline
               NAV_LINKS.map((link) => (
                 <a
                   href={link.href}
-                  class="rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground"
+                  class={navLink}
                 >
                   {link.label}
                 </a>
@@ -111,7 +113,7 @@ const footerLink = "text-foreground underline decoration-foreground/20 underline
               href={REPO}
               target="_blank"
               rel="noreferrer"
-              class="rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-accent-foreground"
+              class={navLink}
             >
               GitHub
             </a>
@@ -142,6 +144,27 @@ const footerLink = "text-foreground underline decoration-foreground/20 underline
               <kbd class="ml-2 hidden font-mono text-[11px] tracking-wider text-muted-foreground sm:inline">⌘K</kbd>
             </button>
             <ThemeToggle />
+            {/* The same links behind one button where the row does not fit. */}
+            <details class="relative lg:hidden" data-site-menu>
+              <summary
+                class="inline-flex h-9 cursor-pointer list-none items-center rounded-md border border-foreground/10 bg-card px-3 text-sm text-muted-foreground transition-colors hover:text-accent-foreground [&::-webkit-details-marker]:hidden"
+              >
+                Menu
+              </summary>
+              <nav
+                class="absolute top-full right-0 mt-2 flex w-48 flex-col rounded-lg border border-foreground/10 bg-popover p-1.5 text-sm font-medium shadow-xl"
+                aria-label="Main"
+              >
+                {
+                  NAV_LINKS.map((link) => (
+                    <a href={link.href} class={navLink}>
+                      {link.label}
+                    </a>
+                  ))
+                }
+                <a href={REPO} target="_blank" rel="noreferrer" class={navLink}>GitHub</a>
+              </nav>
+            </details>
           </div>
         </div>
       </div>
@@ -211,6 +234,18 @@ const footerLink = "text-foreground underline decoration-foreground/20 underline
 
       update();
       window.addEventListener("scroll", update, { passive: true });
+
+      // The phone menu closes on a choice (a link to this page does not reload it) and
+      // on a click anywhere else.
+      const menu = document.querySelector<HTMLDetailsElement>("[data-site-menu]");
+
+      document.addEventListener("click", (event) => {
+        const isInSummary = event.target instanceof Element && event.target.closest("[data-site-menu] summary") !== null;
+
+        if (menu?.open && !isInSummary) {
+          menu.open = false;
+        }
+      });
 
       // Copy buttons on code cells (lib/rehype-artifacts.ts, components/CodeFigure.astro).
       document.addEventListener("click", (event) => {

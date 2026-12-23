@@ -1,9 +1,8 @@
 ---
 import Site from "./Site.astro";
 import DocSidebar from "@/components/DocSidebar.astro";
-import { PhaseTimeline } from "@/components/figures/PhaseTimeline.tsx";
 import { BracketLabel } from "@/components/ui/frame";
-import { sectionFor, prevPage, nextPage, getPage } from "@/lib/taxonomy";
+import { DOCS_HOME, nextPage, prevPage, referenceGroupFor, sectionFor } from "@/lib/taxonomy";
 
 type Heading = {
   depth: number;
@@ -14,75 +13,75 @@ type Heading = {
 type Props = {
   title: string;
   description?: string;
-  /** Full slug like "agent/overview". Omit for pages outside the guide sections. */
-  slug?: string;
+  /** Full slug like "agent/overview"; "index" is the start page. */
+  slug: string;
   headings: Heading[];
   readMinutes: number;
 };
 
 const { title, description, slug, headings, readMinutes } = Astro.props;
 
-const part = slug ? sectionFor(slug) : undefined;
-const currentPage = slug ? getPage(slug) : undefined;
-const prev = slug ? prevPage(slug) : undefined;
-const next = slug ? nextPage(slug) : undefined;
+const isStartPage = slug === "index";
+const part = sectionFor(slug)?.title ?? referenceGroupFor(slug)?.title ?? "Documentation";
+const prev = prevPage(slug);
+const next = nextPage(slug);
 const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 const hasToc = toc.length > 1;
 ---
 
 <Site title={`${title}: AoE2 LLM Arena`} description={description} reading headerMax="80rem">
-  {/* The section strip: where this page sits in the guide, across the page. */}
-  {
-    slug && currentPage && (
-      <div class="mx-auto max-w-7xl px-5 pt-4 sm:px-8">
-        <PhaseTimeline client:load currentSlug={slug} />
-      </div>
-    )
-  }
   <div
-    class:list={[
-      "mx-auto grid max-w-7xl grid-cols-1 gap-10 px-5 pt-8 pb-10 sm:px-8",
-      part
-        ? "lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_13rem]"
-        : "xl:grid-cols-[minmax(0,1fr)_13rem]",
-    ]}
+    class="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-5 pt-8 pb-10 sm:px-8 lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_13rem]"
   >
-    {
-      part && (
-        <aside class="hidden lg:block">
-          <div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2">
-            <DocSidebar currentSlug={slug} />
-          </div>
-        </aside>
-      )
-    }
+    <aside class="hidden lg:block">
+      <div class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2" data-doc-sidebar>
+        <DocSidebar currentSlug={slug} />
+      </div>
+    </aside>
 
     <div class="min-w-0">
       <div class="mx-auto max-w-[44rem]">
         <header class="mb-8">
-          <a
-            href="/"
-            class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="m12 19-7-7 7-7M19 12H5"></path>
-            </svg>
-            All docs
-          </a>
+          {
+            !isStartPage && (
+              <a
+                href={DOCS_HOME}
+                class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="m12 19-7-7 7-7M19 12H5" />
+                </svg>
+                All docs
+              </a>
+            )
+          }
           <p
             class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-foreground/10 py-2.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase"
           >
-            <span>{part ? part.title : "Reference"}</span>
+            <span>{part}</span>
             <span aria-hidden="true">·</span>
             <span class="text-accent-foreground">{readMinutes} min read</span>
           </p>
         </header>
 
+        {/* Below the sidebar's breakpoint the same page list folds away here. */}
+        <details class="group -mb-px border-y border-foreground/10 lg:hidden">
+          <summary class="flex cursor-pointer list-none items-center justify-between py-3 text-sm">
+            <BracketLabel>All pages</BracketLabel>
+            <span aria-hidden="true" class="font-mono text-accent-foreground transition-transform group-open:rotate-45">
+              +
+            </span>
+          </summary>
+          <div class="pt-2 pb-6">
+            <DocSidebar currentSlug={slug} />
+          </div>
+        </details>
+
         {
           hasToc && (
             <details class="group mb-10 border-y border-foreground/10 xl:hidden">
               <summary class="flex cursor-pointer list-none items-center justify-between py-3 text-sm">
-                <BracketLabel>Contents</BracketLabel>
+                <BracketLabel>On this page</BracketLabel>
                 <span aria-hidden="true" class="font-mono text-accent-foreground transition-transform group-open:rotate-45">
                   +
                 </span>
@@ -176,6 +175,19 @@ const hasToc = toc.length > 1;
   </div>
 
   <script>
+    // Bring the current page into view in the sidebar: the runbooks and decisions sit
+    // below its first screen.
+    const sidebar = document.querySelector<HTMLElement>("[data-doc-sidebar]");
+    const currentLink = sidebar?.querySelector<HTMLElement>("[aria-current=page]");
+
+    if (sidebar && currentLink) {
+      const offset = currentLink.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
+
+      if (offset > sidebar.clientHeight) {
+        sidebar.scrollTop = offset - sidebar.clientHeight / 2;
+      }
+    }
+
     // Marks the section in view in the table of contents.
     const links = new Map<string, HTMLElement>();
 

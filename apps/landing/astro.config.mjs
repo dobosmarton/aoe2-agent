@@ -18,6 +18,8 @@ const SITE = process.env.SITE_URL ?? "https://aoe2-llm-arena.example.com";
 export default defineConfig({
   site: SITE,
   output: "static",
+  // The docs start page moved from /docs/index to /docs; old links still work.
+  redirects: { "/docs/index": "/docs" },
   integrations: [react(), mdx(), sitemap()],
   vite: {
     plugins: [tailwindcss()],

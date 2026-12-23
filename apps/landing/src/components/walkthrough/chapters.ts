@@ -73,7 +73,7 @@ export const CHAPTERS: Chapter[] = [
     id: "hud",
     name: "Read the HUD",
     title: "Read the resource bar",
-    body: `Template matching reads the resource bar on the machine itself; no image goes to a model. This frame: ${hud.wood} wood, ${hud.food} food, ${hud.gold} gold, ${hud.stone} stone, population ${hud.population}, ${hud.age}.`,
+    body: `Template matching reads the resource bar on the machine itself; no image goes to the models that decide. This frame: ${hud.wood} wood, ${hud.food} food, ${hud.gold} gold, ${hud.stone} stone, population ${hud.population}, ${hud.age}.`,
     doc: { slug: "agent/perception", hash: "hud-reading", label: "HUD reading" },
     length: 1.4,
   },
@@ -113,9 +113,9 @@ export const CHAPTERS: Chapter[] = [
 
 /** Roles shown in the Decide chapter (docs/agent/overview.md, "Roles"). */
 export const ROLES: Role[] = [
-  { role: "TypeSafe policy", model: "jev-1.13.0", when: "Each frame, at most every 0.5 s", output: "One catalog action" },
-  { role: "Strategist", model: "gpt-5.6-terra", when: "Every 25 s, at once on an age change or alarm", output: "Goals and allocation" },
-  { role: "Executor", model: "gpt-5.6-luna", when: "Alarm, tactical handoff or recovery", output: "Guarded tool calls" },
+  { role: "TypeSafe policy", model: "jev-1.14.0", when: "New frames, at most every 0.5 s", output: "One catalog action" },
+  { role: "Strategist", model: "gpt-6.1-terra", when: "Every 25 s, at once on an age change or alarm", output: "Goals and allocation" },
+  { role: "Executor", model: "gpt-6-luna", when: "Alarm, tactical handoff or recovery", output: "Guarded tool calls" },
 ];
 
 /** Catalog entries shown in the Decide chapter. Feasibility follows this frame's HUD. */
