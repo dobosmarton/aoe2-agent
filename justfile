@@ -18,6 +18,11 @@ install:
 install-prod:
     uv sync --no-dev
 
+# The basedpyright pre-commit hook needs this install to resolve every import.
+# Everything CI installs: members, dev tools and every extra (ultralytics, sahi, redis, ...).
+install-all:
+    uv sync --all-extras
+
 # Refresh the lock after pyproject changes.
 lock:
     uv lock

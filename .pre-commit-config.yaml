@@ -45,7 +45,12 @@ repos:
         # venv (.venv/) is on PATH for resolving every member package.
         entry: uv run basedpyright
         language: system
-        types: [python]
+        # Only when a file the check covers changes (the `include` block:
+        # apps/**/src, packages/**/src), or a pyproject or the lock that its
+        # types come from. Scripts, tests and apps/landing are outside the check.
+        # It reads every member's imports, so the venv must hold the extras
+        # that CI installs: run `just install-all` once.
+        files: ^((apps|packages)/[^/]+/(src/.*\.py|pyproject\.toml)|pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
       # Mirrors the CI `uv lock --locked` check: fails if pyproject.toml and
