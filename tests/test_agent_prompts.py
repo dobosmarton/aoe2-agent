@@ -1,0 +1,72 @@
+"""The keys the prompts teach must be the keys the action catalog presses.
+
+The prompts are hand-written, so a fix in the catalog does not reach them: the
+market moved to the economic menu, and the age prompts kept teaching `v` + `d`.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+from gameplay_agent.policy.catalog import BUILDINGS
+from gameplay_agent.providers.executor_provider import PROMPTS_DIR
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_AGE_PROMPTS = sorted((PROMPTS_DIR / "ages").glob("*.md"))
+_HOTKEYS = (PROMPTS_DIR / "hotkeys.md").read_text(encoding="utf-8")
+
+# `menu="q"` `building_key="d"` in prose, and "menu": "q", "building_key": "d" in templates.
+_BUILD_CALL = re.compile(
+    r"(?:\"?menu\"?\s*[=:]\s*\"(?P<menu>\w)\"[`,\s]*)?\"?building_key\"?\s*[=:]\s*\"(?P<key>\w)\""
+)
+_MENU_SECTION = re.compile(
+    r"### Villager Build — \w+ \(select villager, press (?P<menu>\w)\)\n(?P<rows>(?:- .+\n)+)"
+)
+_MENU_ROW = re.compile(r"- (?P<key>\w): (?P<name>[A-Z][A-Za-z ]+?) \((?P<cost>\d+) (?P<kind>\w+)")
+# A raw key sequence such as "Villager → V → C" bypasses the catalog's checks.
+_RAW_BUILD = re.compile(r"Villager → \w → \w")
+
+
+def test_the_hotkey_reference_lists_every_catalog_building() -> None:
+    taught = {
+        (section["menu"].lower(), row["key"].lower()): (
+            row["name"].lower().replace(" ", "_"),
+            ((row["kind"], int(row["cost"])),),
+        )
+        for section in _MENU_SECTION.finditer(_HOTKEYS)
+        for row in _MENU_ROW.finditer(section["rows"])
+    }
+
+    assert taught == {binding: (spec.subject, spec.cost) for binding, spec in BUILDINGS.items()}
+
+
+@pytest.mark.parametrize("prompt", _AGE_PROMPTS, ids=lambda path: path.stem)
+def test_age_prompts_teach_only_catalog_build_keys(prompt: Path) -> None:
+    text = prompt.read_text(encoding="utf-8")
+    taught = {(call["menu"] or "q", call["key"]) for call in _BUILD_CALL.finditer(text)}
+
+    assert taught <= set(BUILDINGS)
+    assert not _RAW_BUILD.search(text)
+
+
+@pytest.mark.parametrize(
+    ("age", "building", "binding"),
+    [
+        ("feudal", "market", ("q", "d")),
+        ("castle", "university", ("q", "g")),
+        ("castle", "monastery", ("q", "f")),
+        ("castle", "castle", ("w", "c")),
+    ],
+)
+def test_age_prompts_name_the_binding_of_each_age_building(
+    age: str, building: str, binding: tuple[str, str]
+) -> None:
+    menu, key = binding
+    text = (PROMPTS_DIR / "ages" / f"{age}.md").read_text(encoding="utf-8")
+
+    assert BUILDINGS[binding].subject == building
+    assert f'`menu="{menu}"` `building_key="{key}"`' in text

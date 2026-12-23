@@ -158,8 +158,8 @@ _ACTION_TOOLS: list[dict[str, object]] = [
             "properties": {
                 "menu": {
                     "type": "string",
-                    "enum": ["q", "w", "v"],
-                    "description": "Build menu: q=economic, w=military, v=advanced",
+                    "enum": ["q", "w"],
+                    "description": "Build menu: q=economic, w=military",
                 },
                 "building_key": {
                     "type": "string",

@@ -43,16 +43,15 @@ You need 200 gold for Castle Age, plus 50–100 per tech, plus 25–50 per milit
 Toughens villagers. The same composite researches horse_collar, double_bit_axe and
 gold_mining — each one permanently speeds up a gathering line.
 
-**Blacksmith / Market:** both count as Feudal-Age prereq buildings. Blacksmith (`build` `menu="q"` `building_key="s"`, 150 wood) unlocks military upgrades; Market (`build` `menu="v"` `building_key="d"`, 175 wood) unlocks emergency trading.
+**Blacksmith / Market:** both count as Feudal-Age prereq buildings. Blacksmith (`build` `menu="q"` `building_key="s"`, 150 wood) unlocks military upgrades; Market (`build` `menu="q"` `building_key="d"`, 175 wood) unlocks emergency trading.
 
 ## Build Menus
 
-You now have access to military and advanced buildings. The full key reference is in the appended hotkey list — the high-leverage ones:
-- **Villager + Q**: economic (same as Dark Age)
+You now have access to military buildings. The full key reference is in the appended hotkey list — the high-leverage ones:
+- **Villager + Q**: economic — the Dark Age buildings, plus S=Blacksmith, D=Market
 - **Villager + W**: military — Q=Barracks, W=Archery Range, E=Stable
-- **Villager + V**: advanced — D=Market, F=Tower
 
-Note: the `build` composite ONLY works for the economic (Q) menu. Military and advanced buildings need a manual press sequence (template below).
+There is no third menu: pressing `v` opens nothing. Use `build` for both menus, with `menu="q"` or `menu="w"`.
 
 ## Military — When and What
 
@@ -79,11 +78,11 @@ Note: the `build` composite ONLY works for the economic (Q) menu. Military and a
 ]
 ```
 
-**Build Barracks or Market** (both count toward the Castle Age gate):
+**Build Blacksmith and Market** (both count toward the Castle Age gate; the Barracks does not):
 ```json
 [
-  {"type": "build", "menu": "w", "building_key": "q", "intent": "Barracks (175 wood) — Castle prereq 1 of 2"},
-  {"type": "build", "menu": "v", "building_key": "d", "intent": "Market (175 wood) — Castle prereq 2 of 2"}
+  {"type": "build", "menu": "q", "building_key": "s", "intent": "Blacksmith (150 wood) — Castle prereq 1 of 2"},
+  {"type": "build", "menu": "q", "building_key": "d", "intent": "Market (175 wood) — Castle prereq 2 of 2"}
 ]
 ```
 

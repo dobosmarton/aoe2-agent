@@ -13,7 +13,7 @@ Imperial Age is the endgame. You have access to all units and technologies. Focu
 ## Key Priorities
 
 1. **Research elite upgrades** at Castle for unique units. These are massive power spikes.
-2. **Build Trebuchets** (Siege Workshop → R, or Castle → W, 200 wood + 200 gold): Only unit that outranges Castles and TCs. Protect them with army.
+2. **Build Trebuchets** (Castle → W, 200 wood + 200 gold): Only unit that outranges Castles and TCs. Protect them with army.
 3. **Set up trade routes**: Build Trade Carts at Market (Ctrl-M → Q). They generate infinite gold between your Market and an allied Market or your own distant Market. Essential for late-game gold income.
 4. **Research all Blacksmith upgrades** — fully upgraded units are dramatically stronger.
 5. **Build multiple Castles** for map control and unique unit production.
@@ -25,7 +25,7 @@ Mix unit types to counter the enemy:
 - **Knights/Cavalier/Paladin** (Stable): Strong vs archers and siege. Weak vs spearmen and monks.
 - **Arbalest** (Archery Range): Strong vs infantry. Weak vs cavalry and siege.
 - **Halberdier** (Barracks): Strong vs cavalry. Cheap, fast to produce.
-- **Trebuchet** (Castle/Siege Workshop): Destroys buildings from long range. Must unpack to fire, vulnerable while moving.
+- **Trebuchet** (Castle): Destroys buildings from long range. Must unpack to fire, vulnerable while moving.
 - **Unique Units** (Castle): Civilization-specific. Usually the strongest option.
 - **Siege Ram** (Siege Workshop → Q): Tanks arrow fire, destroys buildings. Garrison infantry inside for protection and bonus damage.
 

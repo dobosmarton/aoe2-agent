@@ -59,7 +59,7 @@ A second Mill wastes 100 wood and fixes nothing — farms, not Mills, are what p
 
 ## Build Menu Restriction
 
-In Dark Age, ONLY use the Q build menu (economic: House, Mill, Mining Camp, Lumber Camp, Farm). Do NOT touch W (military) or V (advanced) menus.
+In Dark Age, ONLY use the Q build menu (economic: House, Mill, Mining Camp, Lumber Camp, Farm). Do NOT touch the W (military) menu.
 
 ## Dark Age Action Templates
 

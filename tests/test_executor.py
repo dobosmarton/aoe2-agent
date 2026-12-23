@@ -1932,7 +1932,7 @@ def test_research_steps_go_to_the_building_then_press_its_key(
 
 
 # ---------------------------------------------------------------------------
-# Build menus — the same placement machinery for military and advanced
+# Build menus — the same placement machinery for economic and military
 # ---------------------------------------------------------------------------
 
 

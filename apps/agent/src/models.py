@@ -106,7 +106,7 @@ class ClickAction(PointTargetAction):
         description="Build-menu key when this click places a building — carried "
         "through validation so the executor can verify the placement landed",
     )
-    menu: Literal["q", "w", "v"] = Field(
+    menu: Literal["q", "w"] = Field(
         default="q",
         description="Which menu building_key belongs to — the same key means "
         "different buildings in different menus",
@@ -296,9 +296,9 @@ class BuildAction(BaseModel):
     """
 
     type: Literal["build"]
-    menu: Literal["q", "w", "v"] = Field(
+    menu: Literal["q", "w"] = Field(
         default="q",
-        description="Build menu: q=economic (default), w=military, v=advanced",
+        description="Build menu: q=economic (default), w=military",
     )
     building_key: str = Field(
         description="Key within the menu. q: q=House w=Mill e=Mining Camp r=Lumber Camp "

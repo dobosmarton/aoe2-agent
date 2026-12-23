@@ -164,7 +164,7 @@ it is finished, so buy them in order.
 - Q: Battering Ram
 - W: Mangonel / Onager
 - E: Scorpion
-- R: Bombard Cannon / Trebuchet
+- R: Bombard Cannon
 - V: Siege Tower
 
 ### Castle (after Ctrl-V)

@@ -335,21 +335,19 @@ _SIGHTING_MIN_FRAMES = 3
 # menu, because the same key means different things: econ `w` is the Mill,
 # military `w` is the Archery Range.
 #
-# Tower, wall and castle are deliberately absent from the V menu. core.md warns
-# that a tower is stolen economy, and the outpost slot has cost two runs.
+# The game has no third menu: a probe pressed `v` with a villager selected and
+# nothing opened. Towers and walls are deliberately not in the catalog.
 ECON_MENU = "q"
 MILITARY_MENU = "w"
-ADVANCED_MENU = "v"
 
 _MENU_BUILDINGS: dict[str, dict[str, str]] = {
     menu: {key: spec.subject for (group, key), spec in BUILDINGS.items() if group == menu}
-    for menu in (ECON_MENU, MILITARY_MENU, ADVANCED_MENU)
+    for menu in (ECON_MENU, MILITARY_MENU)
 }
 
 _MENU_NAMES: dict[str, str] = {
     ECON_MENU: "Open economic build menu",
     MILITARY_MENU: "Open military build menu",
-    ADVANCED_MENU: "Open advanced build menu",
 }
 
 

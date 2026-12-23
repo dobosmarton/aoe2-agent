@@ -66,9 +66,11 @@ Metrics:
 
 ## Allocation
 
-`allocation` is how many villagers each resource should have in total. Idle and new
-villagers go to the resource furthest below it. Set all four to 0 to keep the
-current mix.
+`allocation` is how many villagers each resource should have in total. The agent
+reads the four numbers as shares and applies them to the villagers it has. An idle
+or new villager goes to the resource furthest below its share, and working
+villagers move over when the mix is off. Gold and stone count only from the Feudal
+Age on. Set all four to 0 to go back to the default mix of the current age.
 
 ## Output
 

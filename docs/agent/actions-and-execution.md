@@ -140,7 +140,7 @@ uv run --package gameplay-agent python -m gameplay_agent.preflight --profile app
 
 ## Key bindings
 
-`build` accepts only the menu keys below. The `v` menu has no entries, so any build on it is refused.
+`build` accepts only the menu keys below. The game has 2 build menus, `q` and `w`.
 
 | Build menu | Keys |
 |---|---|
