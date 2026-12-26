@@ -1099,6 +1099,8 @@
 */
 .wt {
   --wt-ink: #02050c;
+  --wt-fade: 60vh;
+  --wt-fade: 60svh;
   position: relative;
   isolation: isolate;
   margin-top: -5rem;
@@ -1128,16 +1130,6 @@
   inset: 0;
   width: 100% !important;
   height: 100% !important;
-}
-
-/* Act: the edge of the picked tile as it opens into the village (scene/portal.ts). */
-.wt-portal {
-  position: absolute;
-  border: 1px solid #7be0a3;
-  background: rgb(31 70 140 / var(--wt-fill, 0));
-  box-shadow: 0 0 28px rgb(59 130 246 / 0.65);
-  opacity: 0;
-  pointer-events: none;
 }
 
 .wt-poster {
@@ -1193,11 +1185,12 @@
   transition: visibility 0s var(--wt-reveal);
 }
 
-/* Keeps the chapter text readable over the scene. */
+/* Keeps the chapter text readable over the scene. It goes as the scene leaves. */
 .wt-shade {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  opacity: calc(1 - var(--wt-leave, 0));
   background: linear-gradient(to top, rgb(2 5 12 / 0.92), rgb(2 5 12 / 0.4) 38%, transparent 58%);
 }
 
@@ -1251,9 +1244,9 @@
   opacity: var(--wt-stamp, 0);
 }
 
-/* The key presses come out below the picked tile as it opens, then slide down to here. */
+/* Act: the key presses, lit as they are sent. */
 .wt-keys {
-  translate: -50% calc((1 - var(--wt-keys-in, 1)) * var(--wt-keys-from, 0px));
+  translate: -50% 0;
   display: flex;
   gap: 0.4rem;
   list-style: none;
@@ -1296,6 +1289,271 @@
   font-size: 10.5px;
 }
 
+/* The hero says that the village can be clicked; it goes with the hero's text. */
+.wt-select-hint {
+  position: absolute;
+  left: var(--wt-cx, 50%);
+  bottom: 1.75rem;
+  translate: -50% 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.25rem;
+  background: rgb(2 5 12 / 0.7);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.wt[data-ready] .wt-stage:not([data-selected]) .wt-select-hint {
+  opacity: var(--wt-hero-o, 1);
+}
+
+.wt-hint-touch {
+  display: none;
+}
+
+@media (hover: none) {
+  .wt-hint-mouse {
+    display: none;
+  }
+
+  .wt-hint-touch {
+    display: inline;
+  }
+}
+
+/* The game's bottom panel for the selected object (scene/panel.ts). Lengths are in the
+   units of the game's own layout, where both panels are 413 high; --u is one unit on
+   screen, as large as the space beside the caption allows. */
+.wt-panel {
+  --panel-w: 1856;
+  --u: min(0.5px, calc((100vw - var(--wt-cx, 50vw)) * 2 / 1920));
+  position: absolute;
+  bottom: 0.75rem;
+  left: var(--wt-cx, 50%);
+  display: flex;
+  width: calc(var(--panel-w) * var(--u));
+  translate: -50% 0.75rem;
+  opacity: 0;
+  visibility: hidden;
+  font-family: "Times New Roman", Times, "Liberation Serif", serif;
+  font-weight: 700;
+  line-height: 1;
+  color: #391c1b;
+  transition:
+    opacity 160ms ease,
+    translate 160ms ease,
+    visibility 0s 160ms;
+}
+
+.wt-panel[hidden] {
+  display: none;
+}
+
+.wt-stage[data-selected] .wt-panel {
+  translate: -50% 0;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.wt-stage[data-selected] :is(.wt-keys, .wt-stamp),
+.wt:has(.wt-stage[data-selected]) .wt-scroll-hint {
+  visibility: hidden;
+}
+
+.wt-panel-commands,
+.wt-panel-info {
+  position: relative;
+  flex: none;
+  height: calc(413 * var(--u));
+  background: url("/walkthrough/aoe2/panel-commands.webp") 0 0 / 100% 100% no-repeat;
+}
+
+.wt-panel-commands {
+  z-index: 1;
+  width: calc(560 * var(--u));
+}
+
+.wt-panel-info {
+  width: calc(1330 * var(--u));
+  /* The cloth starts under the wood panel. */
+  margin-left: calc(-34 * var(--u));
+  background-image: url("/walkthrough/aoe2/panel-info.webp");
+}
+
+.wt-panel-info :is(p, ul, div, .wt-portrait, .wt-panel-bar) {
+  position: absolute;
+  white-space: nowrap;
+}
+
+/* One cell of the icon sheet, --size units wide. */
+.wt-icon {
+  display: block;
+  flex: none;
+  width: calc(var(--size, 80) * var(--u));
+  height: calc(var(--size, 80) * var(--u));
+  background: url("/walkthrough/aoe2/panel-icons.webp") calc(var(--col) * 100% / (var(--columns) - 1))
+    calc(var(--row) * 100% / (var(--rows) - 1)) / calc(var(--columns) * 100%) calc(var(--rows) * 100%) no-repeat;
+}
+
+.wt-icon.is-dark {
+  filter: brightness(0.3);
+}
+
+.wt-icon.is-red {
+  background-color: #520000;
+  background-blend-mode: screen;
+}
+
+.wt-command {
+  position: absolute;
+  left: calc((45 + var(--x) * 94) * var(--u));
+  top: calc((90 + var(--y) * 94) * var(--u));
+}
+
+.wt-panel-info .wt-panel-object {
+  inset: 0;
+}
+
+.wt-panel-name {
+  left: calc(68 * var(--u));
+  top: calc(96 * var(--u));
+  font-size: calc(35 * var(--u));
+}
+
+.wt-portrait {
+  --size: 120;
+  left: calc(70 * var(--u));
+  top: calc(130 * var(--u));
+}
+
+.wt-panel-bar {
+  left: calc(70 * var(--u));
+  top: calc(252 * var(--u));
+  width: calc(120 * var(--u));
+  height: calc(14 * var(--u));
+  border: calc(2 * var(--u)) solid #391c1b;
+  background: #e4e4e4;
+}
+
+.wt-panel[data-owned] .wt-panel-bar {
+  background: #6b9be0;
+}
+
+.wt-panel-health {
+  left: calc(65 * var(--u));
+  top: calc(281 * var(--u));
+  font-size: calc(27 * var(--u));
+}
+
+.wt-panel-stats {
+  left: calc(204 * var(--u));
+  top: calc(130 * var(--u));
+  font-size: calc(27 * var(--u));
+}
+
+.wt-panel-stats li {
+  --size: 42;
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  height: calc(52 * var(--u));
+}
+
+.wt-panel-owner {
+  right: calc(150 * var(--u));
+  top: calc(96 * var(--u));
+  font-size: calc(35 * var(--u));
+  color: #6b9be0;
+  text-shadow:
+    1px 0 #14142a,
+    -1px 0 #14142a,
+    0 1px #14142a,
+    0 -1px #14142a;
+}
+
+.wt-panel-status {
+  --size: 70;
+  left: calc(420 * var(--u));
+  top: calc(130 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  font-size: calc(32 * var(--u));
+  color: #b00010;
+}
+
+.wt-panel-info .wt-panel-status[hidden] {
+  display: none;
+}
+
+/* Small views: only the cloth panel, without its middle. The hero's text makes room for
+   it while something is selected. */
+@media (width < 64rem) and (orientation: portrait), (width < 40rem), (height < 32rem) {
+  .wt-panel {
+    --panel-w: 900;
+    --u: min(0.48px, calc((100vw - var(--wt-cx, 50vw)) * 2 / 920));
+  }
+
+  .wt-panel-commands {
+    display: none;
+  }
+
+  .wt-panel-info {
+    width: 100%;
+    margin-left: 0;
+    background-image: url("/walkthrough/aoe2/panel-info-narrow.webp");
+  }
+
+  .wt-panel :is(.wt-panel-stats, .wt-panel-health) {
+    font-size: calc(30 * var(--u));
+  }
+
+  .wt-panel-owner {
+    right: calc(160 * var(--u));
+    font-size: calc(32 * var(--u));
+  }
+
+  .wt-panel-status {
+    left: calc(326 * var(--u));
+    gap: calc(12 * var(--u));
+    font-size: calc(27 * var(--u));
+  }
+
+  .wt[data-mode="scene"] .wt-hero-inner {
+    transition: opacity 200ms ease;
+  }
+
+  .wt[data-mode="scene"]:has(.wt-stage[data-selected]) .wt-hero-inner {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* Stacked: at the bottom with the hero, then over the caption. */
+@media (width < 64rem) and (orientation: portrait), (width < 40rem) {
+  .wt-panel {
+    bottom: calc((1 - var(--wt-hero-o, 1)) * (100% - var(--wt-safe-bottom, 60%)) + 0.75rem);
+  }
+
+  .wt-select-hint {
+    top: 5rem;
+    bottom: auto;
+  }
+}
+
+/* Phones on their side: low enough to leave the ledger free. */
+@media (height < 32rem) {
+  .wt-panel {
+    --u: 0.36px;
+    bottom: 0.4rem;
+  }
+
+  .wt-select-hint {
+    bottom: 0.75rem;
+  }
+}
+
 .wt-stage[data-step="1"] .wt-keys li:nth-child(-n + 1),
 .wt-stage[data-step="2"] .wt-keys li:nth-child(-n + 2),
 .wt-stage[data-step="3"] .wt-keys li:nth-child(-n + 3),
@@ -1326,8 +1584,9 @@
   transition: opacity 400ms;
 }
 
+/* It goes first when the section dissolves: its text is white. */
 .wt[data-past-hero] .wt-progress {
-  opacity: 1;
+  opacity: calc(1 - 3 * var(--wt-leave, 0));
 }
 
 @media (width >= 64rem), (orientation: landscape) and (width >= 40rem) {
@@ -1395,24 +1654,48 @@
   opacity: 0;
 }
 
-/* The stage fades into the page at the bottom of the section, so the dark scene does
-   not end in a hard edge. It covers the stage, not the chapters. The colour is the
-   page background near that point of the page (body in the base layer). */
+/* The section dissolves at its bottom, so the page's own backdrop shows through and the
+   dark scene ends in no edge. The steps follow a smooth curve: a straight gradient shows
+   a line where it starts and where it stops. In scene mode only while its end is in view
+   (data-leaving): the browser draws a masked scene in one more step. */
+.wt[data-mode="static"],
+.wt[data-leaving] {
+  mask-image: linear-gradient(
+    to top,
+    transparent,
+    rgb(0 0 0 / 0.028) calc(var(--wt-fade) * 0.1),
+    rgb(0 0 0 / 0.104) calc(var(--wt-fade) * 0.2),
+    rgb(0 0 0 / 0.216) calc(var(--wt-fade) * 0.3),
+    rgb(0 0 0 / 0.352) calc(var(--wt-fade) * 0.4),
+    rgb(0 0 0 / 0.5) calc(var(--wt-fade) * 0.5),
+    rgb(0 0 0 / 0.648) calc(var(--wt-fade) * 0.6),
+    rgb(0 0 0 / 0.784) calc(var(--wt-fade) * 0.7),
+    rgb(0 0 0 / 0.896) calc(var(--wt-fade) * 0.8),
+    rgb(0 0 0 / 0.972) calc(var(--wt-fade) * 0.9),
+    #000 var(--wt-fade)
+  );
+}
+
+/* Where the section dissolves. On a light page a pale blue mist lies over it, or the dark
+   scene would turn grey on its way to white. It covers the stage, not the chapters. */
 .wt-fade {
   position: absolute;
   inset: auto 0 0;
-  height: 40vh;
-  height: 40svh;
+  height: var(--wt-fade);
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--wt-fade-to));
 }
 
-:root:not(.dark) .wt {
-  --wt-fade-to: #fcfdfe;
-}
-
-:root.dark .wt {
-  --wt-fade-to: oklch(25% 0.034 260);
+:root:not(.dark) .wt-fade {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(191 212 246 / 0.07) 15%,
+    rgb(191 212 246 / 0.25) 30%,
+    rgb(191 212 246 / 0.5) 45%,
+    rgb(200 218 248 / 0.75) 60%,
+    rgb(214 227 250 / 0.93) 75%,
+    rgb(226 235 252) 90%
+  );
 }
 
 /* Chapters scroll over the pinned stage. */
@@ -1652,7 +1935,7 @@
   padding-bottom: 50svh;
 }
 
-.wt[data-mode="scene"] .wt-hero-inner {
+.wt[data-mode="scene"] .wt-hero-inner > * {
   pointer-events: auto;
 }
 
@@ -1685,6 +1968,11 @@
 /* Scene mode, stacked (phones, tablets in portrait): the caption sits under the scene,
    no wider than a comfortable line, and the chapter ticks run under the header. */
 @media (width < 64rem) and (orientation: portrait), (width < 40rem) {
+  .wt[data-mode="scene"] {
+    /* The text card sits at the bottom here: it must go before the section dissolves. */
+    --wt-fade: 38svh;
+  }
+
   .wt[data-mode="scene"] .wt-card {
     max-width: 34rem;
     margin-inline: auto;
@@ -1812,6 +2100,10 @@
 }
 
 /* Static mode: banner, then each chapter as a still beside its text. */
+.wt[data-mode="static"] {
+  --wt-fade: 14rem;
+}
+
 .wt[data-mode="static"] .wt-stage {
   position: relative;
 }
@@ -1830,8 +2122,9 @@
   }
 }
 
+/* The section dissolves below the last chapter, not over it. */
 .wt[data-mode="static"] .wt-chapters {
-  padding-bottom: 3rem;
+  padding-bottom: calc(var(--wt-fade) + 1rem);
 }
 
 .wt[data-mode="static"] .wt-chapter {
@@ -1869,6 +2162,7 @@
 /* Text placed in the 3D scene: screen-space labels (scene/labels.ts) that follow points
    in the scene, on whole device pixels at a fixed size. */
 .wt-labels {
+  isolation: isolate;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -1924,6 +2218,19 @@
 }
 .wt3d-cat-defense {
   --c: #b36bff;
+}
+
+/* The health bar over the selected object, as the game draws it. */
+.wt3d-health {
+  z-index: -1;
+  width: 32px;
+  height: 7px;
+  border: 1px solid #000;
+  background: #5b86d8;
+}
+
+.wt3d-health.is-nature {
+  background: #fff;
 }
 
 .wt3d-count {
@@ -2011,11 +2318,8 @@
   gap: 4px;
 }
 
-/* Decide: the policy above its dial, and the two LLMs that are not part of this turn. */
+/* Decide: the policy beside the plate it reads, and the two LLMs that are not part of this turn. */
 .wt3d-role {
-  display: grid;
-  justify-items: center;
-  text-align: center;
   font-size: 11.5px;
   line-height: 1.4;
 }
@@ -2027,7 +2331,39 @@
 }
 
 .wt3d-role-model {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 400;
   color: #7cc4ff;
+}
+
+/* The catalog, one dot per action. `--at`: when it is ruled out; `--filter`: how far that is. */
+.wt3d-dots {
+  display: grid;
+  grid-template-columns: repeat(25, 5px);
+  gap: 3px;
+  margin-block: 7px 5px;
+}
+
+.wt3d-dots i {
+  height: 5px;
+  border-radius: 50%;
+  background: #7cc4ff;
+  opacity: clamp(0.14, 1 - (var(--filter, 0) - var(--at)) * 12, 1);
+}
+
+.wt3d-dots i.is-left {
+  opacity: calc(1 - 0.86 * var(--pick, 0));
+}
+
+.wt3d-dots i.is-pick {
+  opacity: 1;
+  box-shadow: 0 0 calc(var(--pick, 0) * 8px) 1px rgb(124 196 255 / var(--pick, 0));
+}
+
+.wt3d-role-count {
+  color: #9fb6d8;
 }
 
 .wt3d-status {
@@ -2054,20 +2390,39 @@
   color: #ffd98a;
 }
 
-/* Decide: what the dial reads, and the mark it has to pass. */
+.wt3d-status.is-goal p.is-asleep {
+  margin-top: 4px;
+  color: #8a9ab3;
+}
+
+/* Decide: how sure the policy is, and the mark it has to pass. */
 .wt3d-reading {
   display: grid;
   justify-items: center;
+  padding: 4px 12px 6px;
+  border-radius: 4px;
+  background: rgb(4 9 20 / 0.82);
   font-size: 11.5px;
   color: #9fb6d8;
 }
 
 .wt3d-reading b {
-  font-size: 34px;
+  font-size: 28px;
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
   color: #e6f0ff;
+}
+
+.wt3d-gauge {
+  width: 7.5rem;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background:
+    linear-gradient(#ffd98a 0 0) no-repeat calc(var(--limit) * 100%) 0 / 2px 100%,
+    linear-gradient(#5aa2ff 0 0) no-repeat 0 0 / calc(var(--value) * 100%) 100%,
+    rgb(124 196 255 / 0.2);
 }
 
 .wt3d-limit {
@@ -2076,24 +2431,17 @@
 }
 
 /* Decide: the action catalog. `--wt-p` is the policy's probability, drawn as a bar. */
-.wt3d-catalog-title {
-  min-width: 17.5rem;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8fb8ea;
-}
-
 .wt3d-action {
   display: flex;
   justify-content: space-between;
-  gap: 14px;
-  width: 17.5rem;
-  padding: 6px 10px;
+  gap: 10px;
+  width: max-content;
+  padding: 4px 9px;
   border: 1px solid rgb(124 196 255 / 0.32);
   border-radius: 4px;
   background: linear-gradient(rgb(59 130 246 / 0.42) 0 0) no-repeat 0 0 / calc(var(--wt-p, 0) * 100%) 100% rgb(4 9 20 / 0.94);
-  font-size: 12.5px;
+  font-size: 12px;
+  white-space: nowrap;
   transition:
     border-color 200ms,
     background-color 200ms,
@@ -2133,14 +2481,6 @@
 
 .wt3d-action.is-checked span {
   color: #7be0a3;
-}
-
-/* The tile opens into the village: .wt-portal is its face and edge now. */
-.wt3d-action.is-open {
-  border-color: transparent;
-  background: none;
-  box-shadow: none;
-  transition: none;
 }
 
 /* Act: the game's cursor; its tip sits on the point it hovers. */
@@ -2216,14 +2556,8 @@
     font-size: 10px;
   }
 
-  .wt3d-action,
-  .wt3d-catalog-title {
-    width: 13.75rem;
-    min-width: 0;
-    font-size: 10px;
-  }
-
   .wt3d-action {
+    font-size: 10px;
     gap: 6px;
     padding: 3px 6px;
     line-height: 1.25;
@@ -2231,6 +2565,10 @@
 
   .wt3d-action span {
     font-size: 9.5px;
+  }
+
+  .wt3d-action.is-possible:not(.is-scored) span {
+    display: none;
   }
 
   .wt3d-reading {
@@ -2264,13 +2602,6 @@
 
   .wt3d-count span {
     display: none;
-  }
-}
-
-/* Phones on their side: the whole catalog has to fit under the plate. */
-@media (height < 32rem) {
-  .wt3d-action {
-    padding-block: 1px;
   }
 }
 

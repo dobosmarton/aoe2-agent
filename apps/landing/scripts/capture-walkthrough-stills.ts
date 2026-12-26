@@ -39,9 +39,13 @@ const OG_IMAGE_VIEWPORT = { width: 1200, height: 630 };
 // near its end, once its build has finished.
 const HERO_PROGRESS = 0.5;
 const STILL_CHAPTER_OFFSET = 0.88;
-// Chapters whose best moment is elsewhere: the plate sealed, the house almost built, the ledger confirmed.
+// Chapters whose best moment is elsewhere: the window outlined, the detector standing
+// over the village, the plate sealed, the builder at work, the ledger confirmed.
 const STILL_OFFSETS: ReadonlyMap<string, number> = new Map([
+  ["capture", 0.6],
+  ["detect", 0.47],
   ["publish", 0.98],
+  ["decide", 0.97],
   ["act", 0.96],
   ["verify", 0.7],
 ]);
@@ -103,11 +107,11 @@ const open = async (page: Page): Promise<void> => {
   await page.waitForSelector("#walkthrough[data-ready]", { timeout: READY_TIMEOUT_MS });
 };
 
-// Stills show the scene alone, centred: no text, progress, shade or header.
+// Stills show the scene alone, centred: no text, progress, shade, hint or header.
 const isolateScene = async (page: Page): Promise<void> => {
   await page.addStyleTag({
     content: `.wt-chapters > *, .wt-chapters .wt-card { visibility: hidden !important; }
-      .wt-shade, .wt-fade, .wt-progress, .wt-poster, [data-site-header] { display: none !important; }
+      .wt-shade, .wt-fade, .wt-progress, .wt-poster, .wt-select-hint, [data-site-header] { display: none !important; }
       .wt-view { opacity: 1 !important; transition: none !important; }`,
   });
 

@@ -8,7 +8,7 @@ import { fatSegments, lineMaterial, loop } from "./lines";
 import { linkStrength } from "./ruling";
 import type { TurnData, TurnEntity } from "./types";
 
-// Publish: three sheets lift off the frame (the boxes, the track IDs, the HUD readings),
+// Publish: three sheets lift off the village (the boxes, the track IDs, the HUD readings),
 // shrink and stack into one sealed Perception plate: a glass card that shows the box
 // layout and the readings, stamped with the capture it came from. The plate then glides
 // on to the decision loops.
@@ -21,7 +21,7 @@ export const PLATE_W = 7.2;
 export const PLATE_H = (PLATE_W * PLATE_PX.h) / PLATE_PX.w;
 /** The plate's readings: the first line's baseline, the line pitch and the label column, px. */
 const READINGS_PX = { top: 156, pitch: 56, left: 536, right: PLATE_PX.w - 48 };
-/** How far each sheet lifts straight off the frame before it flies to the plate. */
+/** How far each sheet lifts straight off the village before it flies to the plate. */
 const LIFT = 1.6;
 const LIFT_STEP = 0.5;
 /** Each sheet starts this much later than the one before (in `lift` units). */
@@ -42,16 +42,22 @@ export type PublishState = {
 };
 
 export type PublishAnchors = {
-  /** The frame's centre. */
+  /** The window's centre and its scale. */
   board: THREE.Vector3;
+  scale: number;
   /** Where the plate seals. */
   plate: THREE.Vector3;
   way: THREE.Curve<THREE.Vector3>;
+  /** The plate's scale at the end of its way. */
+  dockScale: number;
 };
 
 export type Publish = {
   group: THREE.Group;
+  plate: THREE.Object3D;
   update: (s: PublishState, at: PublishAnchors) => void;
+  /** Draws these detections on the sheets and the plate. */
+  draw: (entities: readonly TurnEntity[]) => void;
   /** Writes the right end of the plate's line for `fact` in world coordinates. */
   factAt: (fact: Fact, out: THREE.Vector3) => THREE.Vector3;
 };
@@ -60,22 +66,33 @@ type Reading = { name: string; value: string; fact?: Fact };
 
 type FlyingSheet = Sheet & { from: THREE.Vector3; targetScale: number };
 
-const drawBoxSheet = (entities: readonly TurnEntity[], w: number, h: number): HTMLCanvasElement => {
-  const [c, g] = createCanvas(w, h);
+type Draw = (g: CanvasRenderingContext2D, entities: readonly TurnEntity[]) => void;
 
+/** A canvas texture that can be drawn again. */
+const createDrawing = (w: number, h: number, draw: Draw): { texture: THREE.CanvasTexture; draw: (entities: readonly TurnEntity[]) => void } => {
+  const [canvas, g] = createCanvas(w, h);
+  const texture = canvasTexture(canvas);
+
+  return {
+    texture,
+    draw: (entities) => {
+      g.clearRect(0, 0, w, h);
+      draw(g, entities);
+      texture.needsUpdate = true;
+    },
+  };
+};
+
+const drawBoxSheet = (g: CanvasRenderingContext2D, entities: readonly TurnEntity[], w: number, h: number): void => {
   g.lineWidth = 3;
 
   for (const e of entities) {
     g.strokeStyle = categoryColor(e.cat);
     g.strokeRect(e.x * w, e.y * h, e.w * w, e.h * h);
   }
-
-  return c;
 };
 
-const drawTrackSheet = (units: readonly TurnEntity[], w: number, h: number, mono: string): HTMLCanvasElement => {
-  const [c, g] = createCanvas(w, h);
-
+const drawTrackSheet = (g: CanvasRenderingContext2D, units: readonly TurnEntity[], w: number, h: number, mono: string): void => {
   g.font = `600 15px ${mono}`;
   g.textBaseline = "middle";
 
@@ -96,8 +113,6 @@ const drawTrackSheet = (units: readonly TurnEntity[], w: number, h: number, mono
     g.textAlign = "center";
     g.fillText(id, x, y + 1);
   });
-
-  return c;
 };
 
 const drawHudSheet = (values: readonly (string | number)[], w: number, h: number, mono: string): HTMLCanvasElement => {
@@ -127,9 +142,14 @@ const plateReadings = (data: TurnData, tracked: number): Reading[] => {
   ];
 };
 
-const drawPlate = (data: TurnData, readings: readonly Reading[], board: PublishBoard, mono: string): HTMLCanvasElement => {
+const drawPlate = (
+  g: CanvasRenderingContext2D,
+  entities: readonly TurnEntity[],
+  readings: readonly Reading[],
+  board: PublishBoard,
+  mono: string,
+): void => {
   const { w: PW, h: PH } = PLATE_PX;
-  const [c, g] = createCanvas(PW, PH);
 
   g.fillStyle = "rgba(5, 10, 24, 0.94)";
   roundRectPath(g, 4, 4, PW - 8, PH - 8, 28);
@@ -159,7 +179,7 @@ const drawPlate = (data: TurnData, readings: readonly Reading[], board: PublishB
   g.fill();
   g.lineWidth = 2;
 
-  for (const e of data.entities) {
+  for (const e of entities) {
     g.strokeStyle = categoryColor(e.cat);
     g.strokeRect(mx + e.x * mw, my + e.y * mh, Math.max(3, e.w * mw), Math.max(3, e.h * mh));
   }
@@ -182,8 +202,6 @@ const drawPlate = (data: TurnData, readings: readonly Reading[], board: PublishB
   g.fillStyle = MUTED;
   g.fillText("FramePipe → act loop", mx, PH - 100);
   g.fillText("          → deliberate loop", mx, PH - 60);
-
-  return c;
 };
 
 type FactMark = { material: ReturnType<typeof lineMaterial>; ranks: number[] };
@@ -225,19 +243,21 @@ const createFactMarks = (readings: readonly Reading[], plate: THREE.Object3D): F
 export const createPublish = (data: TurnData, mono: string, board: PublishBoard): Publish => {
   const group = new THREE.Group();
   const r = data.hud.readings;
-  const units = data.entities.filter((e) => e.cat === "unit");
+  const isUnit = (e: TurnEntity): boolean => e.cat === "unit";
 
   const sheetH = Math.round((SHEET_PX * board.H) / board.W);
   const hudH = Math.round((SHEET_PX * board.hudSize.y) / board.hudSize.x);
   const frameScale = (PLATE_W * 0.45) / board.W;
+  const boxDrawing = createDrawing(SHEET_PX, sheetH, (g, entities) => drawBoxSheet(g, entities, SHEET_PX, sheetH));
+  const trackDrawing = createDrawing(SHEET_PX, sheetH, (g, entities) => drawTrackSheet(g, entities.filter(isUnit), SHEET_PX, sheetH, mono));
   const sheets: FlyingSheet[] = [
     {
-      ...createSheet(canvasTexture(drawBoxSheet(data.entities, SHEET_PX, sheetH)), board.W, board.H),
+      ...createSheet(boxDrawing.texture, board.W, board.H),
       from: new THREE.Vector3(0, 0, 0.06),
       targetScale: frameScale,
     },
     {
-      ...createSheet(canvasTexture(drawTrackSheet(units, SHEET_PX, sheetH, mono)), board.W, board.H),
+      ...createSheet(trackDrawing.texture, board.W, board.H),
       from: new THREE.Vector3(0, 0, 0.08),
       targetScale: frameScale,
     },
@@ -256,8 +276,17 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
     group.add(s.mesh);
   }
 
-  const readings = plateReadings(data, units.length);
-  const plate = createSheet(canvasTexture(drawPlate(data, readings, board, mono)), PLATE_W, PLATE_H);
+  const readings = plateReadings(data, data.entities.filter(isUnit).length);
+  const plateDrawing = createDrawing(PLATE_PX.w, PLATE_PX.h, (g, entities) => drawPlate(g, entities, readings, board, mono));
+  const plate = createSheet(plateDrawing.texture, PLATE_W, PLATE_H);
+
+  const draw: Publish["draw"] = (entities) => {
+    for (const drawing of [boxDrawing, trackDrawing, plateDrawing]) {
+      drawing.draw(entities);
+    }
+  };
+
+  draw(data.entities);
 
   plate.mesh.renderOrder = 8;
   group.add(plate.mesh);
@@ -277,8 +306,8 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
     const t = THREE.MathUtils.clamp(s.lift * 1.5 - i * SHEET_STAGGER, 0, 1);
     const e = easeInOutCubic(t);
 
-    start.copy(sheet.from).add(at.board);
-    // Lift straight off the frame, then fly to the plate.
+    start.copy(sheet.from).multiplyScalar(at.scale).add(at.board);
+    // Lift straight off the village, then fly to the plate.
     lifted.copy(start).setZ(start.z + LIFT + i * LIFT_STEP);
 
     const p = sheet.mesh.position;
@@ -289,7 +318,7 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
       p.lerpVectors(lifted, at.plate, (e - 0.3) / 0.7);
     }
 
-    sheet.mesh.scale.setScalar(THREE.MathUtils.lerp(1, sheet.targetScale, Math.max(0, (e - 0.25) / 0.75)));
+    sheet.mesh.scale.setScalar(THREE.MathUtils.lerp(at.scale, sheet.targetScale, Math.max(0, (e - 0.25) / 0.75)));
     sheet.uniforms.uOpacity.value = s.on * THREE.MathUtils.smoothstep(t, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(t, 0.82, 1));
     sheet.uniforms.uGlow.value = 1.2 + 0.6 * Math.sin(t * Math.PI);
   };
@@ -303,7 +332,7 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
       plate.mesh.position.copy(at.plate);
     }
 
-    plate.mesh.scale.setScalar(0.82 + 0.18 * easeOutBack(seal));
+    plate.mesh.scale.setScalar((0.82 + 0.18 * easeOutBack(seal)) * THREE.MathUtils.lerp(1, at.dockScale, s.travel));
     plate.uniforms.uOpacity.value = s.on * THREE.MathUtils.smoothstep(seal, 0, 0.4);
     // A flash on the rim as it seals.
     plate.uniforms.uGlow.value = 1 + 0.8 * Math.max(0, 1 - Math.abs(seal - 0.5) * 3);
@@ -320,5 +349,5 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
     updatePlate(s, at);
   };
 
-  return { group, update, factAt };
+  return { group, plate: plate.mesh, update, draw, factAt };
 };

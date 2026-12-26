@@ -11,3 +11,8 @@ export const GLSL_OUTPUT_COLOR = /* glsl */ `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 `;
+
+/** The size in device px of a point `tiles` wide. `halfPixels`: half the view's height in device px. */
+export const GLSL_POINT_SIZE = /* glsl */ `
+  float pointSize(float tiles, float w, float halfPixels) { return max(1.5, tiles * projectionMatrix[1][1] * halfPixels / w); }
+`;

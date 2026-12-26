@@ -4,21 +4,25 @@ import turn from "../turn-data.json";
 import { BOARD_W, type Board, createBoard } from "./board";
 import { createCanvas } from "./card";
 import { createDecide, type Decide } from "./decide";
+import { createDetections, type Detections } from "./detections";
+import { createFeed, type Feed } from "./feed";
 import { createFlow, type Flow } from "./flow";
 import { HERO_FADE_END, HERO_FADE_START, type SafeArea, subjectFit } from "./framing";
 import { buildLayout, type GroundPoint, type Layout } from "./layout";
 import { createLabels, type Labels } from "./labels";
 import { setLineResolution } from "./lines";
 import { createMind, MIND, type Mind, type VillagePlane } from "./mind";
+import { createStack, type Stack } from "./stack";
 import { createOverlays } from "./overlays";
-import { createPortal } from "./portal";
 import { createPost, type Post } from "./post";
+import { PLATE_H, PLATE_W } from "./publish";
 import { applyPose, type CameraPose } from "./rig";
+import { createSelection } from "./select";
 import type { SpriteMeta } from "./sprites";
 import { buildTimeline, createState, readCam, TIMELINE_LENGTH, type Poses, type SceneState } from "./timeline";
 import type { TurnData } from "./types";
 import type { VillagerCheck } from "./villagers";
-import { createWorld, type World, type WorldTextures } from "./world";
+import { createWorld, HOUSE_BUILT, type World, type WorldTextures } from "./world";
 
 export type SceneHandle = {
   /** Scroll position in timeline units: chapter index plus the fraction read. */
@@ -50,7 +54,6 @@ type DebugInfo = {
   dpr: number;
   calls: number;
   triangles: number;
-  mindScale: number;
   gameSize: number;
   poses: Poses;
   villagers: VillagerCheck;
@@ -60,10 +63,8 @@ type DebugHooks = {
   setPose: (pose: Partial<CameraPose> | null) => void;
   setCentred: (on: boolean) => void;
   info: () => DebugInfo;
-  /** A pose given in the mind's local frame, as the poses are written. */
-  mindPose: (local: number[], dAz: number, dEl: number, size: number) => void;
-  /** Screen positions (CSS px) of points in the mind's local frame. */
-  projectMind: (points: number[][]) => number[][];
+  /** Every selectable object with the screen position (CSS px) of its middle. */
+  selectables: () => { kind: string; x: number; y: number }[];
   /** Mean ms per frame over `frames` frames drawn back to back, GPU included. */
   bench: (frames: number) => number;
 };
@@ -75,6 +76,8 @@ export type DebugStage = HTMLElement & { wtProgress?: number; wtDebug?: DebugHoo
 const GAME_AZ = 45;
 const GAME_EL = 30;
 const GAME_FOV = 8;
+// Flatter still, where the window's outline lies on the ground: its far edge is as long as the near one.
+const FLAT_FOV = 3;
 // Distance from the village centre to the mind, along the game camera's axis.
 const MIND_DISTANCE = 45;
 // Most pixels a frame renders (device pixels), about 2x of a 1440 x 900 window.
@@ -116,7 +119,7 @@ const SMALL_SCREEN = "(max-width: 767px)";
 const INPUTS = ["keydown", "wheel", "touchstart", "pointerdown"] as const;
 const BACKDROP_SIZE = { w: 512, h: 288 };
 
-type Art = { meta: SpriteMeta; world: WorldTextures; frame: THREE.Texture; hud: THREE.Texture };
+type Art = { meta: SpriteMeta; world: WorldTextures; hud: THREE.Texture };
 
 /** The game camera's view and its axes. */
 type GameView = {
@@ -130,14 +133,12 @@ type GameView = {
   up: THREE.Vector3;
 };
 
-type MindPoser = (local: THREE.Vector3, dAz: number, dEl: number, size: number, fov?: number) => CameraPose;
-
 type ViewSize = {
   /** CSS px. */
   width: number;
   height: number;
-  /** Scale of the mind's point sprites, from the view's height in device pixels. */
-  pointScale: number;
+  /** Half the view's height in device px. */
+  halfPixels: number;
 };
 
 type Pointer = {
@@ -207,7 +208,7 @@ const loadSpriteMeta = async (url: string): Promise<SpriteMeta> => {
 
 const loadArt = async (assets: string, small: boolean): Promise<Art> => {
   const art = `${assets}/aoe2`;
-  const [meta, atlas, grass, patchy, dirt, forest, farm, ploughed, visibility, frame, hud] = await Promise.all([
+  const [meta, atlas, grass, patchy, dirt, forest, farm, ploughed, visibility, hud] = await Promise.all([
     loadSpriteMeta(`${art}/sprites.json`),
     // The half-size atlas: the sprite rects are divided by the manifest's size, not the image's.
     loadTexture(`${art}/sprites${small ? "-1024" : ""}.webp`),
@@ -218,15 +219,14 @@ const loadArt = async (assets: string, small: boolean): Promise<Art> => {
     loadTexture(`${art}/farm.webp`),
     loadTexture(`${art}/farm_ploughed.webp`),
     loadTexture(`${art}/visibility.png`),
-    loadTexture(`${assets}/frame-${small ? 1024 : 2048}.webp`),
     loadTexture(`${assets}/hud.webp`),
   ]);
 
-  return { meta, world: { atlas, grass, patchy, dirt, forest, farm, ploughed, visibility }, frame, hud };
+  return { meta, world: { atlas, grass, patchy, dirt, forest, farm, ploughed, visibility }, hud };
 };
 
-/** The renderer, with the textures of the captured frame set up for it. */
-const createRenderer = (frameTextures: readonly THREE.Texture[]): THREE.WebGLRenderer => {
+/** The renderer, with the resource bar's texture set up for it. */
+const createRenderer = (hud: THREE.Texture): THREE.WebGLRenderer => {
   // The default power preference lets dual-GPU laptops stay on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ antialias: false, stencil: false, depth: false });
 
@@ -234,10 +234,8 @@ const createRenderer = (frameTextures: readonly THREE.Texture[]): THREE.WebGLRen
   // Count draw calls over the whole frame (shadow, scene and post passes), not per pass.
   renderer.info.autoReset = false;
 
-  for (const texture of frameTextures) {
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  }
+  hud.colorSpace = THREE.SRGBColorSpace;
+  hud.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
   renderer.domElement.className = "wt-canvas";
 
@@ -265,9 +263,18 @@ const createGameView = (frame: TurnData["frame"], tileWidth: number): GameView =
   return { size, aspect, axis, right, up };
 };
 
-// The mind sits on the game camera's axis, turned to it. Its scale makes the frame fill
+/** A camera that sees exactly the game window. */
+const createWindowCamera = ({ size, aspect }: GameView): THREE.PerspectiveCamera => {
+  const camera = new THREE.PerspectiveCamera();
+
+  applyPose(camera, { tx: 0, ty: 0, tz: 0, az: GAME_AZ, el: GAME_EL, size, fov: GAME_FOV }, aspect, 1);
+
+  return camera;
+};
+
+// The mind sits on the game camera's axis, turned to it. Its scale makes the window fill
 // that camera's view there.
-const createMindRoot = ({ size, aspect, axis, right, up }: GameView): { root: THREE.Group; scale: number; village: VillagePlane } => {
+const createMindRoot = ({ size, aspect, axis, right, up }: GameView): { root: THREE.Group; village: VillagePlane } => {
   const frameHalf = BOARD_W / aspect / 2;
   const scale = (size - MIND_DISTANCE * Math.tan(THREE.MathUtils.degToRad(GAME_FOV / 2))) / frameHalf;
   const root = new THREE.Group();
@@ -276,7 +283,7 @@ const createMindRoot = ({ size, aspect, axis, right, up }: GameView): { root: TH
   root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, axis));
   root.scale.setScalar(scale);
 
-  return { root, scale, village: { z: -MIND_DISTANCE / scale, scale: size / frameHalf / scale } };
+  return { root, village: { z: -MIND_DISTANCE / scale, scale: size / frameHalf / scale } };
 };
 
 type SceneParts = {
@@ -287,19 +294,19 @@ type SceneParts = {
   game: GameView;
   /** Holds everything of the mind, in its local frame. */
   mindRoot: THREE.Group;
-  /** World units per mind unit. */
-  mindScale: number;
   board: Board;
+  /** The village as the agent captures it. */
+  feed: Feed;
+  detections: Detections;
+  stack: Stack;
   mind: Mind;
   flow: Flow;
-  /** The policy's dial and the catalog beside it. */
+  /** The policy and its actions over the village. */
   decide: Decide;
-  /** What the camera looks at, for parts that wait in the middle of the view. */
-  focus: THREE.Vector3;
 };
 
 /** The village and, on the viewer's side of it, the mind. */
-const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string): SceneParts => {
+const assembleScene = (renderer: THREE.WebGLRenderer, data: TurnData, art: Art, labels: Labels, mono: string, small: boolean): SceneParts => {
   const scene = new THREE.Scene();
 
   scene.background = createBackdrop();
@@ -313,39 +320,36 @@ const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string): 
   addLights(scene);
 
   const game = createGameView(data.frame, layout.tw);
-  const { root: mindRoot, scale: mindScale, village } = createMindRoot(game);
+  const { root: mindRoot, village } = createMindRoot(game);
 
   scene.add(mindRoot);
 
-  const board = createBoard(data, art.frame, art.hud);
+  const board = createBoard(data, art.hud);
+  const detections = createDetections(data, layout, world.workers, game);
+  const hidden = [mindRoot, detections.mesh];
+  const feed = createFeed({ renderer, scene, camera: createWindowCamera(game), hidden });
+  // The camera looks down at 30 degrees, so the window covers twice its height on the ground.
+  const stack = createStack(feed.texture, labels, { width: 2 * game.size * game.aspect, depth: 4 * game.size });
 
-  mindRoot.add(board.group);
+  hidden.push(stack.group);
+  detections.mesh.visible = false;
+  scene.add(detections.mesh, stack.group);
 
-  const mind = createMind(data, board, art.frame, labels, mono, village);
+  const mind = createMind(data, board, mono, village);
 
   mindRoot.add(mind.group);
 
-  const flow = createFlow(data, board, MIND.plate.clone().sub(MIND.slab));
+  const flow = createFlow(data, board, MIND.plate);
 
   board.group.add(flow.object);
 
-  const decision = new THREE.Group();
+  const decide = createDecide({ labels, layout, sprites: world.sprites, plate: mind.plate, plateSize: new THREE.Vector2(PLATE_W, PLATE_H), factAt: mind.factAt, small });
 
-  decision.position.copy(MIND.decision);
-  mindRoot.add(decision);
-
-  const focus = new THREE.Vector3();
-  const decide = createDecide(labels, {
-    toWorld: (local) => decision.localToWorld(local.clone()),
-    factAt: mind.factAt,
-    focus,
-  });
-
-  decision.add(decide.group);
+  scene.add(decide.points);
 
   mindRoot.updateMatrixWorld(true);
 
-  return { scene, camera, layout, world, game, mindRoot, mindScale, board, mind, flow, decide, focus };
+  return { scene, camera, layout, world, game, mindRoot, board, feed, detections, stack, mind, flow, decide };
 };
 
 /** Centre of a group of ground points, and how far the farthest one is from it. */
@@ -356,42 +360,44 @@ const spread = (points: readonly GroundPoint[]): { centre: GroundPoint; reach: n
   return { centre, reach };
 };
 
-const createMindPoser = (toWorld: (local: THREE.Vector3) => THREE.Vector3, mindScale: number): MindPoser => {
-  return (local, dAz, dEl, size, fov = 30) => {
-    const t = toWorld(local);
+/** A shot at the station, straight on: `x`, `y` and `size` in window units. */
+type StationPoser = (x: number, y: number, size: number) => CameraPose;
 
-    return { tx: t.x, ty: t.y, tz: t.z, az: GAME_AZ + dAz, el: GAME_EL + dEl, size: size * mindScale, fov };
+const createStationPoser =
+  (station: THREE.Object3D): StationPoser =>
+  (x, y, size) => {
+    const t = station.localToWorld(new THREE.Vector3(x, y, 0));
+
+    return { tx: t.x, ty: t.y, tz: t.z, az: GAME_AZ, el: GAME_EL, size: size * station.getWorldScale(new THREE.Vector3()).x, fov: GAME_FOV };
   };
-};
 
 type ShotSubjects = {
   layout: Layout;
   game: GameView;
   board: Board;
-  inMind: MindPoser;
+  atStation: StationPoser;
   /** The three house spots. */
   spots: { centre: GroundPoint; reach: number; green: GroundPoint };
 };
 
-const createWidePoses = ({ layout, game, board, inMind, spots }: ShotSubjects): Poses => {
-  const hudLocal = board.hud.position.clone().add(MIND.slab);
+const createWidePoses = ({ layout, game, board, atStation, spots }: ShotSubjects): Poses => {
+  const { x: hudX, y: hudY } = board.hud.position;
   const house: CameraPose = { tx: spots.centre.x, ty: 0.6, tz: spots.centre.z, az: GAME_AZ, el: GAME_EL, size: Math.max(6, spots.reach * 1.3), fov: 26 };
 
   return {
     // World shots keep the game's own angle and only pan and zoom: the sprites are flat
     // pictures drawn for it, so the ground would turn under them.
     hero: { tx: layout.tc.x * 0.5 + 1.5, ty: 0, tz: layout.tc.z * 0.5 - 1.5, az: GAME_AZ, el: GAME_EL, size: 9.5, fov: 28 },
-    // Straight on to the frame, and a little wider, so the village shows around it.
-    game: { tx: 0, ty: 0, tz: 0, az: GAME_AZ, el: GAME_EL, size: game.size * 1.75, fov: GAME_FOV },
-    // The frame and the detector's plates beside it, seen from the front left.
-    detect: inMind(MIND.slab.clone().add(new THREE.Vector3(3.5, 2.4, -2)), 22, -5, 9.2),
-    hud: inMind(new THREE.Vector3(hudLocal.x + 0.1, hudLocal.y - 0.7, hudLocal.z), 8, 2, 3.7),
-    // The frame and the plate the sheets seal into.
-    publish: inMind(new THREE.Vector3(28.4, 0.6, 4), 12, -5, 9.8),
-    // Nearly straight on: the plate has to be readable.
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(0.3, -1, 0)), 4, 0, 6.2),
-    // Where the picked tile opens: the house shot from a little further out.
-    arrive: { ...house, size: house.size * 1.3 },
+    // The whole game window, with its outline.
+    game: { tx: 0, ty: 0, tz: 0, az: GAME_AZ, el: GAME_EL, size: game.size * 1.5, fov: FLAT_FOV },
+    // From the side: the village as the ground floor of the detector. Every sprite turns
+    // with the camera, and the boxes come when it is back at the game's angle.
+    detect: { tx: 0, ty: 18.5, tz: 0, az: GAME_AZ - 26, el: 23, size: 31.5, fov: 10 },
+    hud: atStation(hudX + 0.1, hudY - 0.7, 3.7),
+    // The village and the plate the sheets seal into.
+    publish: atStation(0.4, 2.2, 7.6),
+    // The village from nearer, and the plate over it.
+    decide: atStation(0, 0.75, 4.2),
     house,
     verify: { tx: spots.green.x, ty: 1, tz: spots.green.z, az: GAME_AZ, el: GAME_EL, size: 6.5, fov: 26 },
   };
@@ -399,14 +405,12 @@ const createWidePoses = ({ layout, game, board, inMind, spots }: ShotSubjects): 
 
 // Narrow views (the stacked layout, phones on their side) fit a subject by its width:
 // these shots are re-centred and widened so nothing runs off the sides.
-const createNarrowPoses = (wide: Poses, board: Board, inMind: MindPoser): Poses => {
-  const hudLocal = board.hud.position.clone().add(MIND.slab);
+const createNarrowPoses = (wide: Poses, board: Board, atStation: StationPoser): Poses => {
+  const { x: hudX, y: hudY } = board.hud.position;
 
   return {
     ...wide,
-    hud: inMind(new THREE.Vector3(hudLocal.x + 0.1, hudLocal.y - 0.7, hudLocal.z), 8, 2, 3.4),
-    publish: inMind(new THREE.Vector3(27, 1.4, 5), 24, -5, 10.2),
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(0.3, -1.4, 0)), 4, 0, 5.8),
+    hud: atStation(hudX + 0.1, hudY - 0.7, 3.4),
   };
 };
 
@@ -543,13 +547,12 @@ type ViewportParts = {
   post: Post;
   framing: Framing;
   small: boolean;
-  mindScale: number;
 };
 
 // Full sharpness on desktop; phones and slow machines render at 1.5x. Large windows
 // render at most PIXEL_BUDGET pixels: a frame's cost follows its pixel count.
-const createViewport = ({ view, renderer, post, framing, small, mindScale }: ViewportParts): Viewport => {
-  const size: ViewSize = { width: 1, height: 1, pointScale: 1 };
+const createViewport = ({ view, renderer, post, framing, small }: ViewportParts): Viewport => {
+  const size: ViewSize = { width: 1, height: 1, halfPixels: 1 };
   let maxDpr = small ? REDUCED_DPR : 2;
   let slowFrames = 0;
 
@@ -566,7 +569,7 @@ const createViewport = ({ view, renderer, post, framing, small, mindScale }: Vie
     setLineResolution(width, height);
     post.setSize(width, height);
     framing.apply(width, height);
-    size.pointScale = ((height * dpr) / 2 / Math.tan(THREE.MathUtils.degToRad(15))) * 0.012 * mindScale;
+    size.halfPixels = (height * dpr) / 2;
   };
 
   // A 2x frame costs about 1.8x as much as a 1.5x one.
@@ -819,7 +822,7 @@ const createCameraDirector = ({ camera, state, pointer, framing, size, small, st
 
 // The 2D overlays read these; write them only when they change.
 const createStageWriter = (stage: HTMLElement): ((state: SceneState) => void) => {
-  const written = { stamp: "", input: "", dock: "", step: "" };
+  const written = { stamp: "", input: "", step: "" };
 
   return (state) => {
     const stamp = state.stamp.on.toFixed(3);
@@ -836,13 +839,6 @@ const createStageWriter = (stage: HTMLElement): ((state: SceneState) => void) =>
       stage.style.setProperty("--wt-input", input);
     }
 
-    const dock = state.act.dock.toFixed(3);
-
-    if (dock !== written.dock) {
-      written.dock = dock;
-      stage.style.setProperty("--wt-keys-in", dock);
-    }
-
     const { keys, click } = state.act;
     const step = String(keys >= 2.5 ? 5 : click > 0.05 ? 4 : state.world.cursor > 0.05 ? 3 : Math.round(keys));
 
@@ -855,7 +851,8 @@ const createStageWriter = (stage: HTMLElement): ((state: SceneState) => void) =>
 
 const setPostEffects = (post: Post, pose: CameraPose, state: SceneState, mindVisible: boolean): void => {
   const dim = state.world.dim;
-  // The miniature look is for wide world shots; close-ups keep more in focus.
+  // The miniature look is for wide world shots (the lens of the game camera has none);
+  // close-ups keep more in focus.
   const wide = 0.35 + 0.65 * THREE.MathUtils.smoothstep(pose.size, 5, 10);
 
   post.setMiniature((1 - dim) * THREE.MathUtils.smoothstep(pose.fov, 12, 24) * wide);
@@ -869,32 +866,33 @@ const setPostEffects = (post: Post, pose: CameraPose, state: SceneState, mindVis
 };
 
 const isMindVisible = (state: SceneState): boolean =>
-  state.slab.on > 0.001 ||
+  state.reading.on > 0.001 ||
   state.card.on > 0.01 ||
-  state.decide.on > 0.01 ||
-  state.mind.space > 0.01;
+  state.decide.on > 0.01;
+
+/** Whether the village is what the reader looks at: lit, with nothing of the mind over it. */
+const isVillageLive = (state: SceneState): boolean => state.world.dim < 0.01 && !isMindVisible(state);
 
 type DebugParts = {
   renderer: THREE.WebGLRenderer;
   camera: THREE.Camera;
   size: Readonly<ViewSize>;
-  inMind: MindPoser;
-  toWorld: (local: THREE.Vector3) => THREE.Vector3;
+  world: World;
   render: Render;
   setPose: DebugHooks["setPose"];
   setCentred: DebugHooks["setCentred"];
   info: DebugHooks["info"];
 };
 
-const createDebugHooks = ({ renderer, camera, size, inMind, toWorld, render, setPose, setCentred, info }: DebugParts): DebugHooks => ({
+const createDebugHooks = ({ renderer, camera, size, world, render, setPose, setCentred, info }: DebugParts): DebugHooks => ({
   setPose,
   setCentred,
-  mindPose: (local, dAz, dEl, poseSize) => setPose(inMind(new THREE.Vector3(local[0], local[1], local[2]), dAz, dEl, poseSize)),
-  projectMind: (points) =>
-    points.map((p) => {
-      const v = toWorld(new THREE.Vector3(p[0], p[1], p[2])).project(camera);
+  selectables: () =>
+    world.selectables.map(({ kind, at, top }) => {
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const v = new THREE.Vector3(at.x, 0, at.z).addScaledVector(up, top / 2).project(camera);
 
-      return [Math.round((v.x * 0.5 + 0.5) * size.width), Math.round((-v.y * 0.5 + 0.5) * size.height)];
+      return { kind, x: Math.round((v.x * 0.5 + 0.5) * size.width), y: Math.round((-v.y * 0.5 + 0.5) * size.height) };
     }),
   bench: (frames) => {
     const gl = renderer.getContext();
@@ -929,40 +927,40 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   const small = window.matchMedia(SMALL_SCREEN).matches;
   const art = await loadArt(assets, small);
 
-  const renderer = createRenderer([art.frame, art.hud]);
+  const renderer = createRenderer(art.hud);
 
   view.append(renderer.domElement);
 
   const labels = createLabels(view);
 
-  const { scene, camera, layout, world, game, mindRoot, mindScale, board, mind, flow, decide, focus } = assembleScene(
+  const { scene, camera, layout, world, game, mindRoot, board, feed, detections, stack, mind, flow, decide } = assembleScene(
+    renderer,
     data,
     art,
     labels,
     mono,
+    small,
   );
-
-  const toWorld = (local: THREE.Vector3): THREE.Vector3 => mindRoot.localToWorld(local.clone());
 
   const [, , green] = layout.spots;
   const spots = spread(layout.spots);
   const groundPoint = (p: GroundPoint): THREE.Vector3 => new THREE.Vector3(p.x, 0, p.z);
-  const overlays = createOverlays(data, board, labels, {
+  const overlays = createOverlays(data, board, detections, labels, {
     root: scene,
-    cursorPath: [groundPoint({ x: green.x + 3, z: green.z + 3 }), ...layout.spots.map(groundPoint)],
+    cursorPath: [groundPoint(layout.cursorStart), ...layout.spots.map(groundPoint)],
     ledgerAt: new THREE.Vector3(green.x, 1.6, green.z),
     green: groundPoint(green),
   });
 
-  const inMind = createMindPoser(toWorld, mindScale);
+  const atStation = createStationPoser(mind.station);
   const widePoses = createWidePoses({
     layout,
     game,
     board,
-    inMind,
+    atStation,
     spots: { ...spots, green },
   });
-  const narrowPoses = createNarrowPoses(widePoses, board, inMind);
+  const narrowPoses = createNarrowPoses(widePoses, board, atStation);
 
   let narrow = false;
   let poses = widePoses;
@@ -984,7 +982,7 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   const post = createPost(renderer, scene, camera, small);
 
   const framing = createFraming(camera);
-  const viewport = createViewport({ view, renderer, post, framing, small, mindScale });
+  const viewport = createViewport({ view, renderer, post, framing, small });
   const { size } = viewport;
 
   viewport.resize();
@@ -1005,31 +1003,67 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     start: poses.hero,
   });
   const writeStage = createStageWriter(stage);
-  const portal = createPortal(renderer.domElement, decide.tile);
 
   const isActive = (now: number): boolean =>
     scrubber.isSettling() || clock < REVEAL || now - pointer.lastMouse < POINTER_ACTIVE || director.hasDebugPose();
 
+  const selection = createSelection({
+    canvas: renderer.domElement,
+    stage,
+    root: scene,
+    camera,
+    world,
+    labels,
+    wake: () => {
+      loop.wake();
+    },
+  });
+
   const updateParts = (time: number): void => {
-    const dim = state.world.dim;
+    const light = 1 - 0.9 * state.world.dim;
 
     overlays.cursorAt(state.world.cursor, ghostAt);
+    decide.update(state, time, light, size.halfPixels);
 
     world.update(time, camera, {
-      light: 1 - 0.9 * dim,
+      light,
       ghost: state.world.ghost,
       ghostX: ghostAt.x,
       ghostZ: ghostAt.z,
       ghostOk: state.world.cursor > 2.5,
+      placed: state.act.placed > 0.5,
       build: state.world.build,
+      builder: { on: state.action.entered > 0.5, walk: state.world.walk, building: state.world.build < HOUSE_BUILT },
+      builderSelected: state.act.on > 0.5 && state.act.keys < 2.5,
     });
 
     board.update(state);
-    mind.update(state, time, size.pointScale / mindScale);
-    flow.update(state, size.pointScale);
-    decide.update(state, time);
+    detections.update(state);
+    stack.update(state.stack);
+    mind.update(state);
+    flow.update(state, size.halfPixels);
     overlays.update(state);
     mindRoot.visible = isMindVisible(state);
+    // The population is at its limit until the new house stands.
+    selection.update({ time, live: isVillageLive(state), needsHouses: state.world.build < HOUSE_BUILT });
+  };
+
+  let published = false;
+
+  /** What the detector sees now, and what the act and deliberate loops get. */
+  const updatePerception = (time: number): void => {
+    if (state.stack.unfold > 0 && state.stack.glass * state.stack.alpha > 0.002 && feed.update(time)) {
+      stack.setHead(detections.current());
+    }
+
+    const publishes = state.sheets.lift > 0;
+
+    // The published frame is frozen: later steps of the villagers do not reach it.
+    if (publishes && !published) {
+      mind.setPublished(detections.current());
+    }
+
+    published = publishes;
   };
 
   let markShown = (): void => {};
@@ -1060,13 +1094,12 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     framing.apply(size.width, size.height);
 
     director.place(time, delta, progress);
-    focus.set(director.pose.tx, director.pose.ty, director.pose.tz);
     updateParts(time);
+    updatePerception(time);
     writeStage(state);
     setPostEffects(post, director.pose, state, mindRoot.visible);
     post.render(delta);
     labels.update(camera, size.width, size.height);
-    portal.update(state.action, focus, camera, size.width, size.height);
   };
 
   const loop = createFrameLoop(stage, isActive, render);
@@ -1083,8 +1116,7 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     renderer,
     camera,
     size,
-    inMind,
-    toWorld,
+    world,
     render,
     setPose: (pose) => {
       director.setDebugPose(pose);
@@ -1101,7 +1133,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       dpr: renderer.getPixelRatio(),
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
-      mindScale,
       gameSize: game.size,
       poses,
       villagers: world.villagerCheck(),
@@ -1128,7 +1159,9 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       loop.dispose();
       resizeObserver.disconnect();
       stopListening();
+      selection.dispose();
       scrubber.dispose();
+      feed.dispose();
       post.dispose();
       renderer.dispose();
       renderer.domElement.remove();

@@ -902,41 +902,6 @@
   ],
   "items": [
    {
-    "id": "gold_mine_0",
-    "sprite": "gold_0",
-    "x": 94,
-    "y": 1101,
-    "score": 0.935
-   },
-   {
-    "id": "gold_mine_1",
-    "sprite": "gold_1",
-    "x": 2232,
-    "y": 596,
-    "score": 0.996
-   },
-   {
-    "id": "gold_mine_2",
-    "sprite": "gold_1",
-    "x": 2328,
-    "y": 596,
-    "score": 0.975
-   },
-   {
-    "id": "gold_mine_3",
-    "sprite": "gold_0",
-    "x": 2136,
-    "y": 551,
-    "score": 0.948
-   },
-   {
-    "id": "gold_mine_4",
-    "sprite": "gold_3",
-    "x": 2280,
-    "y": 572,
-    "score": 0.99
-   },
-   {
     "id": "house_0",
     "sprite": "house_0",
     "x": 1896,
@@ -998,27 +963,6 @@
     "x": 1896,
     "y": 548,
     "score": 0.994
-   },
-   {
-    "id": "stone_mine_0",
-    "sprite": "stone_0",
-    "x": 2424,
-    "y": 356,
-    "score": 0.997
-   },
-   {
-    "id": "stone_mine_1",
-    "sprite": "stone_3",
-    "x": 744,
-    "y": 524,
-    "score": 0.999
-   },
-   {
-    "id": "stone_mine_2",
-    "sprite": "stone_3",
-    "x": 637,
-    "y": 475,
-    "score": 0.933
    },
    {
     "id": "tower_0",
@@ -2001,10 +1945,101 @@
     "score": 1.0
    },
    {
+    "id": "gold_mine_0",
+    "sprite": "gold_3",
+    "x": 72,
+    "y": 1040,
+    "score": 0.992
+   },
+   {
+    "id": "gold_mine_1",
+    "sprite": "gold_2",
+    "x": 2232,
+    "y": 596,
+    "score": 0.996
+   },
+   {
+    "id": "gold_mine_1",
+    "sprite": "gold_6",
+    "x": 2232,
+    "y": 548,
+    "score": 0.994
+   },
+   {
+    "id": "gold_mine_2",
+    "sprite": "gold_0",
+    "x": 2376,
+    "y": 623,
+    "score": 0.943
+   },
+   {
+    "id": "gold_mine_2",
+    "sprite": "gold_2",
+    "x": 2328,
+    "y": 596,
+    "score": 0.975
+   },
+   {
+    "id": "gold_mine_3",
+    "sprite": "gold_0",
+    "x": 2136,
+    "y": 551,
+    "score": 0.948
+   },
+   {
+    "id": "gold_mine_3",
+    "sprite": "gold_1",
+    "x": 2184,
+    "y": 572,
+    "score": 0.991
+   },
+   {
+    "id": "gold_mine_4",
+    "sprite": "gold_6",
+    "x": 2280,
+    "y": 572,
+    "score": 0.99
+   },
+   {
+    "id": "stone_mine_0",
+    "sprite": "stone_0",
+    "x": 2424,
+    "y": 356,
+    "score": 0.997
+   },
+   {
+    "id": "stone_mine_1",
+    "sprite": "stone_5",
+    "x": 792,
+    "y": 500,
+    "score": 0.992
+   },
+   {
+    "id": "stone_mine_1",
+    "sprite": "stone_6",
+    "x": 744,
+    "y": 524,
+    "score": 0.999
+   },
+   {
+    "id": "stone_mine_2",
+    "sprite": "stone_3",
+    "x": 648,
+    "y": 524,
+    "score": 0.998
+   },
+   {
+    "id": "stone_mine_3",
+    "sprite": "stone_3",
+    "x": 696,
+    "y": 500,
+    "score": 0.992
+   },
+   {
     "id": "farm_0",
-    "sprite": "farm_ploughed",
-    "x": 1608,
-    "y": 476,
+    "sprite": "farm",
+    "x": 1512,
+    "y": 284,
     "score": 1.0
    },
    {
@@ -2017,22 +2052,22 @@
    {
     "id": "farm_2",
     "sprite": "farm",
-    "x": 1224,
-    "y": 764,
+    "x": 1320,
+    "y": 956,
     "score": 1.0
    },
    {
     "id": "farm_3",
-    "sprite": "farm",
-    "x": 1752,
-    "y": 644,
+    "sprite": "farm_ploughed",
+    "x": 1560,
+    "y": 500,
     "score": 1.0
    },
    {
     "id": "farm_4",
     "sprite": "farm",
-    "x": 1320,
-    "y": 956,
+    "x": 1224,
+    "y": 764,
     "score": 1.0
    },
    {
@@ -2052,15 +2087,15 @@
    {
     "id": "farm_7",
     "sprite": "farm",
-    "x": 1896,
-    "y": 1052,
+    "x": 1992,
+    "y": 1004,
     "score": 1.0
    },
    {
     "id": "farm_8",
     "sprite": "farm",
-    "x": 1608,
-    "y": 716,
+    "x": 1704,
+    "y": 668,
     "score": 1.0
    }
   ],

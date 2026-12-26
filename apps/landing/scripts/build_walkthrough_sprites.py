@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeAlias, TypedDict, cast
@@ -94,9 +96,12 @@ SPRITE_PREFIXES = {
     "lumber_camp": ("lumber_camp",),
     "mining_camp": ("mining_camp",),
     "tower": ("tower", "outpost"),
-    "gold_mine": ("gold",),
-    "stone_mine": ("stone",),
 }
+MINE_PREFIXES = {"gold_mine": "gold", "stone_mine": "stone"}
+# The game has this many shapes of gold and of stone pile.
+MINE_SHAPES = 7
+# A pile matches this well where it stands; the wrong shape or place stays below it.
+MINE_SCORE = 0.94
 # How far (px) around the detection box the first pass looks for a sprite.
 MATCH_REACH = 48
 SCORE_DIGITS = 3
@@ -117,12 +122,13 @@ FOOTPRINT_TILES = {
 FARM_TILES = 3
 # Ground distance (tiles) under which two farms would overlap.
 FARM_MIN_SPACING = 2.9
-# A field's centre sits this share of its detection box's height below the box centre.
-FARM_CENTRE_DROP = 0.07
 # Ploughed soil is this much redder than green (0 to 255); crops stay below it.
 PLOUGHED_REDNESS = 25
 
 TREE_PREFIXES = ("pine", "oak", "autumn")
+# The scene draws these only where the frame shows them, so the atlas leaves out the
+# shapes that stand nowhere. Pines stay: the scene also plants them along the map's edge.
+PLACED_ONLY = re.compile(r"(house|gold|stone|oak|autumn)_\d+|tower|outpost")
 # The crown is the top of a tree sprite; the rest is trunk.
 CROWN_SHARE = 0.65
 # Below this share of the frame height the frame shows the interface, not the map.
@@ -361,7 +367,14 @@ def building_sprites(graphics: Path) -> SpriteSet:
         **still(graphics, "b_slav_tower_age2", "tower"),
         # The detector's "tower" class also covers the outpost, a lookout on stilts.
         **still(graphics, "b_dark_outpost_age1", "outpost"),
-        **still(graphics, "b_foundation_2x2_rubble", "foundation"),
+        # A house under construction: the fenced site, the frame, the full scaffold.
+        **still(graphics, "b_misc_foundation_house", "house_site", [0, 1, 2]),
+        # What the policy imagines before it chooses: other buildings, the Town Center of
+        # the next age, and an army.
+        **still(graphics, "b_slav_barracks_age2", "barracks"),
+        **still(graphics, "b_slav_blacksmith_age2", "blacksmith"),
+        **still(graphics, "b_slav_town_center_age3", "castle_age"),
+        **animation(graphics, "u_inf_militia_idleA", "militia", [2]),
     }
 
 
@@ -372,8 +385,8 @@ def nature_sprites(graphics: Path) -> SpriteSet:
         **still(graphics, "n_tree_pine", "pine", [*range(3, 15), 21, 22, 23]),
         **still(graphics, "n_tree_oak", "oak", list(range(12))),
         **still(graphics, "n_tree_autumn_oak", "autumn", list(range(12))),
-        **still(graphics, "n_mine_gold", "gold", list(range(0, 7, 2))),
-        **still(graphics, "n_mine_stone", "stone", list(range(0, 7, 2))),
+        **still(graphics, "n_mine_gold", "gold", list(range(MINE_SHAPES))),
+        **still(graphics, "n_mine_stone", "stone", list(range(MINE_SHAPES))),
         # Ground cover the map is dotted with: grass tufts, bushes and shrubs.
         **still(graphics, "n_plant_grass_green", "tuft", list(range(8))),
         **still(graphics, "n_plant_bush_green", "bush", list(range(8))),
@@ -470,10 +483,22 @@ def _atlas_frame(sprite: Sprite, position: Point) -> AtlasFrame:
     return (x, y, sprite.image.width, sprite.image.height, sprite.anchor[0], sprite.anchor[1])
 
 
+def drop_unplaced(sprites: SpriteSet, turn_path: Path) -> SpriteSet:
+    """Without the shapes that were only candidates for a match (see PLACED_ONLY)."""
+    # Placed by `place`, whose result is in the file.
+    turn = cast("PlacedTurnData", json.loads(turn_path.read_text()))
+    placed = {item["sprite"] for item in turn["world"]["items"]}
+
+    return {
+        name: frames
+        for name, frames in sprites.items()
+        if name in placed or not PLACED_ONLY.fullmatch(name)
+    }
+
+
 def write_atlas(sprites: SpriteSet) -> Image.Image:
     atlas, rects = pack(sprites)
 
-    OUT.mkdir(parents=True, exist_ok=True)
     atlas.save(OUT / "sprites.webp", quality=92, method=6)
     # Phones draw the village small and load this half-size copy. The rects stay in
     # full-size pixels: the scene divides them by the manifest's size.
@@ -581,8 +606,8 @@ def _match_in_box(frame_rgb: FloatImage, sprite: Sprite, box: Box) -> Match:
 def match_buildings(
     frame_rgb: FloatImage, sprites: SpriteSet, entities: list[TurnEntity], frame_size: Point
 ) -> list[WorldItem]:
-    """First pass: for each detected building and mine, the sprite variant that matches
-    the frame best around its box, and where."""
+    """First pass: for each detected building, the sprite variant that matches the frame
+    best around its box, and where."""
     items: list[WorldItem] = []
 
     for entity in entities:
@@ -595,6 +620,26 @@ def match_buildings(
         matches = [(name, _match_in_box(frame_rgb, sprites[name][0], box)) for name in names]
         name, best = max(matches, key=lambda candidate: candidate[1].score)
         items.append(_world_item(entity["id"], name, best))
+
+    return items
+
+
+def place_mines(
+    frame_rgb: FloatImage, sprites: SpriteSet, entities: list[TurnEntity], frame_size: Point
+) -> list[WorldItem]:
+    """Every gold and stone pile in a mine's box: one box can hold several."""
+    items: list[WorldItem] = []
+
+    for entity in entities:
+        prefix = MINE_PREFIXES.get(entity["cls"])
+        if prefix is None:
+            continue
+
+        box = pixel_box(entity, frame_size)
+        for name in sprite_names(sprites, prefix):
+            found = _match_in_box(frame_rgb, sprites[name][0], box)
+            if found.score >= MINE_SCORE:
+                items.append(_world_item(entity["id"], name, found))
 
     return items
 
@@ -647,16 +692,12 @@ def snap_to_grid(
     grid: Grid,
 ) -> list[WorldItem]:
     """Second pass: buildings may only stand on the tile grid, so re-match each one at
-    the grid points near its first match. Mines keep their first match."""
+    the grid points near its first match."""
     classes = {entity["id"]: entity["cls"] for entity in entities}
     snapped: list[WorldItem] = []
 
     for item in items:
-        footprint = FOOTPRINT_TILES.get(classes[item["id"]])
-        if footprint is None:
-            snapped.append(item)
-            continue
-
+        footprint = FOOTPRINT_TILES[classes[item["id"]]]
         sprite = sprites[item["sprite"]][0]
         guess = (item["x"], item["y"])
         found = match_on_grid(frame_rgb, sprite, guess, grid, _anchors_for(footprint))
@@ -685,7 +726,7 @@ def place_farms(
     items: list[WorldItem] = []
 
     for farm in farms:
-        spot = place_farm(soil, pixel_box(farm, frame_size), grid, taken)
+        spot = place_farm(pixel_box(farm, frame_size), grid, taken)
         if spot is not None:
             taken.append(spot)
             sprite = _field_texture(soil, spot, grid)
@@ -696,23 +737,17 @@ def place_farms(
     return items
 
 
-def place_farm(soil: FloatImage, box: Box, grid: Grid, taken: list[Point]) -> Point | None:
-    """Grid point whose 3x3-tile diamond covers the most farm soil, without overlapping
-    a farm already placed."""
-    centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2 + (box[3] - box[1]) * FARM_CENTRE_DROP)
-    half_w, half_h = FARM_TILES / 2 * grid.tile, FARM_TILES / 4 * grid.tile
+def place_farm(box: Box, grid: Grid, taken: list[Point]) -> Point | None:
+    """The tile centre nearest to the middle of the box where no farm stands yet."""
+    centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     placed = [grid.to_ground(*spot) for spot in taken]
+    free = (
+        spot
+        for spot in grid.points_near(centre, "centres", reach_tiles=1.0)
+        if not _overlaps_farm(grid.to_ground(*spot), placed)
+    )
 
-    best: Match | None = None
-    for anchor_x, anchor_y in grid.points_near(centre, "centres", reach_tiles=1.5):
-        if _overlaps_farm(grid.to_ground(anchor_x, anchor_y), placed):
-            continue
-
-        score = _diamond_mean(soil, (anchor_x, anchor_y), half_w, half_h)
-        if score is not None and (best is None or score > best.score):
-            best = Match(score, anchor_x, anchor_y)
-
-    return None if best is None else (best.x, best.y)
+    return min(free, key=lambda spot: math.dist(spot, centre), default=None)
 
 
 def _field_texture(soil: FloatImage, spot: Point, grid: Grid) -> str:
@@ -977,6 +1012,7 @@ def place(sprites: SpriteSet, frame_path: Path, turn_path: Path) -> None:
         [
             *snap_to_grid(frame_rgb, sprites, matched, entities, grid),
             *place_forests(frame_rgb, sprites, entities, frame_size, grid),
+            *place_mines(frame_rgb, sprites, entities, frame_size),
             *place_farms(frame_rgb, entities, frame_size, grid),
         ]
     )
@@ -1022,11 +1058,13 @@ def main() -> None:
     options = parse_options()
     sprites = load_sprites(options.graphics)
 
-    atlas = write_atlas(sprites)
+    OUT.mkdir(parents=True, exist_ok=True)
     write_terrain(options.terrain)
     if options.frame is not None and options.turn_data is not None:
         place(sprites, options.frame, options.turn_data)
+        sprites = drop_unplaced(sprites, options.turn_data)
 
+    atlas = write_atlas(sprites)
     frame_count = sum(len(frames) for frames in sprites.values())
     print(f"{len(sprites)} sprites, {frame_count} frames, atlas {atlas.size[0]}x{atlas.size[1]}")
 

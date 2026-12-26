@@ -90,7 +90,7 @@ export const CHAPTERS: Chapter[] = [
     title: "Find every entity",
     body: `A YOLO26n model trained on 65 classes boxes the units, buildings, animals and resources. On this frame it returns ${TURN_FACTS.boxes} boxes: ${TURN_FACTS.villagers} villagers, ${TURN_FACTS.trees} trees, ${TURN_FACTS.farms} farms, ${TURN_FACTS.houses} houses and the rest. A tracker then gives each box an ID that stays the same from frame to frame.`,
     doc: { slug: "detection/detector", label: "Entity detector" },
-    length: 1.6,
+    length: 2.2,
   },
   {
     id: "hud",

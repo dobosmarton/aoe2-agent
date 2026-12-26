@@ -33,8 +33,8 @@ export type Label = {
   shift: [number, number];
   /** Placement; may change at any time. */
   options: { offset: [number, number]; align: [number, number] };
-  /** CSS px size, once measured (null until the label has been placed). */
-  readonly size: [number, number] | null;
+  /** CSS px size, once measured (null until the label has been placed). Set it to null when the text changes. */
+  size: [number, number] | null;
 };
 
 type Item = Label & {
@@ -45,7 +45,6 @@ type Item = Label & {
   };
   line: SVGLineElement | null;
   shown: number;
-  size: [number, number] | null;
   /** Last written position and leader, to skip unchanged writes. */
   x: number;
   y: number;

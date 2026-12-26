@@ -69,6 +69,8 @@ export type Layout = {
   H: number;
   /** House spots for the Act chapter: the two refused hovers, then the clicked spot. */
   spots: [GroundPoint, GroundPoint, GroundPoint];
+  /** Where the cursor starts on its way to them. */
+  cursorStart: GroundPoint;
 };
 
 /** Park-Miller minimal standard generator: 0..1, the same sequence for the same seed. */
@@ -160,16 +162,16 @@ const placeEntities = (frame: Frame): Placement[] => {
         placements.push({ entity: e, kind: "tree", ...toGround(sx, sy), size: 0.8 + rand() * 0.5 });
       }
     } else if (e.cls === "gold_mine" || e.cls === "stone_mine") {
-      const hit = hits?.[0];
+      const size = Math.max(1, width / tw);
 
-      // A duplicate detection of a matched pile.
-      if (hit === undefined && matched.size > 0) {
-        continue;
+      // One box can hold several piles; one without any shows piles of its neighbours.
+      for (const hit of hits ?? []) {
+        placements.push({ entity: e, kind: "mine", ...toGround(hit.x, hit.y), size, sprite: hit.sprite });
       }
 
-      const g = hit ? toGround(hit.x, hit.y) : toGround(cx, bottom - tw * 0.3);
-
-      placements.push({ entity: e, kind: "mine", ...g, size: Math.max(1, width / tw), sprite: hit?.sprite });
+      if (matched.size === 0) {
+        placements.push({ entity: e, kind: "mine", ...toGround(cx, bottom - tw * 0.3), size });
+      }
     } else if (e.cat === "unit") {
       placements.push({ entity: e, kind: "villager", ...toGround(cx, bottom - tw * 0.08), size: 1 });
     } else if (e.cat === "animal") {
@@ -299,5 +301,8 @@ export const buildLayout = (data: TurnData): Layout => {
 
   const spots = houseSpots(frame, placements, tcPlacement, toScreen);
 
-  return { tw, toGround, toScreen, placements, corners, center, tc: tcPlacement, rand, playTop, playBottom, W, H, spots };
+  // The house comes to the cursor a little in front of the spot it ends on.
+  const cursorStart = { x: spots[2].x + 3, z: spots[2].z + 3 };
+
+  return { tw, toGround, toScreen, placements, corners, center, tc: tcPlacement, rand, playTop, playBottom, W, H, spots, cursorStart };
 };

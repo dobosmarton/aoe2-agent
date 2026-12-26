@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import type { Board } from "./board";
-import { GLSL_OUTPUT_COLOR } from "./shaders";
+import { GLSL_OUTPUT_COLOR, GLSL_POINT_SIZE } from "./shaders";
 import type { SceneState } from "./timeline";
 import type { TurnData } from "./types";
 
@@ -13,7 +13,7 @@ const SPARKS_PER_SOURCE = 2;
 export type Flow = {
   /** The sparks, in board coordinates. */
   object: THREE.Points;
-  update: (S: SceneState, pointScale: number) => void;
+  update: (S: SceneState, halfPixels: number) => void;
 };
 
 /** Where sparks start: every detection's centre and every HUD field, in board coordinates. */
@@ -53,20 +53,22 @@ export const createFlow = (data: TurnData, board: Board, cardPosition: THREE.Vec
     uT: { value: 0 },
     uOn: { value: 0 },
     uEnd: { value: cardPosition },
-    uScale: { value: 1 },
+    uHalfPixels: { value: 1 },
   };
   const points = new THREE.Points(
     sparkGeometry(sparkSources(data, board)),
     new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
+      depthTest: false,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
-        uniform float uT, uScale;
+        uniform float uT, uHalfPixels;
         uniform vec3 uEnd;
         attribute vec2 aSeed;
         varying float vAlpha;
+        ${GLSL_POINT_SIZE}
         void main() {
           float t = clamp((uT * 1.5 - aSeed.x * 0.5), 0.0, 1.0);
           float e = t * t * (3.0 - 2.0 * t);
@@ -74,8 +76,8 @@ export const createFlow = (data: TurnData, board: Board, cardPosition: THREE.Vec
           vec3 p = mix(mix(position, mid, e), mix(mid, uEnd, e), e);
           vAlpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.88, 1.0, t));
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = uScale * (6.0 + aSeed.y * 6.0) / -mv.z;
           gl_Position = projectionMatrix * mv;
+          gl_PointSize = pointSize(0.16 + aSeed.y * 0.16, gl_Position.w, uHalfPixels);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -92,12 +94,12 @@ export const createFlow = (data: TurnData, board: Board, cardPosition: THREE.Vec
   );
 
   points.frustumCulled = false;
-  points.renderOrder = 4;
+  points.renderOrder = 6;
 
-  const update = (S: SceneState, pointScale: number): void => {
+  const update = (S: SceneState, halfPixels: number): void => {
     uniforms.uT.value = S.flow.t;
     uniforms.uOn.value = S.flow.on;
-    uniforms.uScale.value = pointScale;
+    uniforms.uHalfPixels.value = halfPixels;
     points.visible = S.flow.on > 0.001;
   };
 

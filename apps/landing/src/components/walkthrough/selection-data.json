@@ -1,0 +1,724 @@
+{
+  "icons": {
+    "columns": 8,
+    "rows": 7,
+    "cells": {
+      "town_center": 0,
+      "house": 1,
+      "mill": 2,
+      "lumber_camp": 3,
+      "mining_camp": 4,
+      "outpost": 5,
+      "farm": 6,
+      "villager_m": 7,
+      "villager_f": 8,
+      "lumberjack_m": 9,
+      "lumberjack_f": 10,
+      "farmer_m": 11,
+      "farmer_f": 12,
+      "gold_miner_m": 13,
+      "gold_miner_f": 14,
+      "stone_miner_m": 15,
+      "stone_miner_f": 16,
+      "builder_m": 17,
+      "builder_f": 18,
+      "deer": 19,
+      "boar": 20,
+      "gold_mine": 21,
+      "stone_mine": 22,
+      "tree": 23,
+      "build_economy": 24,
+      "build_military": 25,
+      "repair": 26,
+      "garrison_in": 27,
+      "drop_off": 28,
+      "seek_shelter": 29,
+      "stop": 30,
+      "gather_point": 31,
+      "town_bell": 32,
+      "reseed": 33,
+      "loom": 34,
+      "wheelbarrow": 35,
+      "town_watch": 36,
+      "castle_age": 37,
+      "horse_collar": 38,
+      "double_bit_axe": 39,
+      "gold_mining": 40,
+      "stone_mining": 41,
+      "stat_garrison": 42,
+      "stat_armor": 43,
+      "stat_damage": 44,
+      "stat_range": 45,
+      "stat_food": 46,
+      "stat_wood": 47,
+      "stat_stone": 48,
+      "stat_gold": 49
+    }
+  },
+  "needsHouses": "You need to build more houses.",
+  "objects": {
+    "town_center": {
+      "name": "Town Center",
+      "icon": "town_center",
+      "health": 2400,
+      "stats": [
+        {
+          "icon": "garrison",
+          "value": "0/15"
+        },
+        {
+          "icon": "armor",
+          "value": "4/6"
+        },
+        {
+          "icon": "damage",
+          "value": "5"
+        },
+        {
+          "icon": "range",
+          "value": "6"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "villager_m",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "gather_point",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "loom",
+          "column": 0,
+          "row": 1
+        },
+        {
+          "icon": "wheelbarrow",
+          "column": 1,
+          "row": 1
+        },
+        {
+          "icon": "town_watch",
+          "column": 2,
+          "row": 1
+        },
+        {
+          "icon": "castle_age",
+          "column": 0,
+          "row": 2,
+          "state": "red"
+        },
+        {
+          "icon": "town_bell",
+          "column": 4,
+          "row": 2
+        }
+      ]
+    },
+    "house": {
+      "name": "House",
+      "icon": "house",
+      "health": 750,
+      "stats": [
+        {
+          "icon": "armor",
+          "value": "-1/8"
+        }
+      ],
+      "commands": []
+    },
+    "mill": {
+      "name": "Mill",
+      "icon": "mill",
+      "health": 800,
+      "stats": [
+        {
+          "icon": "armor",
+          "value": "1/8"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "horse_collar",
+          "column": 0,
+          "row": 0,
+          "state": "dark"
+        },
+        {
+          "icon": "farm",
+          "column": 3,
+          "row": 0
+        },
+        {
+          "icon": "reseed",
+          "column": 4,
+          "row": 0
+        }
+      ]
+    },
+    "lumber_camp": {
+      "name": "Lumber Camp",
+      "icon": "lumber_camp",
+      "health": 800,
+      "stats": [
+        {
+          "icon": "armor",
+          "value": "1/8"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "double_bit_axe",
+          "column": 0,
+          "row": 0
+        }
+      ]
+    },
+    "mining_camp": {
+      "name": "Mining Camp",
+      "icon": "mining_camp",
+      "health": 800,
+      "stats": [
+        {
+          "icon": "armor",
+          "value": "1/8"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "gold_mining",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "stone_mining",
+          "column": 1,
+          "row": 0
+        }
+      ]
+    },
+    "tower": {
+      "name": "Outpost",
+      "icon": "outpost",
+      "health": 500,
+      "stats": [],
+      "commands": []
+    },
+    "farm": {
+      "name": "Farm",
+      "icon": "farm",
+      "health": 480,
+      "stats": [],
+      "commands": []
+    },
+    "lumberjack_m": {
+      "name": "Lumberjack",
+      "icon": "lumberjack_m",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "lumberjack_f": {
+      "name": "Lumberjack",
+      "icon": "lumberjack_f",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "farmer_m": {
+      "name": "Farmer",
+      "icon": "farmer_m",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "farmer_f": {
+      "name": "Farmer",
+      "icon": "farmer_f",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "gold_miner_m": {
+      "name": "Gold Miner",
+      "icon": "gold_miner_m",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "gold_miner_f": {
+      "name": "Gold Miner",
+      "icon": "gold_miner_f",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "stone_miner_m": {
+      "name": "Stone Miner",
+      "icon": "stone_miner_m",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "stone_miner_f": {
+      "name": "Stone Miner",
+      "icon": "stone_miner_f",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "builder_m": {
+      "name": "Builder",
+      "icon": "builder_m",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "builder_f": {
+      "name": "Builder",
+      "icon": "builder_f",
+      "health": 25,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "3"
+        }
+      ],
+      "commands": [
+        {
+          "icon": "build_economy",
+          "column": 0,
+          "row": 0
+        },
+        {
+          "icon": "build_military",
+          "column": 1,
+          "row": 0
+        },
+        {
+          "icon": "repair",
+          "column": 2,
+          "row": 0
+        },
+        {
+          "icon": "garrison_in",
+          "column": 4,
+          "row": 0
+        },
+        {
+          "icon": "seek_shelter",
+          "column": 3,
+          "row": 1
+        },
+        {
+          "icon": "stop",
+          "column": 4,
+          "row": 1
+        }
+      ]
+    },
+    "deer": {
+      "name": "Deer",
+      "icon": "deer",
+      "health": 5,
+      "stats": [
+        {
+          "icon": "food",
+          "value": "140"
+        }
+      ],
+      "commands": []
+    },
+    "boar": {
+      "name": "Wild Boar",
+      "icon": "boar",
+      "health": 75,
+      "stats": [
+        {
+          "icon": "damage",
+          "value": "7"
+        },
+        {
+          "icon": "food",
+          "value": "340"
+        }
+      ],
+      "commands": []
+    },
+    "gold_mine": {
+      "name": "Gold Mine",
+      "icon": "gold_mine",
+      "health": 0,
+      "stats": [
+        {
+          "icon": "gold",
+          "value": "800"
+        }
+      ],
+      "commands": []
+    },
+    "stone_mine": {
+      "name": "Stone Mine",
+      "icon": "stone_mine",
+      "health": 0,
+      "stats": [
+        {
+          "icon": "stone",
+          "value": "350"
+        }
+      ],
+      "commands": []
+    },
+    "oak": {
+      "name": "Tree (Oak Forest)",
+      "icon": "tree",
+      "health": 0,
+      "stats": [
+        {
+          "icon": "wood",
+          "value": "100"
+        }
+      ],
+      "commands": []
+    },
+    "pine": {
+      "name": "Tree (Pine Forest)",
+      "icon": "tree",
+      "health": 0,
+      "stats": [
+        {
+          "icon": "wood",
+          "value": "100"
+        }
+      ],
+      "commands": []
+    }
+  }
+}

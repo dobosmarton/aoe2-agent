@@ -9,7 +9,7 @@ import { fadeWindow } from "./easing";
 const STAGGER = 0.17;
 const LENGTH = 0.2;
 
-/** From here the rows that are left close ranks, up to `filter` 1. */
+/** From here the ruled-out actions leave the village, up to `filter` 1. */
 export const CLOSE_RANKS_FROM = 0.78;
 
 /** How far the ruled-out row `rank` is on its way out, 0..1. */

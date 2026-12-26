@@ -55,6 +55,8 @@ export const createSheet = (map: THREE.Texture, w: number, h: number): Sheet => 
     new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
+      // The sheets start in the middle of the village, and nothing there may cut through them.
+      depthTest: false,
       depthWrite: false,
       side: THREE.DoubleSide,
       vertexShader: GLSL_UV_VERTEX,

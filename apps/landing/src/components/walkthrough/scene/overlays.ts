@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { type Board, fieldRead } from "./board";
+import type { Detections } from "./detections";
 import { easeOutCubic } from "./easing";
 import { childOf, el, type Labels } from "./labels";
 import { fatSegments, lineMaterial, loop } from "./lines";
@@ -18,8 +19,8 @@ const PHONE_LABELS = 5;
 // Gaps between boxes are measured as fractions of the frame width.
 /** Least gap between a labelled box and boxes of other classes. */
 const CLEARANCE = 0.006;
-/** Least gap between two labelled boxes. */
-const LABEL_SPACING = 0.06;
+/** The room a label takes on a phone, where it is largest against the village: fractions of the frame's width and height. */
+const LABEL_ROOM = { width: 0.26, height: 0.12 };
 const RIPPLE_SEGMENTS = 64;
 
 type Placing = { offset: [number, number]; align: [number, number] };
@@ -49,7 +50,7 @@ const confidence = (e: TurnEntity): string => (e.conf == null ? "" : e.conf.toFi
 // Detect: class labels on a few boxes, and the count. Each class is labelled on a
 // detection that stands clear of boxes of other classes: a stone pile at the edge of
 // a forest shares the forest's colour, and a label there would seem to name the trees.
-const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((state: SceneState) => void) => {
+const createDetectLabels = (data: TurnData, board: Board, detections: Detections, labels: Labels): ((state: SceneState) => void) => {
   const gap = (a: TurnEntity, b: TurnEntity): number => {
     const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
     const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
@@ -57,15 +58,23 @@ const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((sta
     return Math.hypot(dx, dy * (data.frame.height / data.frame.width));
   };
 
-  const clearance = (e: TurnEntity): number => Math.min(1, ...data.entities.filter((o) => o.cls !== e.cls).map((o) => gap(e, o)));
+  const clearance = (e: TurnEntity): number => Math.min(1, ...detections.shown.filter((o) => o.cls !== e.cls).map((o) => gap(e, o)));
   const used = new Set<string>();
   const chosen: TurnEntity[] = [];
   const entityLabels = LABEL_CLASSES.flatMap((cls, i) => {
-    const candidates = data.entities.filter((e) => e.cls === cls && !used.has(e.id));
+    const candidates = detections.shown.filter((e) => e.cls === cls && !used.has(e.id));
     // The most confident of those clear of other classes and of the labels already
-    // placed; the clearest if none is.
-    const apart = (e: TurnEntity): boolean => chosen.every((c) => gap(e, c) > LABEL_SPACING);
-    const score = (e: TurnEntity): number => (clearance(e) > CLEARANCE && apart(e) ? 1 + (e.conf ?? 0) : clearance(e));
+    // placed; then the clearest away from those labels; then the clearest.
+    const labelsMeet = (a: TurnEntity, b: TurnEntity): boolean =>
+      Math.abs(a.x - b.x) < LABEL_ROOM.width && Math.abs(a.y - b.y) < LABEL_ROOM.height;
+    const apart = (e: TurnEntity): boolean => chosen.every((c) => !labelsMeet(e, c));
+    const score = (e: TurnEntity): number => {
+      if (!apart(e)) {
+        return clearance(e);
+      }
+
+      return clearance(e) > CLEARANCE ? 2 + (e.conf ?? 0) : 1 + clearance(e);
+    };
     const entity = candidates.sort((a, b) => score(b) - score(a)).at(0);
 
     if (!entity) {
@@ -77,7 +86,7 @@ const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((sta
 
     const minor = i >= PHONE_LABELS ? " is-minor" : "";
     const label = labels.add(el(`wt3d-det wt3d-cat-${entity.cat}${minor}`, `${entity.cls.replace(/_/g, " ")} <b>${confidence(entity)}</b>`), {
-      at: (out) => board.group.localToWorld(board.entityTop(entity, out)),
+      at: (out) => detections.topLeft(entity, out),
       offset: [0, -1],
       align: [0, 1],
     });
@@ -88,7 +97,7 @@ const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((sta
   const counterNumber = childOf(counterValue, "b");
   let counted = -1;
   const counter = labels.add(counterValue, {
-    at: (out) => board.group.localToWorld(out.set(-board.W / 2, board.H / 2, 0)),
+    at: (out) => board.group.localToWorld(out.set(-board.W / 2 - 0.3, board.H / 2, 0)),
     offset: [0, -10],
     align: [0, 1],
   });
@@ -99,14 +108,14 @@ const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((sta
       label.opacity = state.boxes.labels * state.boxes.alpha;
     }
 
-    const count = board.landedCount();
+    const count = detections.landedCount();
 
     if (count !== counted) {
       counted = count;
       counterNumber.textContent = String(count);
     }
 
-    counter.opacity = state.stack.on * (count > 0 ? 1 : 0);
+    counter.opacity = count > 0 ? state.boxes.count : 0;
   };
 };
 
@@ -199,7 +208,8 @@ const createActMarks = (labels: Labels, anchors: Anchors): Pick<Overlays, "updat
 
   const update = (state: SceneState): void => {
     cursorAt(state.world.cursor, cursorPoint);
-    cursor.opacity = state.act.on * Math.min(1, state.world.cursor * 4);
+    // It has done its work once the builder is on the way, and would hide the site.
+    cursor.opacity = state.act.on * Math.min(1, state.world.cursor * 4) * (1 - state.world.walk);
     cursorElement.classList.toggle("is-click", state.act.click > 0.05 && state.act.click < 0.95);
 
     const ghost = state.world.ghost;
@@ -273,8 +283,8 @@ const createLedger = (data: TurnData, labels: Labels, anchors: Anchors): Pick<Ov
   return { update, setNarrow };
 };
 
-export const createOverlays = (data: TurnData, board: Board, labels: Labels, anchors: Anchors): Overlays => {
-  const updateDetect = createDetectLabels(data, board, labels);
+export const createOverlays = (data: TurnData, board: Board, detections: Detections, labels: Labels, anchors: Anchors): Overlays => {
+  const updateDetect = createDetectLabels(data, board, detections, labels);
   const updateHud = createHudChips(data, board, labels);
   const act = createActMarks(labels, anchors);
   const ledger = createLedger(data, labels, anchors);

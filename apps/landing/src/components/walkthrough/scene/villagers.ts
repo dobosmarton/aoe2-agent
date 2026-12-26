@@ -1,7 +1,9 @@
 import * as THREE from "three";
 
 import type { Placement } from "./layout";
+import type { ObjectKind } from "./selectable";
 import type { SpriteHandle, SpriteLayer } from "./sprites";
+import type { TurnEntity } from "./types";
 
 // The village economy. Every villager has a job, as in the game: it works at a tree,
 // a gold or stone mine, or its farm until it carries a full load, walks the load to
@@ -11,7 +13,7 @@ import type { SpriteHandle, SpriteLayer } from "./sprites";
 // saw it: at work when it stood at a resource, otherwise on its way along the path
 // it stood on. The loop is shortened for the page; a real load takes 20 to 30 s.
 
-type Point = { x: number; z: number };
+export type Point = { x: number; z: number };
 type Load = "wood" | "gold" | "stone" | "food";
 type Task = "chop" | "mine" | "farm";
 type Gender = "m" | "f";
@@ -45,8 +47,13 @@ const FOREIGN_FIELD_COST = 60;
 const DIAGONAL_STEP = 1.414;
 /** Routes shorter than this (tiles) are worked standing still. */
 const MIN_ROUTE = 0.05;
+/** What a villager carries when it is full, as in the game before the Wheelbarrow. */
+const CAPACITY = 10;
 /** Every third villager is a woman. */
 const FEMALE_EVERY = 3;
+
+/** What the game calls a villager that gathers this. */
+const JOB_NAMES = { wood: "lumberjack", gold: "gold_miner", stone: "stone_miner", food: "farmer" } as const satisfies Record<Load, string>;
 
 const GATHERED_LOADS: readonly Load[] = ["wood", "gold", "stone"];
 
@@ -71,14 +78,28 @@ export type VillagerCheck = {
   routes: number[];
 };
 
+/** A villager as the visitor selects it. */
+export type Worker = {
+  handle: SpriteHandle;
+  kind: ObjectKind;
+  /** The detection it was placed from. */
+  entity: TurnEntity;
+  gender: Gender;
+  /** Whether it works a field. */
+  farms: boolean;
+  load: (time: number) => { icon: Load; amount: number };
+};
+
 export type Villagers = {
   update: (time: number) => void;
+  workers: Worker[];
+  grid: PathGrid;
   check: () => VillagerCheck;
 };
 
 /** AoE2 facing for a ground direction: the game stores 16 facings clockwise on
  * screen from facing right (0), through facing the viewer (4), left (8) and away (12). */
-const facingFor = (dx: number, dz: number): number => {
+export const facingFor = (dx: number, dz: number): number => {
   // Ground to screen: right is x - z, down is (x + z) / 2.
   const angle = Math.atan2((dx + dz) / 2, dx - dz);
 
@@ -88,7 +109,7 @@ const facingFor = (dx: number, dz: number): number => {
 /** The atlas keeps four facings for work animations and eight for carrying. */
 const WORK_FACINGS = [2, 6, 10, 14];
 
-const workFacing = (facing: number): number => {
+export const workFacing = (facing: number): number => {
   const gap = (k: number): number => Math.min(Math.abs(k - facing), FACINGS - Math.abs(k - facing));
 
   return WORK_FACINGS.reduce((best, k) => (gap(k) < gap(best) ? k : best), 2);
@@ -481,7 +502,7 @@ type WorkPlan = { load: Load; work: Point; facing: number; via: Point | null };
  * `endShift`: how far the rounded route (see `placeAlong`) lies off its first and
  * last point.
  */
-type Route = { points: Point[]; along: number[]; length: number; startShift: Point; endShift: Point };
+export type Route = { points: Point[]; along: number[]; length: number; startShift: Point; endShift: Point };
 
 type Job = {
   handle: SpriteHandle;
@@ -637,7 +658,7 @@ const meanAround = (route: Route, d: number, out: Point): void => {
   out.z = z / (2 * CORNER);
 };
 
-const createRoute = (points: Point[]): Route => {
+export const createRoute = (points: Point[]): Route => {
   const along = [0];
 
   for (let k = 1; k < points.length; k++) {
@@ -683,15 +704,41 @@ const placeAlong = (route: Route, d: number, out: THREE.Vector3): number => {
   return facingFor(ahead.x - behind.x - (endShift.x - startShift.x) * drift, ahead.z - behind.z - (endShift.z - startShift.z) * drift);
 };
 
+/** The walk animation's frame after `d` tiles. */
+const walkFrame = (d: number): number => Math.floor((d / STRIDE) * FRAMES) % FRAMES;
+
+/** A step of the walk to the route's end: places `out` at distance d and returns the facing and walk frame there. */
+export const walkAlong = (route: Route, d: number, out: THREE.Vector3): { facing: number; frame: number } => ({
+  facing: placeAlong(route, d, out),
+  frame: walkFrame(d),
+});
+
 /** Position `s` along the route back from the drop site; returns the facing, which is `placeAlong`'s turned round. */
 const returnAt = (route: Route, s: number, out: THREE.Vector3): number =>
   (placeAlong(route, route.length - s, out) + HALF_TURN) % FACINGS;
 
+/** Where a villager is in its loop: the seconds one walk takes, and the seconds since it last started work. */
+const cycleOf = (job: Job, time: number): { walk: number; cycleTime: number } => {
+  const walk = job.route.length / SPEED;
+  const loop = job.workTime + 2 * walk + DROP;
+
+  return { walk, cycleTime: (time + job.offset) % loop };
+};
+
+/** What the villager carries: it fills up at work and is handed over at the drop site. */
+const carriedBy = (job: Job, time: number): number => {
+  const { walk, cycleTime } = cycleOf(job, time);
+
+  if (cycleTime < job.workTime) {
+    return Math.floor((cycleTime / job.workTime) * CAPACITY);
+  }
+
+  return cycleTime < job.workTime + walk + HAND_OVER ? CAPACITY : 0;
+};
+
 const updateJob = (job: Job, time: number): void => {
   const { handle, route } = job;
-  const walk = route.length / SPEED;
-  const loop = job.workTime + 2 * walk + DROP;
-  const cycleTime = (time + job.offset) % loop;
+  const { walk, cycleTime } = cycleOf(job, time);
   const working = cycleTime < job.workTime || route.length < MIN_ROUTE;
 
   if (working) {
@@ -713,7 +760,7 @@ const updateJob = (job: Job, time: number): void => {
       handle.frame = 0;
     } else {
       handle.name = `vil${job.gender}_carry_${job.load}_d${carryFacing(facing)}`;
-      handle.frame = sinceWork < walk ? Math.floor((walked / STRIDE) * FRAMES) % FRAMES : 0;
+      handle.frame = sinceWork < walk ? walkFrame(walked) : 0;
     }
   } else {
     // Walking back empty-handed.
@@ -721,7 +768,7 @@ const updateJob = (job: Job, time: number): void => {
     const facing = returnAt(route, walked, handle.anchor);
 
     handle.name = `vil${job.gender}_walk_d${facing}`;
-    handle.frame = Math.floor((walked / STRIDE) * FRAMES) % FRAMES;
+    handle.frame = walkFrame(walked);
   }
 };
 
@@ -761,5 +808,14 @@ export const createVillagers = (placements: readonly Placement[], corners: reado
     }
   };
 
-  return { update, check: () => checkJobs(jobs, farms) };
+  const workers = jobs.map((job, i): Worker => ({
+    handle: job.handle,
+    kind: `${JOB_NAMES[job.load]}_${job.gender}`,
+    entity: villagers[i].entity,
+    gender: job.gender,
+    farms: job.farm !== null,
+    load: (time) => ({ icon: job.load, amount: carriedBy(job, time) }),
+  }));
+
+  return { update, workers, grid, check: () => checkJobs(jobs, farms) };
 };

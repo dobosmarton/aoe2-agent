@@ -1,14 +1,16 @@
 import * as THREE from "three";
 
 import { GLSL_OUTPUT_COLOR } from "./shaders";
+import { HEAD_FLOOR } from "./stack";
 
 // Detection boxes drawn the way an overlay draws them: one quad per box, its outline
 // computed per pixel (crisp and anti-aliased at any zoom), heavier corner brackets and
-// a faint fill. The boxes lie flat on the frame (the board).
+// a faint fill. Each box stands at a point on the ground and faces the camera, like the
+// sprite it is drawn around.
 
-/** Each flat box starts landing at `delay * LAND_DELAY_SPAN` of the landing progress and takes LAND_DURATION of it. */
-export const LAND_DELAY_SPAN = 0.7;
-export const LAND_DURATION = 0.3;
+/** Each box starts landing at `delay * LAND_DELAY_SPAN` of the landing progress and takes LAND_DURATION of it. */
+export const LAND_DELAY_SPAN = 0.45;
+export const LAND_DURATION = 0.55;
 
 const BOX_FRAGMENT = /* glsl */ `
   uniform float uLine, uBracket, uFill;
@@ -33,17 +35,12 @@ const BOX_FRAGMENT = /* glsl */ `
 `;
 
 /** Outline and corner-bracket widths in screen pixels; fill as an opacity. */
-export type BoxStyle = { line?: number; bracket?: number; fill?: number };
-
-type StyleUniforms = { uLine: { value: number }; uBracket: { value: number }; uFill: { value: number } };
-
-type BoxMesh = THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-
-const uniformsFor = ({ line = 1.25, bracket = 2.4, fill = 0.06 }: BoxStyle): StyleUniforms => ({
-  uLine: { value: line },
-  uBracket: { value: bracket },
-  uFill: { value: fill },
-});
+const LINE = 1.25;
+const BRACKET = 2.4;
+const FILL = 0.06;
+const GLOW = 1.8;
+/** A box's size as a cell of the head, in tiles. */
+const CELL = 0.8;
 
 const quadGeometry = (count: number): THREE.InstancedBufferGeometry => {
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -57,8 +54,8 @@ const quadGeometry = (count: number): THREE.InstancedBufferGeometry => {
   return geometry;
 };
 
-export type FlatBox = {
-  /** Normalised frame rect, top-left origin. */
+export type Box = {
+  /** Top-left corner from the anchor (y down) and size, in world units. */
   x: number;
   y: number;
   w: number;
@@ -68,73 +65,61 @@ export type FlatBox = {
   delay: number;
 };
 
-export type FlatBoxUniforms = StyleUniforms & {
-  /** The frame's size in board units. */
-  uSize: { value: THREE.Vector2 };
-  /** Landing progress 0..1. */
-  uLand: { value: number };
-  uAlpha: { value: number };
-  uGlow: { value: number };
+export type Boxes = {
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  uniforms: {
+    /** Landing progress 0..1. */
+    uLand: { value: number };
+    uAlpha: { value: number };
+  };
+  /** The point each box belongs to, in world coordinates. */
+  anchors: THREE.InstancedBufferAttribute;
 };
 
-export type FlatBoxes = { mesh: BoxMesh; uniforms: FlatBoxUniforms };
-
-/**
- * Boxes lying on a frame of size `size` (board units) in its XY plane. They land: drop
- * from above with a small overshoot, staggered by `delay`.
- */
-export const createFlatBoxes = (boxes: readonly FlatBox[], size: THREE.Vector2, style: BoxStyle = {}): FlatBoxes => {
+/** The boxes start as cells of the detector's head and drop onto their objects, staggered by `delay`. */
+export const createBoxes = (boxes: readonly Box[]): Boxes => {
   const geometry = quadGeometry(boxes.length);
-  const aRect = new Float32Array(boxes.length * 4);
-  const aColor = new Float32Array(boxes.length * 3);
-  const aDelay = new Float32Array(boxes.length);
+  const anchors = new THREE.InstancedBufferAttribute(new Float32Array(boxes.length * 3), 3);
 
-  boxes.forEach((b, i) => {
-    aRect.set([b.x, b.y, b.w, b.h], i * 4);
-    aColor.set([b.color.r, b.color.g, b.color.b], i * 3);
-    aDelay[i] = b.delay;
-  });
+  anchors.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("aAnchor", anchors);
+  geometry.setAttribute("aRect", new THREE.InstancedBufferAttribute(new Float32Array(boxes.flatMap((b) => [b.x, b.y, b.w, b.h])), 4));
+  geometry.setAttribute("aColor", new THREE.InstancedBufferAttribute(new Float32Array(boxes.flatMap((b) => b.color.toArray())), 3));
+  geometry.setAttribute("aDelay", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((b) => b.delay)), 1));
 
-  geometry.setAttribute("aRect", new THREE.InstancedBufferAttribute(aRect, 4));
-  geometry.setAttribute("aColor", new THREE.InstancedBufferAttribute(aColor, 3));
-  geometry.setAttribute("aDelay", new THREE.InstancedBufferAttribute(aDelay, 1));
-
-  const uniforms: FlatBoxUniforms = {
-    ...uniformsFor(style),
-    uSize: { value: size },
+  const uniforms = {
+    uLine: { value: LINE },
+    uBracket: { value: BRACKET },
+    uFill: { value: FILL },
     uLand: { value: 0 },
     uAlpha: { value: 1 },
-    uGlow: { value: 1.8 },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
+    depthTest: false,
     depthWrite: false,
-    side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      uniform vec2 uSize;
-      uniform float uLand, uAlpha, uGlow;
+      uniform float uLand, uAlpha;
+      attribute vec3 aAnchor;
       attribute vec4 aRect;
       attribute vec3 aColor;
       attribute float aDelay;
       varying vec2 vUv;
       varying vec3 vColor;
       varying float vAlpha;
-      float backOut(float t) {
-        float s = 1.6;
-        t -= 1.0;
-        return t * t * ((s + 1.0) * t + s) + 1.0;
-      }
       void main() {
         float t = clamp((uLand - aDelay * ${LAND_DELAY_SPAN}) / ${LAND_DURATION}, 0.0, 1.0);
-        float s = mix(1.35, 1.0, backOut(t));
-        vec2 centre = vec2((aRect.x + aRect.z * 0.5 - 0.5) * uSize.x, (0.5 - aRect.y - aRect.w * 0.5) * uSize.y);
-        vec2 dims = vec2(aRect.z * uSize.x, aRect.w * uSize.y) * s;
-        vec3 p = vec3(centre + position.xy * dims, 0.02 + (1.0 - t) * 0.5);
+        float fallen = t * t * (3.0 - 2.0 * t);
+        vec3 cell = vec3(aAnchor.x * ${HEAD_FLOOR.scale.toFixed(3)}, ${HEAD_FLOOR.height.toFixed(1)}, aAnchor.z * ${HEAD_FLOOR.scale.toFixed(3)});
+        vec2 dims = mix(vec2(${CELL.toFixed(1)}), aRect.zw, fallen);
+        vec2 centre = vec2(aRect.x + aRect.z * 0.5, -aRect.y - aRect.w * 0.5) * fallen;
+        vec4 view = modelViewMatrix * vec4(mix(cell, aAnchor, fallen), 1.0);
         vUv = uv;
-        vColor = aColor * uGlow;
-        vAlpha = uAlpha * smoothstep(0.0, 0.35, t);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        vColor = aColor * ${GLOW};
+        // A box off the map has no height.
+        vAlpha = uAlpha * smoothstep(0.0, 0.12, t) * step(0.001, aRect.w);
+        gl_Position = projectionMatrix * vec4(view.xy + centre + position.xy * dims, view.z, 1.0);
       }
     `,
     fragmentShader: BOX_FRAGMENT,
@@ -144,5 +129,5 @@ export const createFlatBoxes = (boxes: readonly FlatBox[], size: THREE.Vector2, 
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
 
-  return { mesh, uniforms };
+  return { mesh, uniforms, anchors };
 };

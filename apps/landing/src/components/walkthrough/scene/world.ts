@@ -1,10 +1,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+import { type BuilderState, createBuilder } from "./builder";
 import type { Layout, Placement } from "./layout";
+import { createOutline } from "./outline";
+import type { ObjectKind, Selectable } from "./selectable";
 import { GLSL_OUTPUT_COLOR } from "./shaders";
-import { createSpriteLayer, FOG_GLSL, type Fog, fogUniforms, type FogUniforms, type SpriteLayer, type SpriteMeta } from "./sprites";
-import { createVillagers, type VillagerCheck } from "./villagers";
+import { createSpriteLayer, FOG_GLSL, type Fog, fogUniforms, type FogUniforms, type SpriteHandle, type SpriteLayer, type SpriteMeta } from "./sprites";
+import { createVillagers, type VillagerCheck, type Worker } from "./villagers";
 
 // The world: the recorded frame rebuilt with the game's own art. Terrain uses the
 // game's grass, dirt, forest-floor and farm textures; buildings, trees, mines, animals
@@ -32,16 +35,29 @@ export type WorldState = {
   ghostX: number;
   ghostZ: number;
   ghostOk: boolean;
-  /** Construction: 0 nothing, 1 foundation, then the house rises bottom-up by 5. */
+  /** The new house's site is on the ground; `build`: its construction, 0 to HOUSE_BUILT. */
+  placed: boolean;
   build: number;
+  builder: BuilderState;
+  /** The agent has the builder selected. */
+  builderSelected: boolean;
 };
 
 export type World = {
   group: THREE.Group;
   update: (time: number, camera: THREE.Camera, s: WorldState) => void;
+  /** Everything a visitor can select. Ground cover and the placement preview are not in it. */
+  selectables: readonly Selectable[];
+  sprites: Pick<SpriteLayer, "hit" | "add" | "heightOf" | "pointsOf">;
+  workers: readonly Worker[];
   /** Debug read-out of the village economy. */
   villagerCheck: () => VillagerCheck;
 };
+
+/** Construction stages the game draws for a house: a fenced site, its frame, a full scaffold. */
+const SITE_STAGES = 3;
+/** `WorldState.build` once the house stands: the stages, then the step in which it replaces the scaffold. */
+export const HOUSE_BUILT = SITE_STAGES + 1;
 
 /** The terrain grid reaches this many tiles past the frame, so the ragged edge (FOG_GLSL mapEdge) has ground to fade. */
 const TERRAIN_MARGIN_TILES = 3;
@@ -57,12 +73,28 @@ const FIELD_TEXTURE_TILES = 5;
 const GHOST_FITS = new THREE.Color("#7dff9a");
 const GHOST_BLOCKED = new THREE.Color("#ff5a4a");
 
+// Outlines of a selected unit, tree and mine: a circle of this radius, tiles.
+const UNIT_OUTLINE = 0.28;
+const TREE_OUTLINE = 0.4;
+const MINE_OUTLINE = 0.6;
+/** How far the health bar floats over the top of its object, tiles. */
+const BAR_GAP = 0.12;
+
+const BUILDING_KINDS: Record<string, ObjectKind> = {
+  town_center: "town_center",
+  house: "house",
+  mill: "mill",
+  lumber_camp: "lumber_camp",
+  mining_camp: "mining_camp",
+  tower: "tower",
+};
+
 const BUILDING_SPRITE: Record<string, string> = {
   town_center: "town_center",
   mill: "mill",
   lumber_camp: "lumber_camp",
   mining_camp: "mining_camp",
-  tower: "tower",
+  tower: "outpost",
 };
 
 // The game lays its terrain textures out on screen axes; one texture spans about ten
@@ -271,8 +303,16 @@ const createFields = (farms: readonly Placement[], fieldTexture: THREE.Texture, 
 const variantsOf = (meta: SpriteMeta, prefix: string): string[] =>
   Object.keys(meta.sprites).filter((n) => n === prefix || n.startsWith(`${prefix}_`));
 
+/** A sprite as the visitor selects it. */
+const selectableSprite = (
+  sprites: SpriteLayer,
+  handle: SpriteHandle,
+  parts: Pick<Selectable, "kind" | "owned" | "outline"> & Partial<Pick<Selectable, "top" | "load">>,
+): Selectable => ({ at: handle.anchor, handle, top: sprites.heightOf(handle.name) + BAR_GAP, ...parts });
+
 /** Buildings, trees and mines where the detector found them. */
-const placeLandmarks = (layout: Layout, sprites: SpriteLayer, variants: (prefix: string) => string[]): void => {
+const placeLandmarks = (layout: Layout, sprites: SpriteLayer, variants: (prefix: string) => string[]): Selectable[] => {
+  const selectables: Selectable[] = [];
   const houses = variants("house");
   // Trees without a placement from the build (the forest hidden under the resource
   // bar) are pines, like the stands along the map's edges.
@@ -284,16 +324,28 @@ const placeLandmarks = (layout: Layout, sprites: SpriteLayer, variants: (prefix:
       const name = p.sprite ?? (p.entity.cls === "house" ? houses[houseIndex++ % houses.length] : BUILDING_SPRITE[p.entity.cls]);
 
       if (name) {
-        sprites.add(name, p.x, 0, p.z);
+        const handle = sprites.add(name, p.x, 0, p.z);
+
+        selectables.push(selectableSprite(sprites, handle, { kind: BUILDING_KINDS[p.entity.cls], owned: true, outline: { shape: "square", size: p.size } }));
       }
     } else if (p.kind === "tree") {
-      sprites.add(p.sprite ?? pick(treeNames, p.x * 13.7 + p.z * 7.1), p.x, 0, p.z);
-    } else if (p.kind === "mine") {
-      const list = variants(p.entity.cls === "gold_mine" ? "gold" : "stone");
+      const name = p.sprite ?? pick(treeNames, p.x * 13.7 + p.z * 7.1);
+      const handle = sprites.add(name, p.x, 0, p.z);
 
-      sprites.add(p.sprite ?? pick(list, p.x * 3), p.x, 0, p.z);
+      selectables.push(
+        selectableSprite(sprites, handle, { kind: name.startsWith("pine") ? "pine" : "oak", owned: false, outline: { shape: "circle", size: TREE_OUTLINE } }),
+      );
+    } else if (p.kind === "mine") {
+      const isGold = p.entity.cls === "gold_mine";
+      const handle = sprites.add(p.sprite ?? pick(variants(isGold ? "gold" : "stone"), p.x * 3), p.x, 0, p.z);
+
+      selectables.push(
+        selectableSprite(sprites, handle, { kind: isGold ? "gold_mine" : "stone_mine", owned: false, outline: { shape: "circle", size: MINE_OUTLINE } }),
+      );
     }
   }
+
+  return selectables;
 };
 
 /** Ground cover on open grass, away from buildings, fields and forest: mostly small grass tufts, with bushes and shrubs. */
@@ -360,7 +412,8 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
 
   const variants = (prefix: string): string[] => variantsOf(meta, prefix);
 
-  placeLandmarks(layout, sprites, variants);
+  const landmarks = placeLandmarks(layout, sprites, variants);
+
   scatterGroundCover(layout, sprites, variants);
 
   const villagers = createVillagers(layout.placements, layout.corners, sprites);
@@ -369,17 +422,32 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
     .map((a, i) => {
       const kind = a.entity.cls === "boar" ? "boar" : "deer";
 
-      return { handle: sprites.add(`${kind}_d${i % 2 ? 2 : 10}`, a.x, 0, a.z, i * 2), phase: i };
+      return { kind, handle: sprites.add(`${kind}_d${i % 2 ? 2 : 10}`, a.x, 0, a.z, i * 2), phase: i } as const;
     });
 
-  // The new house of the Act chapter: its placement preview, foundation and building.
+  // The new house of the Act chapter: its placement preview, its site and the building.
   const house = variants("house")[0];
   const green = layout.spots[2];
-  const foundation = sprites.add("foundation", green.x, 0, green.z);
+  const site = sprites.add("house_site_0", green.x, 0, green.z);
   const built = sprites.add(house, green.x, 0, green.z);
   const ghost = sprites.add(house, green.x, 0, green.z);
 
-  foundation.visible = built.visible = ghost.visible = false;
+  site.visible = built.visible = ghost.visible = false;
+
+  const builder = createBuilder(green, villagers, sprites);
+  const builderOutline = createOutline(group);
+
+  const unitOutline = { shape: "circle", size: UNIT_OUTLINE } as const;
+  // A villager's height changes from frame to frame; its bar keeps the height of the walk.
+  const villagerTop = sprites.heightOf("vilm_walk_d4") + BAR_GAP;
+  const selectables: Selectable[] = [
+    ...landmarks,
+    ...farms.map((f): Selectable => ({ kind: "farm", owned: true, at: f, outline: { shape: "square", size: FARM_SIZE }, top: 0, handle: null })),
+    ...villagers.workers.map(({ handle, kind, load }) => selectableSprite(sprites, handle, { kind, owned: true, outline: unitOutline, top: villagerTop, load })),
+    ...animals.map(({ handle, kind }) => selectableSprite(sprites, handle, { kind, owned: false, outline: unitOutline })),
+    selectableSprite(sprites, builder.handle, { kind: builder.kind, owned: true, outline: unitOutline, top: villagerTop }),
+    selectableSprite(sprites, built, { kind: "house", owned: true, outline: { shape: "square", size: 2 } }),
+  ];
 
   const update = (time: number, camera: THREE.Camera, s: WorldState): void => {
     terrain.uniforms.uLight.value = s.light;
@@ -395,12 +463,16 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
     ghost.anchor.set(s.ghostX, 0, s.ghostZ);
     ghost.alpha = 0.7 * s.ghost;
     ghost.tint.copy(s.ghostOk ? GHOST_FITS : GHOST_BLOCKED);
-    foundation.visible = s.build >= 0.5 && s.build < 4.8;
-    built.visible = s.build >= 1;
-    built.reveal = THREE.MathUtils.clamp((s.build - 1) / 4, 0, 1);
+    site.visible = s.placed && s.build < HOUSE_BUILT;
+    site.name = `house_site_${THREE.MathUtils.clamp(Math.floor(s.build), 0, SITE_STAGES - 1)}`;
+    built.visible = s.build > SITE_STAGES;
+    built.alpha = THREE.MathUtils.clamp(s.build - SITE_STAGES, 0, 1);
+
+    builder.update(time, s.builder);
+    builderOutline.show(s.builderSelected ? { at: builder.handle.anchor, outline: unitOutline } : null);
 
     sprites.update(camera, s.light);
   };
 
-  return { group, update, villagerCheck: villagers.check };
+  return { group, update, selectables, sprites, workers: villagers.workers, villagerCheck: villagers.check };
 };
