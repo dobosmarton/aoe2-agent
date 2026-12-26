@@ -6,14 +6,16 @@ import { ArenaScreenshots } from "@/components/figures/ArenaScreenshots.tsx";
 import DetectionFrame from "@/components/figures/DetectionFrame.astro";
 import Walkthrough from "@/components/walkthrough/Walkthrough.astro";
 import { DotPlot } from "@/components/charts/DotPlot.tsx";
+import ProgressSteps from "@/components/charts/ProgressSteps.astro";
 import { SectionLabel, cellClass } from "@/components/ui/frame";
 import { getCollection } from "astro:content";
+import { FACTS, MILESTONES, NEXT_MILESTONE } from "@/lib/progress";
 import { readMinutes } from "@/lib/read-time";
 import { getPage, REFERENCE_GROUPS } from "@/lib/taxonomy";
 import { ArrowRight } from "lucide-react";
 
 // The page opens with one agent turn as a scroll-driven scene (Walkthrough), then the
-// highlights, what the detector finds and its test results, the synthetic arena, reading
+// highlights, how the agent plays today, what the detector finds and its test results, the synthetic arena, reading
 // paths, and last the developer part: how to run it and the workspace.
 
 type Highlight = { title: string; body: string; href: string; link: string };
@@ -116,9 +118,6 @@ just eval-all
 # Run the synthetic arena with a mock model
 just arena-smoke`;
 
-// The recorded games: one row each, `age` 0.33 is the Feudal Age.
-const BASELINE_URL = "https://github.com/dobosmarton/aoe2-agent/blob/main/apps/agent/knowledge/seed/baseline.tsv";
-
 // Release v12 on the independent test set: the ten classes with the most labelled boxes.
 // The copy under packages/detection/registry still describes v9; the source is the
 // release itself.
@@ -154,7 +153,6 @@ const runbooks = REFERENCE_GROUPS.find((group) => group.title === "Runbooks")?.p
 const section = "mx-auto max-w-6xl px-4 pt-28";
 const sectionTitle = "mt-5 font-heading text-3xl font-bold tracking-tight text-balance sm:text-4xl";
 const sectionIntro = "mt-3 max-w-2xl text-muted-foreground";
-const inlineLink = "text-accent-foreground underline underline-offset-4 hover:text-foreground";
 const accentLink =
   "inline-flex items-center gap-2 py-2 text-sm text-accent-foreground underline-offset-4 hover:text-muted-foreground hover:underline";
 ---
@@ -178,12 +176,34 @@ const accentLink =
         ))
       }
     </div>
-    <p class="mt-6 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-      <strong class="font-medium text-foreground">How well does it play?</strong> There are only early results. The committed
-      <a href={BASELINE_URL} target="_blank" rel="noreferrer" class={inlineLink}>baseline</a> holds 14 games from March to
-      July 2026: each stopped at a time or turn limit, and one reached the Feudal Age. Newer versions of the agent have no
-      published results. <a href="/docs/autoresearch/overview" class={inlineLink}>How games are scored</a>
+  </section>
+
+  <section id="progress" class={`${section} reveal`}>
+    <SectionLabel aside="December 2026">Current state</SectionLabel>
+    <h2 class={sectionTitle}>The agent won its first game</h2>
+    <p class={sectionIntro}>
+      In spring the agent rarely left the Dark Age. In December it reached the Imperial Age and won: alone against four
+      easy computer players, which it defeated one after another.
     </p>
+    <dl class={`${cellClass} mt-8 grid gap-px bg-foreground/10 sm:grid-cols-3`}>
+      {
+        FACTS.map((fact) => (
+          <div class="flex flex-col bg-card p-5">
+            <dt class="text-sm text-muted-foreground">{fact.label}</dt>
+            <dd class="mt-1 text-2xl font-semibold text-foreground">{fact.value}</dd>
+            <dd class="mt-1 text-xs leading-relaxed text-muted-foreground">{fact.note}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    <div class="mt-8">
+      <ProgressSteps
+        milestones={MILESTONES}
+        next={NEXT_MILESTONE}
+        title="How far the agent has come"
+        caption="The day the agent first reached each age in a real game, and its first win."
+      />
+    </div>
   </section>
 
   <section id="detector" class={`${section} reveal`}>

@@ -38,6 +38,7 @@
   --chart-link: #cbd5e1;
   /* How much of the series color a "light" shade keeps (the rest is page background) */
   --chart-light-mix: 40%;
+  --chart-win: #b7791f;
 }
 
 .dark {
@@ -67,6 +68,7 @@
   --chart-neutral: #7d848b;
   --chart-link: #334155;
   --chart-light-mix: 58%;
+  --chart-win: #f2b84b;
 }
 
 @theme inline {
