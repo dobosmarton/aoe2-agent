@@ -27,6 +27,8 @@ A method the platform lacks raises `ValueError`. Without a game window, macOS ra
 
 On macOS the agent refuses to start while a menu is open (`menu_open`). The game dims everything behind its menus, so `game_screen.popup_open` checks the brightness of the resource bar and the bottom panel.
 
+The victory and defeat screens dim the game too. When an HUD capture is dimmed, `game_screen.game_result` reads the title in the middle of the screen, and the run ends as `victory` or `defeat`. A menu has no such title, so the run continues.
+
 ## Three lanes
 
 `perceive_loop` (`apps/agent/src/loops/perceive.py`) waits for a focused game window, then runs three lanes over `GameSource` (`loops/source.py`).

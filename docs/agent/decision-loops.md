@@ -18,7 +18,7 @@ Three roles decide what the agent does, and all of them read the same immutable 
 | Strategist | In the background, [every 25 s or sooner](#when-the-strategist-runs) | Goals and a villager allocation |
 | Executor | On an alarm, a tactical handoff or recovery | Tool calls, each checked before the next |
 
-The act loop runs the policy. The deliberate loop starts the strategist and runs the executor. The third loop, [perceive](perception.md), produces the frames. They share one input lock, the goals and the action ledger, and the first loop to return ends the game.
+The act loop runs the policy. The deliberate loop starts the strategist and runs the executor. The third loop, [perceive](perception.md), produces the frames. They share one input lock, the goals and the action ledger, and the first loop to return ends the game. Perceive also ends it when it reads the [victory or defeat screen](perception.md).
 
 The models are in [LLM providers](llm-providers.md#wire-selection-and-model-defaults).
 

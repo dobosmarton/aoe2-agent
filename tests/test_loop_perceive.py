@@ -14,6 +14,7 @@ from gameplay_agent.entity_snapshot import snapshot_entity
 from gameplay_agent.goal_logger import GoalLogger
 from gameplay_agent.goals import GoalManager
 from gameplay_agent.loops import perceive
+from gameplay_agent.loops import source as source_module
 from gameplay_agent.loops.context import LoopContext
 from gameplay_agent.loops.snapshot import Perception, SpatialRefresh
 from gameplay_agent.loops.source import (
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable
     from pathlib import Path
 
+    from gameplay_agent.game_screen import GameResult
     from pytest import MonkeyPatch
 
 
@@ -481,6 +483,37 @@ def test_fast_hud_observation_publishes_before_full_detection(tmp_path, gates) -
     assert frame is not None and frame.hud_only
     assert frame.world is not None and frame.world.villagers == 3
     assert frame.world.spatial_valid is False
+
+
+@pytest.mark.parametrize("result", ["victory", "defeat"])
+def test_the_result_screen_ends_the_game_without_a_hud(tmp_path: Path, result: GameResult) -> None:
+    """The result screen hides the resource bar, so there are no readings to go with it."""
+    source = FakeSource()
+    ctx = _context(tmp_path, source)
+
+    async def capture_hud(tick, _timings):
+        return Sighting(Perception(tick=tick, result=result, spatial_valid=False, hud_only=True))
+
+    source.capture_hud = capture_hud
+    _run(perceive.perceive_hud_once(ctx, 1))
+
+    assert ctx.stopping
+    assert ctx.memory.game_end_reason == result
+
+
+def test_the_stream_reads_the_result_screen(monkeypatch: MonkeyPatch) -> None:
+    async def unreadable(*_args: object, **_kwargs: object) -> tuple[dict[str, object], None]:
+        return {}, None
+
+    monkeypatch.setattr(source_module, "read_hud_pixels", unreadable)
+    monkeypatch.setattr(source_module, "read_minimap", lambda _pixels: ())
+    monkeypatch.setattr(source_module, "game_result", lambda _pixels: "victory")
+    pixels = NativeCapture(bytes(64 * 36 * 3), 64, 36, time.monotonic(), (0, 0, 64, 36))
+
+    sighting = _run(GameSource().read_stream_hud(StreamCapture(pixels, 1, 0, 0, 0, 0, 0), 1))
+
+    assert sighting is not None
+    assert sighting.frame.result == "victory"
 
 
 def test_stream_spatial_publications_continue_while_hud_is_slow(

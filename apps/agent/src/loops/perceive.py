@@ -284,6 +284,9 @@ async def perceive_hud_once(ctx: LoopContext, tick: int) -> None:
 
 def _publish_hud(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
     frame = sighting.frame
+    if frame.result is not None:
+        ctx.request_stop(frame.result)
+        return
     if ctx.ledger is not None and frame.economic_revision != ctx.ledger.economic_revision:
         return
     if ctx.ledger is not None and frame.minimap is not None:

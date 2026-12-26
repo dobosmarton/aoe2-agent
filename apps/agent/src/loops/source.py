@@ -29,6 +29,7 @@ from ..detector_scale import DetectorScale, frame_image, restore, shrunk_jpeg
 from ..entity_snapshot import snapshot_entities
 from ..entity_utils import build_entity_summary
 from ..executor import execute_actions
+from ..game_screen import game_result
 from ..minimap import read_minimap
 from ..providers.strategist import read_hud_pixels
 from ..resource_ocr import (
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from ..entity_snapshot import EntitySnapshot
     from ..executor import ActionLedger, ActionResult
     from ..game_profile import GameProfile
+    from ..game_screen import GameResult
     from ..models import Action
     from ..overlay import DetectionOverlay
     from ..players import PlayerGroup
@@ -263,8 +265,10 @@ class GameSource:
 
     async def read_stream_hud(self, capture: StreamCapture, tick: int) -> Sighting | None:
         timings = TickTimings()
-        readings, minimap = await asyncio.gather(
-            self._hud(capture.pixels, tick, timings), self._minimap(capture.pixels, timings)
+        readings, minimap, result = await asyncio.gather(
+            self._hud(capture.pixels, tick, timings),
+            self._minimap(capture.pixels, timings),
+            self._result(capture.pixels, timings),
         )
         ledger = self._ledger
         if ledger is not None and capture.economic_revision != ledger.economic_revision:
@@ -274,6 +278,7 @@ class GameSource:
             Perception(
                 hud_readings=readings,
                 minimap=minimap,
+                result=result,
                 input_revision=capture.input_revision,
                 camera_revision=capture.camera_revision,
                 economic_revision=capture.economic_revision,
@@ -457,8 +462,10 @@ class GameSource:
         economic_revision = ledger.economic_revision if ledger is not None else 0
         pixels = await self._screen(timings)
         screenshot = await asyncio.to_thread(pixels.jpeg)
-        hud_readings, minimap = await asyncio.gather(
-            self._hud(pixels, tick, timings), self._minimap(pixels, timings)
+        hud_readings, minimap, result = await asyncio.gather(
+            self._hud(pixels, tick, timings),
+            self._minimap(pixels, timings),
+            self._result(pixels, timings),
         )
         valid = ledger is None or ledger.economic_revision == economic_revision
         if not valid:
@@ -470,6 +477,7 @@ class GameSource:
                 height=pixels.height,
                 hud_readings=hud_readings,
                 minimap=minimap,
+                result=result,
                 tick=tick,
                 captured_at=pixels.captured_at,
                 input_revision=revision,
@@ -625,6 +633,11 @@ class GameSource:
         """Find each player's groups on the minimap."""
         with timings.phase("minimap"):
             return await asyncio.to_thread(read_minimap, pixels.pixels())
+
+    async def _result(self, pixels: NativeCapture, timings: TickTimings) -> GameResult | None:
+        """Read the result screen's title, if the game has ended."""
+        with timings.phase("result"):
+            return await asyncio.to_thread(game_result, pixels.pixels())
 
     async def _entities(
         self, screenshot: bytes, timings: TickTimings, pixels: np.ndarray
