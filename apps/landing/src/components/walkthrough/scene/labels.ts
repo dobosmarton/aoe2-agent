@@ -12,17 +12,23 @@ export type LabelOptions = {
   offset?: [number, number];
   /** Which point of the label sits there: 0 left/top, 0.5 centre, 1 right/bottom. */
   align?: [number, number];
-  /** Draw a hairline from the anchor to the label. */
+  /** Draw a hairline from the anchor (or from `leaderFrom`) to the label. */
   leader?: boolean;
+  /** Writes the leader's start in world coordinates, for a label linked to something other than its anchor. */
+  leaderFrom?: (out: THREE.Vector3) => void;
   /** Keep the whole label inside the view, this many CSS px from its edges. */
   keepInView?: number;
   /** Leader colour (CSS). */
   leaderColor?: string;
+  /** Leave the leader out on small screens (`is-minor` in globals.css), as for minor labels. */
+  leaderMinor?: boolean;
 };
 
 export type Label = {
   element: HTMLElement;
   opacity: number;
+  /** The leader's opacity, as a share of the label's. */
+  leaderOpacity: number;
   /** Extra CSS px offset, for motion. */
   shift: [number, number];
   /** Placement; may change at any time. */
@@ -32,7 +38,11 @@ export type Label = {
 };
 
 type Item = Label & {
-  options: Required<Omit<LabelOptions, "leaderColor" | "keepInView">> & { leaderColor: string; keepInView: number | null };
+  options: Required<Omit<LabelOptions, "leaderColor" | "leaderFrom" | "leaderMinor" | "keepInView">> & {
+    leaderColor: string;
+    leaderFrom: LabelOptions["leaderFrom"];
+    keepInView: number | null;
+  };
   line: SVGLineElement | null;
   shown: number;
   size: [number, number] | null;
@@ -40,6 +50,7 @@ type Item = Label & {
   x: number;
   y: number;
   leaderKey: string;
+  leaderShown: number;
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -57,6 +68,13 @@ export type Labels = {
   layer: HTMLDivElement;
 };
 
+const hideLeader = (item: Item): void => {
+  if (item.line && item.leaderShown !== 0) {
+    item.line.style.visibility = "hidden";
+    item.leaderShown = 0;
+  }
+};
+
 const hide = (item: Item): void => {
   if (item.shown === 0) {
     return;
@@ -64,10 +82,7 @@ const hide = (item: Item): void => {
 
   item.element.style.visibility = "hidden";
 
-  if (item.line) {
-    item.line.style.visibility = "hidden";
-  }
-
+  hideLeader(item);
   item.shown = 0;
 };
 
@@ -78,21 +93,25 @@ const show = (item: Item, opacity: number): void => {
 
   item.element.style.opacity = String(opacity);
   item.element.style.visibility = "visible";
-
-  if (item.line) {
-    item.line.style.opacity = String(opacity);
-    item.line.style.visibility = "visible";
-  }
-
   item.shown = opacity;
 };
 
-/** Draws the leader from the anchor to the nearest point of the label's box. */
-const drawLeader = (line: SVGLineElement, item: Item, anchorX: number, anchorY: number, size: [number, number]): void => {
-  const x1 = anchorX.toFixed(1);
-  const y1 = anchorY.toFixed(1);
-  const x2 = THREE.MathUtils.clamp(anchorX, item.x, item.x + size[0]).toFixed(1);
-  const y2 = THREE.MathUtils.clamp(anchorY, item.y, item.y + size[1]).toFixed(1);
+const showLeader = (line: SVGLineElement, item: Item, opacity: number): void => {
+  if (opacity === item.leaderShown) {
+    return;
+  }
+
+  line.style.opacity = String(opacity);
+  line.style.visibility = "visible";
+  item.leaderShown = opacity;
+};
+
+/** Draws the leader from its start to the nearest point of the label's box. */
+const drawLeader = (line: SVGLineElement, item: Item, startX: number, startY: number, size: [number, number]): void => {
+  const x1 = startX.toFixed(1);
+  const y1 = startY.toFixed(1);
+  const x2 = THREE.MathUtils.clamp(startX, item.x, item.x + size[0]).toFixed(1);
+  const y2 = THREE.MathUtils.clamp(startY, item.y, item.y + size[1]).toFixed(1);
   const key = `${x1} ${y1} ${x2} ${y2}`;
 
   if (key === item.leaderKey) {
@@ -129,20 +148,23 @@ export const createLabels = (container: HTMLElement): Labels => {
     if (options.leader) {
       line = document.createElementNS(SVG, "line");
       line.setAttribute("stroke", options.leaderColor ?? DEFAULT_LEADER_COLOR);
+      line.classList.toggle("is-minor", Boolean(options.leaderMinor));
       svg.append(line);
     }
 
     const item: Item = {
       element,
       opacity: 0,
+      leaderOpacity: 1,
       shift: [0, 0],
-      options: { offset: [0, 0], align: [0.5, 0.5], leader: false, leaderColor: "", keepInView: null, ...options },
+      options: { offset: [0, 0], align: [0.5, 0.5], leader: false, leaderColor: "", leaderFrom: undefined, keepInView: null, ...options },
       line,
       shown: -1,
       size: null,
       x: Number.NaN,
       y: Number.NaN,
       leaderKey: "",
+      leaderShown: -1,
     };
 
     items.push(item);
@@ -164,6 +186,17 @@ export const createLabels = (container: HTMLElement): Labels => {
     }
   };
 
+  const placeLeader = (line: SVGLineElement, item: Item, opacity: number, start: { x: number; y: number }, size: [number, number]): void => {
+    if (opacity <= 0) {
+      hideLeader(item);
+
+      return;
+    }
+
+    drawLeader(line, item, start.x, start.y, size);
+    showLeader(line, item, opacity);
+  };
+
   const place = (item: Item, opacity: number, camera: THREE.Camera, width: number, height: number): void => {
     item.options.at(point);
     point.project(camera);
@@ -178,6 +211,7 @@ export const createLabels = (container: HTMLElement): Labels => {
     const size = (item.size ??= [item.element.offsetWidth, item.element.offsetHeight]);
     const anchorX = (point.x * 0.5 + 0.5) * width;
     const anchorY = (-point.y * 0.5 + 0.5) * height;
+    const start = { x: anchorX, y: anchorY };
     const [offsetX, offsetY] = item.options.offset;
     const [alignX, alignY] = item.options.align;
 
@@ -203,9 +237,18 @@ export const createLabels = (container: HTMLElement): Labels => {
 
     show(item, opacity);
 
-    if (item.line) {
-      drawLeader(item.line, item, anchorX, anchorY, size);
+    if (!item.line) {
+      return;
     }
+
+    if (item.options.leaderFrom) {
+      item.options.leaderFrom(point);
+      point.project(camera);
+      start.x = (point.x * 0.5 + 0.5) * width;
+      start.y = (-point.y * 0.5 + 0.5) * height;
+    }
+
+    placeLeader(item.line, item, Math.round(opacity * item.leaderOpacity * 100) / 100, start, size);
   };
 
   const update = (camera: THREE.Camera, width: number, height: number): void => {

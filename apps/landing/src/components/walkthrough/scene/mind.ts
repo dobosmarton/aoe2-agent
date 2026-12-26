@@ -1,10 +1,9 @@
 import * as THREE from "three";
 
-import { createAction, RAIL_FLOW, RAIL_LINE } from "./action";
+import type { Fact } from "../chapters";
 import type { Board } from "./board";
-import { RING_X } from "./flow";
-import { el, type Labels } from "./labels";
-import { fatSegments, lineMaterial, path } from "./lines";
+import { DECIDE_PLATE } from "./decide";
+import type { Labels } from "./labels";
 import { createPublish } from "./publish";
 import { GLSL_OUTPUT_COLOR } from "./shaders";
 import { createStack } from "./stack";
@@ -12,12 +11,10 @@ import type { SceneState } from "./timeline";
 import type { TurnData } from "./types";
 
 // The mind: the agent's pipeline as objects in space, on the viewer's side of the
-// pane. Local units match the pane (16 wide); +x runs along the pipeline, +z towards
+// village. Local units match the frame (16 wide); +x runs along the pipeline, +z towards
 // the viewer. The frame itself is the board (board.ts), placed here by the scene.
 
 export const MIND = {
-  slabStart: new THREE.Vector3(0, 0, 0.15),
-  slabPeel: new THREE.Vector3(0, 0, 3),
   /** Where the frame stops: detection, the HUD, publishing. */
   slab: new THREE.Vector3(24, 0, 3),
   /** Where the Perception plate seals. */
@@ -25,11 +22,10 @@ export const MIND = {
   decision: new THREE.Vector3(60, 0, 5),
 };
 
-/** Where the plate docks at the decision loops (left of the policy ring). */
-export const DOCK = MIND.decision.clone().add(new THREE.Vector3(-8.8, 0.3, 0));
+/** Where the plate docks, above the catalog. */
+const DOCK = MIND.decision.clone().add(DECIDE_PLATE);
 
 const DUST_COUNT = 420;
-const RAIL_SEGMENTS = 60;
 
 /** A stable pseudo-random value in 0..1 for dust particle `i`, channel `k`. */
 const hash01 = (i: number, k: number): number => {
@@ -45,11 +41,18 @@ type Atmosphere = {
   update: (on: number, time: number, scale: number) => void;
 };
 
+/** The plane through the village's centre, facing the game camera, in the mind's local frame. */
+export type VillagePlane = {
+  z: number;
+  /** The frame's scale there: it covers exactly the ground it shows. */
+  scale: number;
+};
+
 export type Mind = {
   group: THREE.Group;
   update: (S: SceneState, time: number, pointScale: number) => void;
-  /** Where the action card is on its rail at `travel`, in the mind's local coordinates. */
-  actionAt: (travel: number, out: THREE.Vector3) => THREE.Vector3;
+  /** Writes the plate's line for `fact` in world coordinates. */
+  factAt: (fact: Fact, out: THREE.Vector3) => THREE.Vector3;
 };
 
 /** Drifting dust in the mind's space. */
@@ -176,27 +179,16 @@ const createAtmosphere = (): Atmosphere => {
   return { group, update };
 };
 
-/** The FramePipe rail, from where the plate seals to the dock at the decision loops. */
-const framePipeCurve = (): THREE.CatmullRomCurve3 =>
+/** The plate's way from where it seals to its dock at the decision loops. */
+const plateCurve = (): THREE.CatmullRomCurve3 =>
   new THREE.CatmullRomCurve3([MIND.plate.clone(), MIND.plate.clone().lerp(DOCK, 0.5).add(new THREE.Vector3(0, 0.8, 0.6)), DOCK.clone()]);
 
-/** The action's return rail, from the policy ring back to the glass, under the pipeline. */
-const actionCurve = (): THREE.CatmullRomCurve3 =>
-  new THREE.CatmullRomCurve3([
-    MIND.decision.clone().add(new THREE.Vector3(RING_X.policy, -1.55, 0)),
-    MIND.decision.clone().add(new THREE.Vector3(RING_X.policy - 4, -6.2, 5)),
-    new THREE.Vector3(MIND.plate.x - 4, -6.8, 7),
-    new THREE.Vector3(MIND.slab.x - 8, -6.4, 6),
-    new THREE.Vector3(5, -3.2, 2.5),
-    new THREE.Vector3(0, 0, 0.35),
-  ]);
-
-export const createMind = (data: TurnData, board: Board, frameTexture: THREE.Texture, labels: Labels, mono: string): Mind => {
+export const createMind = (data: TurnData, board: Board, frameTexture: THREE.Texture, labels: Labels, mono: string, village: VillagePlane): Mind => {
   const group = new THREE.Group();
 
   group.name = "mind";
 
-  const stack = createStack(data, frameTexture, labels, MIND.slab, board.W, board.H);
+  const stack = createStack(data, frameTexture, labels, board.W, board.H);
 
   group.add(stack.group);
 
@@ -209,23 +201,7 @@ export const createMind = (data: TurnData, board: Board, frameTexture: THREE.Tex
 
   group.add(publish.group);
 
-  // The FramePipe rail, from the plate to the decision loops, its dashes flowing along.
-  const railCurve = framePipeCurve();
-  const railPoints = path(railCurve.getSpacedPoints(RAIL_SEGMENTS));
-  const railMaterial = lineMaterial(RAIL_LINE);
-  const rail = fatSegments(railPoints, railMaterial);
-
-  group.add(rail);
-
-  const railLabel = labels.add(el("wt3d-rail", "FramePipe →"), {
-    at: (out) => group.localToWorld(railCurve.getPointAt(0.5, out)),
-    offset: [0, -12],
-    align: [0.5, 1],
-  });
-
-  const action = createAction(actionCurve(), labels, mono, (local, out) => group.localToWorld(out.copy(local)));
-
-  group.add(action.group);
+  const plateWay = plateCurve();
 
   const atmosphere = createAtmosphere();
 
@@ -234,28 +210,23 @@ export const createMind = (data: TurnData, board: Board, frameTexture: THREE.Tex
   const boardCentre = new THREE.Vector3();
 
   const update = (S: SceneState, time: number, pointScale: number): void => {
-    // Frame path: pane -> peel -> the station.
-    boardCentre.lerpVectors(MIND.slabStart, MIND.slabPeel, S.slab.peel);
-    boardCentre.lerp(MIND.slab, S.slab.travel);
+    // The frame's way: out of the village, to the station.
+    boardCentre.set(0, 0, village.z).lerp(MIND.slab, S.slab.travel);
     board.group.position.copy(boardCentre);
-    board.group.visible = S.slab.on > 0.01;
+    board.group.scale.setScalar(THREE.MathUtils.lerp(village.scale, 1, S.slab.travel));
+    board.group.visible = S.slab.on > 0.001;
 
+    // The detector unfolds from the frame, wherever that is on its way.
+    stack.group.position.copy(boardCentre);
     stack.update(S.stack.on, S.stack.pulse);
 
     publish.update(
-      { lift: S.sheets.lift, seal: S.sheets.seal, travel: S.card.travel, on: S.card.on },
-      { board: boardCentre, plate: MIND.plate, rail: railCurve },
+      { lift: S.sheets.lift, seal: S.sheets.seal, travel: S.card.travel, on: S.card.on, filter: S.decide.filter },
+      { board: boardCentre, plate: MIND.plate, way: plateWay },
     );
-
-    rail.visible = S.mind.rail > 0.01;
-    railMaterial.opacity = S.mind.rail * 0.9;
-    railMaterial.dashOffset = -time * RAIL_FLOW;
-
-    railLabel.opacity = S.mind.rail * S.action.on;
-    action.update(S.action, time);
 
     atmosphere.update(S.mind.space, time, pointScale);
   };
 
-  return { group, update, actionAt: action.cardAt };
+  return { group, update, factAt: publish.factAt };
 };

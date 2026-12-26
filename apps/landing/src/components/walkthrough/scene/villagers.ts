@@ -64,16 +64,6 @@ const IS_RESOURCE: Record<Load, (p: Placement) => boolean> = {
   food: () => false,
 };
 
-/** A villager the Track chapter can follow. */
-export type TrackedVillager = {
-  /** Live sprite anchor. */
-  anchor: THREE.Vector3;
-  /** Route length in tiles. */
-  route: number;
-  /** Walking at the last update. */
-  walking: boolean;
-};
-
 /** Debug: per farm, the farmers assigned and every villager standing on it now; the number of villagers per load; each route's length. */
 export type VillagerCheck = {
   farms: { farmers: number; standing: number }[];
@@ -83,7 +73,6 @@ export type VillagerCheck = {
 
 export type Villagers = {
   update: (time: number) => void;
-  tracked: TrackedVillager[];
   check: () => VillagerCheck;
 };
 
@@ -510,7 +499,6 @@ type Job = {
   phase: number;
   /** Which way it turns round at the drop site: 1 clockwise on screen, -1 the other way. */
   spin: 1 | -1;
-  tracked: TrackedVillager;
 };
 
 /** The resource a villager stands at, nearest first, if any. */
@@ -706,8 +694,6 @@ const updateJob = (job: Job, time: number): void => {
   const cycleTime = (time + job.offset) % loop;
   const working = cycleTime < job.workTime || route.length < MIN_ROUTE;
 
-  job.tracked.walking = !working;
-
   if (working) {
     handle.anchor.set(job.work.x, 0, job.work.z);
     handle.name = `vil${job.gender}_${job.task}_d${job.facing}`;
@@ -765,9 +751,8 @@ export const createVillagers = (placements: readonly Placement[], corners: reado
     const offset = startOffset(route, via, i, workTime);
     const task: Task = farm ? "farm" : load === "wood" ? "chop" : "mine";
     const handle = sprites.add(`vil${gender}_${task}_d${facing}`, work.x, 0, work.z, i * 3);
-    const tracked = { anchor: handle.anchor, route: route.length, walking: false };
 
-    return { handle, gender, task, load, work, facing, route, workTime, offset, farm, phase: i * 0.77, spin: i % 2 === 0 ? -1 : 1, tracked };
+    return { handle, gender, task, load, work, facing, route, workTime, offset, farm, phase: i * 0.77, spin: i % 2 === 0 ? -1 : 1 };
   });
 
   const update = (time: number): void => {
@@ -776,5 +761,5 @@ export const createVillagers = (placements: readonly Placement[], corners: reado
     }
   };
 
-  return { update, tracked: jobs.map((job) => job.tracked), check: () => checkJobs(jobs, farms) };
+  return { update, check: () => checkJobs(jobs, farms) };
 };

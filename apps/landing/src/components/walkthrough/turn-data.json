@@ -2002,7 +2002,7 @@
    },
    {
     "id": "farm_0",
-    "sprite": "farm",
+    "sprite": "farm_ploughed",
     "x": 1608,
     "y": 476,
     "score": 1.0
@@ -2044,7 +2044,7 @@
    },
    {
     "id": "farm_6",
-    "sprite": "farm",
+    "sprite": "farm_ploughed",
     "x": 2040,
     "y": 788,
     "score": 1.0

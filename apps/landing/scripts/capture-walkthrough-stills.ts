@@ -39,6 +39,12 @@ const OG_IMAGE_VIEWPORT = { width: 1200, height: 630 };
 // near its end, once its build has finished.
 const HERO_PROGRESS = 0.5;
 const STILL_CHAPTER_OFFSET = 0.88;
+// Chapters whose best moment is elsewhere: the plate sealed, the house almost built, the ledger confirmed.
+const STILL_OFFSETS: ReadonlyMap<string, number> = new Map([
+  ["publish", 0.98],
+  ["act", 0.96],
+  ["verify", 0.7],
+]);
 const REVIEW_CHAPTER_OFFSET = 0.85;
 
 // How close the scene's progress must come to the target before a frame is taken, and
@@ -101,7 +107,7 @@ const open = async (page: Page): Promise<void> => {
 const isolateScene = async (page: Page): Promise<void> => {
   await page.addStyleTag({
     content: `.wt-chapters > *, .wt-chapters .wt-card { visibility: hidden !important; }
-      .wt-shade, .wt-progress, .wt-poster, [data-site-header] { display: none !important; }
+      .wt-shade, .wt-fade, .wt-progress, .wt-poster, [data-site-header] { display: none !important; }
       .wt-view { opacity: 1 !important; transition: none !important; }`,
   });
 
@@ -135,7 +141,7 @@ const stills = async (): Promise<void> => {
   const stage = page.locator("[data-wt-stage]");
 
   for (const [index, id] of CHAPTERS.entries()) {
-    await seek(page, chapterPoint(index, STILL_CHAPTER_OFFSET));
+    await seek(page, chapterPoint(index, STILL_OFFSETS.get(id) ?? STILL_CHAPTER_OFFSET));
     await stage.screenshot({ path: resolve(STILLS_DIR, `${id}.jpg`), type: "jpeg", quality: 80 });
 
     if (index === 0) {

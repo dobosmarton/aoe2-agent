@@ -91,17 +91,3 @@ export const path = (points: readonly THREE.Vector3[]): number[] => {
 
   return out;
 };
-
-/** Corner brackets of a w x h rectangle centred on the origin in the XY plane. */
-export const brackets = (w: number, h: number, arm: number, z = 0): number[] => {
-  const out: number[] = [];
-
-  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-    const x = (sx * w) / 2;
-    const y = (sy * h) / 2;
-
-    out.push(x, y, z, x - sx * arm, y, z, x, y, z, x, y - sy * arm, z);
-  }
-
-  return out;
-};

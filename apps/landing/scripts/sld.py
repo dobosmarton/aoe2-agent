@@ -47,7 +47,7 @@ BLOCK_BYTES = 8
 # Perceived brightness of an RGB pixel.
 LUMA_WEIGHTS = (0.3, 0.59, 0.11)
 # The player colour is painted with the shading of the pixels under the mask.
-TINT_BASE, TINT_GAIN = 0.35, 1.1
+TINT_BASE, TINT_GAIN = 0.13, 1.23
 
 Pixels: TypeAlias = NDArray[np.uint8]
 Blocks: TypeAlias = NDArray[np.uint8]

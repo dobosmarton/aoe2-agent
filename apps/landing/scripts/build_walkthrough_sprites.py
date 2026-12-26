@@ -46,8 +46,12 @@ if TYPE_CHECKING:
     from build_walkthrough_data import Box, TurnEntity
 
 OUT = Path(__file__).resolve().parent.parent / "public/walkthrough/aoe2"
-PLAYER_BLUE = (40, 90, 255)
-SHADOW_ALPHA = 0.55
+# Player 1 in the game's palettes/spritecolors.json.
+PLAYER_BLUE = (0, 0, 255)
+# How dark the game draws a shadow for its stored value, measured on the recorded frame.
+SHADOW_GAIN = 1.4
+# The game blends shadows in display values and the scene blends in linear light.
+DISPLAY_GAMMA = 2.2
 # Facings kept for animated units, out of the 16 a unit file stores.
 UNIT_FACINGS = 16
 FACINGS = (2, 6, 10, 14)
@@ -73,9 +77,12 @@ TERRAIN_FILES = {
     "grass": "g_gr2",
     "grass_patchy": "g_gr3",
     "dirt": "g_gr5",
-    "farm": "g_fm1",
     "forest": "g_for",
 }
+# Field textures: crops, and ploughed soil before they grow.
+FIELD_FILES = {"farm": "g_fm1", "farm_ploughed": "g_fm2"}
+# A terrain texture spans 10 x 10 tiles; a field needs only half of it each way.
+FIELD_SHARE = 0.5
 TERRAIN_SIZE = 512
 
 # Detector class -> prefixes of the sprites that may show it. The detector's "tower"
@@ -112,6 +119,8 @@ FARM_TILES = 3
 FARM_MIN_SPACING = 2.9
 # A field's centre sits this share of its detection box's height below the box centre.
 FARM_CENTRE_DROP = 0.07
+# Ploughed soil is this much redder than green (0 to 255); crops stay below it.
+PLOUGHED_REDNESS = 25
 
 TREE_PREFIXES = ("pine", "oak", "autumn")
 # The crown is the top of a tree sprite; the rest is trunk.
@@ -290,7 +299,8 @@ def compose(frame: Frame) -> Sprite | None:
 
 def _shadow_image(shadow: Layer) -> Image.Image:
     rgba = np.zeros((*shadow.pixels.shape, 4), np.uint8)
-    rgba[:, :, 3] = (shadow.pixels.astype(np.float32) * SHADOW_ALPHA).astype(np.uint8)
+    strength = np.clip(shadow.pixels.astype(np.float32) / 255 * SHADOW_GAIN, 0, 1)
+    rgba[:, :, 3] = ((1 - (1 - strength) ** DISPLAY_GAMMA) * 255).astype(np.uint8)
     return Image.fromarray(rgba, "RGBA")
 
 
@@ -477,9 +487,18 @@ def write_atlas(sprites: SpriteSet) -> Image.Image:
 
 def write_terrain(terrain: Path) -> None:
     for name, file in TERRAIN_FILES.items():
-        image = Image.open(terrain / f"{file}.dds").convert("RGB")
-        image = image.resize((TERRAIN_SIZE, TERRAIN_SIZE), Image.Resampling.LANCZOS)
-        image.save(OUT / f"{name}.webp", quality=84, method=6)
+        _write_texture(Image.open(terrain / f"{file}.dds"), name)
+
+    for name, file in FIELD_FILES.items():
+        image = Image.open(terrain / f"{file}.dds")
+        width, height = image.size
+        part = (0, 0, round(width * FIELD_SHARE), round(height * FIELD_SHARE))
+        _write_texture(image.crop(part), name)
+
+
+def _write_texture(image: Image.Image, name: str) -> None:
+    resized = image.convert("RGB").resize((TERRAIN_SIZE, TERRAIN_SIZE), Image.Resampling.LANCZOS)
+    resized.save(OUT / f"{name}.webp", quality=84, method=6)
 
 
 def _template_mask(sprite: Sprite) -> FloatImage:
@@ -669,8 +688,9 @@ def place_farms(
         spot = place_farm(soil, pixel_box(farm, frame_size), grid, taken)
         if spot is not None:
             taken.append(spot)
+            sprite = _field_texture(soil, spot, grid)
             items.append(
-                {"id": farm["id"], "sprite": "farm", "x": spot[0], "y": spot[1], "score": 1.0}
+                {"id": farm["id"], "sprite": sprite, "x": spot[0], "y": spot[1], "score": 1.0}
             )
 
     return items
@@ -693,6 +713,11 @@ def place_farm(soil: FloatImage, box: Box, grid: Grid, taken: list[Point]) -> Po
             best = Match(score, anchor_x, anchor_y)
 
     return None if best is None else (best.x, best.y)
+
+
+def _field_texture(soil: FloatImage, spot: Point, grid: Grid) -> str:
+    redness = _diamond_mean(soil, spot, FARM_TILES / 2 * grid.tile, FARM_TILES / 4 * grid.tile)
+    return "farm_ploughed" if redness is not None and redness > PLOUGHED_REDNESS else "farm"
 
 
 def _overlaps_farm(ground: tuple[float, float], farms: list[tuple[float, float]]) -> bool:

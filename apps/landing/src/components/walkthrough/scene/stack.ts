@@ -182,10 +182,8 @@ const connectorSegments = (plates: readonly Plate[]): number[] => {
   return segments;
 };
 
-export const createStack = (data: TurnData, frame: THREE.Texture, labels: Labels, origin: THREE.Vector3, boardW: number, boardH: number): Stack => {
+export const createStack = (data: TurnData, frame: THREE.Texture, labels: Labels, boardW: number, boardH: number): Stack => {
   const group = new THREE.Group();
-
-  group.position.copy(origin);
 
   const headTexture = createHeadTexture(data);
   const boardSize = new THREE.Vector2(boardW, boardH);

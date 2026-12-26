@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Layout, Placement } from "./layout";
 import { GLSL_OUTPUT_COLOR } from "./shaders";
 import { createSpriteLayer, FOG_GLSL, type Fog, fogUniforms, type FogUniforms, type SpriteLayer, type SpriteMeta } from "./sprites";
-import { createVillagers, type TrackedVillager, type VillagerCheck } from "./villagers";
+import { createVillagers, type VillagerCheck } from "./villagers";
 
 // The world: the recorded frame rebuilt with the game's own art. Terrain uses the
 // game's grass, dirt, forest-floor and farm textures; buildings, trees, mines, animals
@@ -17,7 +17,9 @@ export type WorldTextures = {
   patchy: THREE.Texture;
   dirt: THREE.Texture;
   forest: THREE.Texture;
+  /** Fields: with crops, and ploughed soil before they grow. */
   farm: THREE.Texture;
+  ploughed: THREE.Texture;
   /** The recorded frame's fog of war (scripts/build_walkthrough_sprites.py). */
   visibility: THREE.Texture;
 };
@@ -37,7 +39,6 @@ export type WorldState = {
 export type World = {
   group: THREE.Group;
   update: (time: number, camera: THREE.Camera, s: WorldState) => void;
-  tracked: TrackedVillager[];
   /** Debug read-out of the village economy. */
   villagerCheck: () => VillagerCheck;
 };
@@ -49,7 +50,9 @@ const TERRAIN_SEGMENTS = 140;
 const COVER_COUNT = 140;
 const COVER_ATTEMPTS = 900;
 /** Edge of a farm square, tiles. */
-const FARM_SIZE = 2.9;
+const FARM_SIZE = 3;
+/** Tiles across a field texture. */
+const FIELD_TEXTURE_TILES = 5;
 
 const GHOST_FITS = new THREE.Color("#7dff9a");
 const GHOST_BLOCKED = new THREE.Color("#ff5a4a");
@@ -97,7 +100,7 @@ const terrainMask = (x: number, z: number, buildings: readonly Placement[], tree
   for (const b of buildings) {
     const d = Math.hypot(x - b.x, z - b.z) / (b.size * 0.9);
 
-    dirt = Math.max(dirt, 1 - THREE.MathUtils.smoothstep(d, 0.6, 1.3));
+    dirt = Math.max(dirt, 1 - THREE.MathUtils.smoothstep(d, 0.45, 0.9));
   }
 
   let forest = 0;
@@ -145,7 +148,7 @@ type TerrainUniforms = FogUniforms & {
 };
 
 const createTerrain = (layout: Layout, textures: WorldTextures, fog: Fog): { mesh: THREE.Mesh; uniforms: TerrainUniforms } => {
-  for (const texture of [textures.grass, textures.patchy, textures.dirt, textures.forest, textures.farm]) {
+  for (const texture of [textures.grass, textures.patchy, textures.dirt, textures.forest, textures.farm, textures.ploughed]) {
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
@@ -189,7 +192,7 @@ const createTerrain = (layout: Layout, textures: WorldTextures, fog: Fog): { mes
           float edge = mapEdge(vPos);
           if (edge < 0.002) discard;
           vec3 c = texture2D(uGrass, vUv).rgb;
-          c = mix(c, texture2D(uPatchy, vUv * 0.9).rgb, vMask.z * 0.8);
+          c = mix(c, texture2D(uPatchy, vUv * 0.9).rgb, vMask.z * 0.45);
           c = mix(c, texture2D(uForest, vUv * 1.3).rgb, vMask.y);
           c = mix(c, texture2D(uDirt, vUv * 1.1).rgb, vMask.x);
           // Fog of war, cloud shadows, and the edge darkening into unexplored ground.
@@ -207,11 +210,26 @@ const createTerrain = (layout: Layout, textures: WorldTextures, fog: Fog): { mes
 // why: mergeGeometries returns null when the parts' attributes differ; its type leaves that out.
 const mergeOrNull = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null => mergeGeometries(parts);
 
-/** The game's farm texture on 3x3-tile squares, sharing the terrain's light. */
-const createFarms = (layout: Layout, farmTexture: THREE.Texture, fog: Fog, light: { value: number }): THREE.Mesh | null => {
-  const farmParts = layout.placements
-    .filter((p) => p.kind === "farm")
-    .map((f) => new THREE.PlaneGeometry(FARM_SIZE, FARM_SIZE).rotateX(-Math.PI / 2).translate(f.x, 0.01, f.z));
+/** One field: a square whose crop rows run along the tile edge that rises to the right on screen, as in the game. */
+const fieldGeometry = (farm: Placement, index: number): THREE.BufferGeometry => {
+  const geometry = new THREE.PlaneGeometry(FARM_SIZE, FARM_SIZE).rotateX(-Math.PI / 2).translate(farm.x, 0.01, farm.z);
+  const uv = geometry.getAttribute("uv");
+  // Whole tiles into the texture, so neighbouring fields differ and their rows still line up.
+  const shift = index % (FIELD_TEXTURE_TILES - FARM_SIZE + 1);
+
+  for (let i = 0; i < uv.count; i++) {
+    const along = uv.getY(i) * FARM_SIZE + shift;
+    const across = (1 - uv.getX(i)) * FARM_SIZE + shift;
+
+    uv.setXY(i, along / FIELD_TEXTURE_TILES, across / FIELD_TEXTURE_TILES);
+  }
+
+  return geometry;
+};
+
+/** The given farms with one of the game's field textures, sharing the terrain's light. */
+const createFields = (farms: readonly Placement[], fieldTexture: THREE.Texture, fog: Fog, light: { value: number }): THREE.Mesh | null => {
+  const farmParts = farms.map(fieldGeometry);
 
   if (farmParts.length === 0) {
     return null;
@@ -224,14 +242,13 @@ const createFarms = (layout: Layout, farmTexture: THREE.Texture, fog: Fog, light
   }
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uFarm: { value: farmTexture }, uLight: light, ...fogUniforms(fog) },
+    uniforms: { uFarm: { value: fieldTexture }, uLight: light, ...fogUniforms(fog) },
     vertexShader: /* glsl */ `
-      ${TERRAIN_UV}
       ${FOG_GLSL}
       varying vec2 vUv;
       varying float vFog;
       void main() {
-        vUv = terrainUv(position) * 2.5;
+        vUv = uv;
         vFog = fogAt(position) * clouds(position);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
@@ -324,10 +341,17 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
 
   group.add(terrain.mesh);
 
-  const farms = createFarms(layout, textures.farm, fog, terrain.uniforms.uLight);
+  const farms = layout.placements.filter((p) => p.kind === "farm");
+  const isPloughed = (farm: Placement): boolean => farm.sprite === "farm_ploughed";
+  const fields = [
+    createFields(farms.filter((f) => !isPloughed(f)), textures.farm, fog, terrain.uniforms.uLight),
+    createFields(farms.filter(isPloughed), textures.ploughed, fog, terrain.uniforms.uLight),
+  ];
 
-  if (farms) {
-    group.add(farms);
+  for (const field of fields) {
+    if (field) {
+      group.add(field);
+    }
   }
 
   const sprites = createSpriteLayer(textures.atlas, meta, worldPerPixel, fog);
@@ -378,5 +402,5 @@ export const createWorld = (layout: Layout, textures: WorldTextures, meta: Sprit
     sprites.update(camera, s.light);
   };
 
-  return { group, update, tracked: villagers.tracked, villagerCheck: villagers.check };
+  return { group, update, villagerCheck: villagers.check };
 };

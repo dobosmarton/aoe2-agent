@@ -1,24 +1,23 @@
 import * as THREE from "three";
 
 import turn from "../turn-data.json";
-import { type Board, createBoard } from "./board";
+import { BOARD_W, type Board, createBoard } from "./board";
 import { createCanvas } from "./card";
-import { fadeWindow } from "./easing";
-import { createFlow, createRings, type Flow, type Rings } from "./flow";
+import { createDecide, type Decide } from "./decide";
+import { createFlow, type Flow } from "./flow";
 import { HERO_FADE_END, HERO_FADE_START, type SafeArea, subjectFit } from "./framing";
 import { buildLayout, type GroundPoint, type Layout } from "./layout";
 import { createLabels, type Labels } from "./labels";
 import { setLineResolution } from "./lines";
-import { createMind, MIND, type Mind } from "./mind";
+import { createMind, MIND, type Mind, type VillagePlane } from "./mind";
 import { createOverlays } from "./overlays";
+import { createPortal } from "./portal";
 import { createPost, type Post } from "./post";
 import { applyPose, type CameraPose } from "./rig";
-import { createScreen, type Screen } from "./screen";
 import type { SpriteMeta } from "./sprites";
 import { buildTimeline, createState, readCam, TIMELINE_LENGTH, type Poses, type SceneState } from "./timeline";
-import { createTracking } from "./track";
 import type { TurnData } from "./types";
-import type { TrackedVillager, VillagerCheck } from "./villagers";
+import type { VillagerCheck } from "./villagers";
 import { createWorld, type World, type WorldTextures } from "./world";
 
 export type SceneHandle = {
@@ -54,8 +53,6 @@ type DebugInfo = {
   mindScale: number;
   gameSize: number;
   poses: Poses;
-  /** Ground position and walking state of each followed villager. */
-  followed: [number, number, boolean][];
   villagers: VillagerCheck;
 };
 
@@ -78,8 +75,8 @@ export type DebugStage = HTMLElement & { wtProgress?: number; wtDebug?: DebugHoo
 const GAME_AZ = 45;
 const GAME_EL = 30;
 const GAME_FOV = 8;
-// Distance from the village centre to the glass pane, along the game camera's axis.
-const PANE_DISTANCE = 45;
+// Distance from the village centre to the mind, along the game camera's axis.
+const MIND_DISTANCE = 45;
 // Most pixels a frame renders (device pixels), about 2x of a 1440 x 900 window.
 const PIXEL_BUDGET = 5.2e6;
 // Pixel ratio phones always use, and that other screens fall back to when frames run long.
@@ -111,26 +108,18 @@ const REVEAL_FADE_MS = 600;
 const REVEAL = REVEAL_FADE_MS / 1000 + 0.2;
 // The hero drifts and follows the pointer up to chapter 1, and again from here on, as
 // the last chapter hands back to the hero shot.
-const HERO_RETURN = 8.8;
+const HERO_RETURN = 7.8;
 // The stacked layout frames the narrow shots, and so does a safe area narrower than
 // this many CSS px (phones on their side).
 const NARROW_WIDTH = 544;
-// Half-height (mind units) of the shot that rides along with the action on phones.
-const FOLLOW_SIZE = 5.5;
 const SMALL_SCREEN = "(max-width: 767px)";
-/** Illustrative IDs of the followed villagers; the Track chapter's copy names track_41. */
-const TRACK_IDS = [41, 7, 63, 12, 28, 55, 3, 90, 34];
-/** Followed villagers that walk; the nearest others fill the group. */
-const MAX_WALKERS = 6;
 const INPUTS = ["keydown", "wheel", "touchstart", "pointerdown"] as const;
 const BACKDROP_SIZE = { w: 512, h: 288 };
 
 type Art = { meta: SpriteMeta; world: WorldTextures; frame: THREE.Texture; hud: THREE.Texture };
 
-/** The game camera, the view it renders onto the glass, and its axes. */
+/** The game camera's view and its axes. */
 type GameView = {
-  camera: THREE.OrthographicCamera;
-  target: THREE.WebGLRenderTarget;
   /** Half-height of the recorded frame on the ground plane's screen, in world units. */
   size: number;
   /** The recorded frame's width over its height. */
@@ -169,21 +158,21 @@ const createBackdrop = (): THREE.Texture => {
   const { w, h } = BACKDROP_SIZE;
   const [canvas, g] = createCanvas(w, h);
 
-  g.fillStyle = "#03060e";
+  g.fillStyle = "#00030b";
   g.fillRect(0, 0, w, h);
 
   const glow = g.createRadialGradient(300, 120, 10, 300, 130, 320);
 
-  glow.addColorStop(0, "rgba(38, 70, 140, 0.55)");
-  glow.addColorStop(0.45, "rgba(22, 40, 92, 0.32)");
-  glow.addColorStop(1, "rgba(3, 6, 14, 0)");
+  glow.addColorStop(0, "rgba(0, 56, 135, 0.55)");
+  glow.addColorStop(0.45, "rgba(0, 23, 89, 0.32)");
+  glow.addColorStop(1, "rgba(0, 3, 11, 0)");
   g.fillStyle = glow;
   g.fillRect(0, 0, w, h);
 
   const low = g.createRadialGradient(90, 300, 10, 90, 300, 260);
 
-  low.addColorStop(0, "rgba(70, 30, 140, 0.16)");
-  low.addColorStop(1, "rgba(3, 6, 14, 0)");
+  low.addColorStop(0, "rgba(29, 0, 137, 0.16)");
+  low.addColorStop(1, "rgba(0, 3, 11, 0)");
   g.fillStyle = low;
   g.fillRect(0, 0, w, h);
 
@@ -218,7 +207,7 @@ const loadSpriteMeta = async (url: string): Promise<SpriteMeta> => {
 
 const loadArt = async (assets: string, small: boolean): Promise<Art> => {
   const art = `${assets}/aoe2`;
-  const [meta, atlas, grass, patchy, dirt, forest, farm, visibility, frame, hud] = await Promise.all([
+  const [meta, atlas, grass, patchy, dirt, forest, farm, ploughed, visibility, frame, hud] = await Promise.all([
     loadSpriteMeta(`${art}/sprites.json`),
     // The half-size atlas: the sprite rects are divided by the manifest's size, not the image's.
     loadTexture(`${art}/sprites${small ? "-1024" : ""}.webp`),
@@ -227,16 +216,17 @@ const loadArt = async (assets: string, small: boolean): Promise<Art> => {
     loadTexture(`${art}/dirt.webp`),
     loadTexture(`${art}/forest.webp`),
     loadTexture(`${art}/farm.webp`),
+    loadTexture(`${art}/farm_ploughed.webp`),
     loadTexture(`${art}/visibility.png`),
     loadTexture(`${assets}/frame-${small ? 1024 : 2048}.webp`),
     loadTexture(`${assets}/hud.webp`),
   ]);
 
-  return { meta, world: { atlas, grass, patchy, dirt, forest, farm, visibility }, frame, hud };
+  return { meta, world: { atlas, grass, patchy, dirt, forest, farm, ploughed, visibility }, frame, hud };
 };
 
-/** The renderer, with the textures shown on the glass set up for it. */
-const createRenderer = (screenTextures: readonly THREE.Texture[]): THREE.WebGLRenderer => {
+/** The renderer, with the textures of the captured frame set up for it. */
+const createRenderer = (frameTextures: readonly THREE.Texture[]): THREE.WebGLRenderer => {
   // The default power preference lets dual-GPU laptops stay on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ antialias: false, stencil: false, depth: false });
 
@@ -244,7 +234,7 @@ const createRenderer = (screenTextures: readonly THREE.Texture[]): THREE.WebGLRe
   // Count draw calls over the whole frame (shadow, scene and post passes), not per pass.
   renderer.info.autoReset = false;
 
-  for (const texture of screenTextures) {
+  for (const texture of frameTextures) {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
   }
@@ -263,7 +253,7 @@ const addLights = (scene: THREE.Scene): void => {
   scene.add(new THREE.HemisphereLight("#e2eeff", "#1a2030", 1.2), rim);
 };
 
-const createGameView = (frame: TurnData["frame"], tileWidth: number, small: boolean): GameView => {
+const createGameView = (frame: TurnData["frame"], tileWidth: number): GameView => {
   const aspect = frame.width / frame.height;
   const size = frame.height / 2 / (tileWidth / Math.SQRT2);
   const az = THREE.MathUtils.degToRad(GAME_AZ);
@@ -272,31 +262,21 @@ const createGameView = (frame: TurnData["frame"], tileWidth: number, small: bool
   const right = new THREE.Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
   const up = new THREE.Vector3().crossVectors(axis, right);
 
-  const camera = new THREE.OrthographicCamera(-size * aspect, size * aspect, size, -size, 1, 400);
-
-  camera.position.copy(axis).multiplyScalar(150);
-  camera.lookAt(0, 0, 0);
-
-  const targetWidth = small ? 768 : 1280;
-  const target = new THREE.WebGLRenderTarget(targetWidth, Math.round(targetWidth / aspect), {
-    colorSpace: THREE.SRGBColorSpace,
-    samples: 4,
-  });
-
-  return { camera, target, size, aspect, axis, right, up };
+  return { size, aspect, axis, right, up };
 };
 
-// The pane sits on the game camera's axis, sized to fill that camera's view there,
-// so the village behind lines up with the picture on the glass.
-const createMindRoot = (game: GameView, paneHeight: number): { root: THREE.Group; scale: number } => {
-  const scale = (game.size - PANE_DISTANCE * Math.tan(THREE.MathUtils.degToRad(GAME_FOV / 2))) / (paneHeight / 2);
+// The mind sits on the game camera's axis, turned to it. Its scale makes the frame fill
+// that camera's view there.
+const createMindRoot = ({ size, aspect, axis, right, up }: GameView): { root: THREE.Group; scale: number; village: VillagePlane } => {
+  const frameHalf = BOARD_W / aspect / 2;
+  const scale = (size - MIND_DISTANCE * Math.tan(THREE.MathUtils.degToRad(GAME_FOV / 2))) / frameHalf;
   const root = new THREE.Group();
 
-  root.position.copy(game.axis).multiplyScalar(PANE_DISTANCE);
-  root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(game.right, game.up, game.axis));
+  root.position.copy(axis).multiplyScalar(MIND_DISTANCE);
+  root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, axis));
   root.scale.setScalar(scale);
 
-  return { root, scale };
+  return { root, scale, village: { z: -MIND_DISTANCE / scale, scale: size / frameHalf / scale } };
 };
 
 type SceneParts = {
@@ -305,21 +285,21 @@ type SceneParts = {
   layout: Layout;
   world: World;
   game: GameView;
-  screen: Screen;
-  /** Holds the glass and everything behind it, in the mind's local frame. */
+  /** Holds everything of the mind, in its local frame. */
   mindRoot: THREE.Group;
   /** World units per mind unit. */
   mindScale: number;
   board: Board;
   mind: Mind;
   flow: Flow;
-  /** Holds the three decision loops. */
-  decision: THREE.Group;
-  rings: Rings;
+  /** The policy's dial and the catalog beside it. */
+  decide: Decide;
+  /** What the camera looks at, for parts that wait in the middle of the view. */
+  focus: THREE.Vector3;
 };
 
-/** The village, the glass in front of it and the mind behind the glass. */
-const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string, small: boolean): SceneParts => {
+/** The village and, on the viewer's side of it, the mind. */
+const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string): SceneParts => {
   const scene = new THREE.Scene();
 
   scene.background = createBackdrop();
@@ -332,18 +312,16 @@ const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string, s
   scene.add(world.group);
   addLights(scene);
 
-  const game = createGameView(data.frame, layout.tw, small);
-  const screen = createScreen(art.frame, game.target.texture, game.aspect);
-  const { root: mindRoot, scale: mindScale } = createMindRoot(game, screen.height);
+  const game = createGameView(data.frame, layout.tw);
+  const { root: mindRoot, scale: mindScale, village } = createMindRoot(game);
 
   scene.add(mindRoot);
-  mindRoot.add(screen.group);
 
   const board = createBoard(data, art.frame, art.hud);
 
   mindRoot.add(board.group);
 
-  const mind = createMind(data, board, art.frame, labels, mono);
+  const mind = createMind(data, board, art.frame, labels, mono, village);
 
   mindRoot.add(mind.group);
 
@@ -356,23 +334,18 @@ const assembleScene = (data: TurnData, art: Art, labels: Labels, mono: string, s
   decision.position.copy(MIND.decision);
   mindRoot.add(decision);
 
-  const rings = createRings();
+  const focus = new THREE.Vector3();
+  const decide = createDecide(labels, {
+    toWorld: (local) => decision.localToWorld(local.clone()),
+    factAt: mind.factAt,
+    focus,
+  });
 
-  decision.add(rings.group);
+  decision.add(decide.group);
 
   mindRoot.updateMatrixWorld(true);
 
-  return { scene, camera, layout, world, game, screen, mindRoot, mindScale, board, mind, flow, decision, rings };
-};
-
-// Villagers with the longest walks near the Town Center show the trails best; the
-// nearest others fill the group.
-const pickFollowed = (tracked: readonly TrackedVillager[], tc: GroundPoint): TrackedVillager[] => {
-  const near = (t: TrackedVillager): number => Math.hypot(t.anchor.x - tc.x, t.anchor.z - tc.z);
-  const byDistance = [...tracked].sort((a, b) => near(a) - near(b));
-  const walkers = byDistance.filter((t) => t.route > 2 && near(t) < 11).slice(0, MAX_WALKERS);
-
-  return [...walkers, ...byDistance.filter((t) => !walkers.includes(t))].slice(0, TRACK_IDS.length);
+  return { scene, camera, layout, world, game, mindRoot, mindScale, board, mind, flow, decide, focus };
 };
 
 /** Centre of a group of ground points, and how far the farthest one is from it. */
@@ -396,35 +369,31 @@ type ShotSubjects = {
   game: GameView;
   board: Board;
   inMind: MindPoser;
-  /** The followed villagers. */
-  track: { centre: GroundPoint; size: number };
   /** The three house spots. */
   spots: { centre: GroundPoint; reach: number; green: GroundPoint };
 };
 
-const createWidePoses = ({ layout, game, board, inMind, track, spots }: ShotSubjects): Poses => {
+const createWidePoses = ({ layout, game, board, inMind, spots }: ShotSubjects): Poses => {
   const hudLocal = board.hud.position.clone().add(MIND.slab);
+  const house: CameraPose = { tx: spots.centre.x, ty: 0.6, tz: spots.centre.z, az: GAME_AZ, el: GAME_EL, size: Math.max(6, spots.reach * 1.3), fov: 26 };
 
   return {
-    // World shots stay close to the game's own angle, where its sprites are drawn for.
-    hero: { tx: layout.tc.x * 0.5 + 1.5, ty: 0, tz: layout.tc.z * 0.5 - 1.5, az: 45, el: 30, size: 9.5, fov: 28 },
-    // A little wider than the frame, so the glass shows with the village around it.
+    // World shots keep the game's own angle and only pan and zoom: the sprites are flat
+    // pictures drawn for it, so the ground would turn under them.
+    hero: { tx: layout.tc.x * 0.5 + 1.5, ty: 0, tz: layout.tc.z * 0.5 - 1.5, az: GAME_AZ, el: GAME_EL, size: 9.5, fov: 28 },
+    // Straight on to the frame, and a little wider, so the village shows around it.
     game: { tx: 0, ty: 0, tz: 0, az: GAME_AZ, el: GAME_EL, size: game.size * 1.75, fov: GAME_FOV },
-    capture: inMind(new THREE.Vector3(3, 0, 1), 20, -4, 8.5),
     // The frame and the detector's plates beside it, seen from the front left.
     detect: inMind(MIND.slab.clone().add(new THREE.Vector3(3.5, 2.4, -2)), 22, -5, 9.2),
-    track: { tx: track.centre.x, ty: 0.3, tz: track.centre.z, az: 50, el: 33, size: track.size, fov: 26 },
-    hud: inMind(new THREE.Vector3(hudLocal.x + 1.2, hudLocal.y - 1.4, hudLocal.z + 2), 10, 6, 5.2),
+    hud: inMind(new THREE.Vector3(hudLocal.x + 0.1, hudLocal.y - 0.7, hudLocal.z), 8, 2, 3.7),
     // The frame and the plate the sheets seal into.
-    publish: inMind(MIND.slab.clone().lerp(MIND.plate, 0.55).add(new THREE.Vector3(0, 0.5, 1)), 16, -5, 8.5),
-    // Wide enough for the Perception card on the left and the executor on the right,
-    // with the card clear of the caption.
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(-2.4, -1.5, 0)), 4, 0, 7.8),
-    // The whole loop at once: the glass, the frame, the Perception card and the rings,
-    // with the return rail under them.
-    loop: inMind(new THREE.Vector3(28, -1.8, 3), 8, 6, 27),
-    house: { tx: spots.centre.x, ty: 0.6, tz: spots.centre.z, az: 48, el: 31, size: Math.max(6, spots.reach * 1.3), fov: 26 },
-    verify: { tx: spots.green.x, ty: 1, tz: spots.green.z, az: 52, el: 32, size: 6.5, fov: 26 },
+    publish: inMind(new THREE.Vector3(28.4, 0.6, 4), 12, -5, 9.8),
+    // Nearly straight on: the plate has to be readable.
+    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(0.3, -1, 0)), 4, 0, 6.2),
+    // Where the picked tile opens: the house shot from a little further out.
+    arrive: { ...house, size: house.size * 1.3 },
+    house,
+    verify: { tx: spots.green.x, ty: 1, tz: spots.green.z, az: GAME_AZ, el: GAME_EL, size: 6.5, fov: 26 },
   };
 };
 
@@ -435,10 +404,9 @@ const createNarrowPoses = (wide: Poses, board: Board, inMind: MindPoser): Poses 
 
   return {
     ...wide,
-    capture: inMind(new THREE.Vector3(2.2, 0, 1), 20, -4, 9.6),
-    hud: inMind(new THREE.Vector3(hudLocal.x + 2.4, hudLocal.y - 1.6, hudLocal.z + 2), 10, 6, 7),
+    hud: inMind(new THREE.Vector3(hudLocal.x + 0.1, hudLocal.y - 0.7, hudLocal.z), 8, 2, 3.4),
     publish: inMind(new THREE.Vector3(27, 1.4, 5), 24, -5, 10.2),
-    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(-1.5, -2.2, 0)), 12, 2, 8.6),
+    decide: inMind(MIND.decision.clone().add(new THREE.Vector3(0.3, -1.4, 0)), 4, 0, 5.8),
   };
 };
 
@@ -783,43 +751,6 @@ const createFrameLoop = (stage: HTMLElement, isActive: (now: number) => boolean,
   return { start, wake, dispose };
 };
 
-// Narrow screens: the whole loop is too small to read, so the camera rides along with
-// the action card on its way back to the glass instead.
-const createActionFollow = (
-  actionAt: (travel: number, out: THREE.Vector3) => THREE.Vector3,
-  mindRoot: THREE.Object3D,
-  mindScale: number,
-  start: CameraPose,
-): ((pose: CameraPose, action: SceneState["action"]) => void) => {
-  const cardWorld = new THREE.Vector3();
-  const follow: CameraPose = { ...start };
-
-  return (pose, action) => {
-    if (action.on < 0.001) {
-      return;
-    }
-
-    const weight = action.on * fadeWindow(action.travel, 0, 0.15, 0.8, 1);
-
-    if (weight < 0.001) {
-      return;
-    }
-
-    mindRoot.localToWorld(actionAt(action.travel, cardWorld));
-    follow.tx = cardWorld.x;
-    follow.ty = cardWorld.y;
-    follow.tz = cardWorld.z;
-    follow.az = GAME_AZ + 14;
-    follow.el = GAME_EL + 4;
-    follow.size = FOLLOW_SIZE * mindScale;
-    follow.fov = 30;
-
-    for (const k of ["tx", "ty", "tz", "az", "el", "size", "fov"] as const) {
-      pose[k] += (follow[k] - pose[k]) * weight;
-    }
-  };
-};
-
 type CameraDirector = {
   /** The pose the camera took this frame. */
   pose: Readonly<CameraPose>;
@@ -837,11 +768,9 @@ type DirectorParts = {
   size: Readonly<ViewSize>;
   small: boolean;
   start: CameraPose;
-  /** Bends the pose towards a subject that moves (the action card on narrow screens). */
-  follow: (pose: CameraPose) => void;
 };
 
-const createCameraDirector = ({ camera, state, pointer, framing, size, small, start, follow }: DirectorParts): CameraDirector => {
+const createCameraDirector = ({ camera, state, pointer, framing, size, small, start }: DirectorParts): CameraDirector => {
   const pose: CameraPose = { ...start };
   let debugPose: Partial<CameraPose> | null = null;
 
@@ -856,7 +785,6 @@ const createCameraDirector = ({ camera, state, pointer, framing, size, small, st
     pose.az += held * (Math.sin(time * 0.13) * 0.7 + pointer.sx * (small ? 0 : 1.1));
     pose.el += held * (Math.sin(time * 0.1 + 1.3) * 0.35 + pointer.sy * (small ? 0 : 0.5));
     pose.size *= 1 + hero * Math.sin(time * 0.11) * 0.03;
-    follow(pose);
   };
 
   const place = (time: number, delta: number, progress: number): void => {
@@ -891,7 +819,7 @@ const createCameraDirector = ({ camera, state, pointer, framing, size, small, st
 
 // The 2D overlays read these; write them only when they change.
 const createStageWriter = (stage: HTMLElement): ((state: SceneState) => void) => {
-  const written = { stamp: "", input: "", step: "" };
+  const written = { stamp: "", input: "", dock: "", step: "" };
 
   return (state) => {
     const stamp = state.stamp.on.toFixed(3);
@@ -908,39 +836,19 @@ const createStageWriter = (stage: HTMLElement): ((state: SceneState) => void) =>
       stage.style.setProperty("--wt-input", input);
     }
 
+    const dock = state.act.dock.toFixed(3);
+
+    if (dock !== written.dock) {
+      written.dock = dock;
+      stage.style.setProperty("--wt-keys-in", dock);
+    }
+
     const { keys, click } = state.act;
     const step = String(keys >= 2.5 ? 5 : click > 0.05 ? 4 : state.world.cursor > 0.05 ? 3 : Math.round(keys));
 
     if (step !== written.step) {
       written.step = step;
       stage.dataset.step = step;
-    }
-  };
-};
-
-// The glass shows the game camera's render until the real frame has replaced it.
-// That camera never moves, so 30 updates a second keep the villagers in it smooth.
-const createGlassRenderer = (
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  game: GameView,
-  mindRoot: THREE.Object3D,
-): ((time: number, pane: SceneState["pane"]) => void) => {
-  let liveAt = Number.NEGATIVE_INFINITY;
-
-  return (time, pane) => {
-    const due = pane.on > 0.002 && pane.mix < 0.999 && time - liveAt >= 1 / 31;
-
-    if (due) {
-      liveAt = time;
-
-      const mindWasVisible = mindRoot.visible;
-
-      mindRoot.visible = false;
-      renderer.setRenderTarget(game.target);
-      renderer.render(scene, game.camera);
-      renderer.setRenderTarget(null);
-      mindRoot.visible = mindWasVisible;
     }
   };
 };
@@ -952,20 +860,18 @@ const setPostEffects = (post: Post, pose: CameraPose, state: SceneState, mindVis
 
   post.setMiniature((1 - dim) * THREE.MathUtils.smoothstep(pose.fov, 12, 24) * wide);
 
-  // Only the mind and the marks drawn on the world (track boxes, the footprint, the
+  // Only the mind and the marks drawn on the world (the footprint, the
   // click) are bright enough to bloom; the world on its own never is.
   const click = state.act.click;
-  const bright = mindVisible || state.world.track > 0.005 || state.world.ghost > 0.005 || (click > 0.005 && click < 0.995);
+  const bright = mindVisible || state.world.ghost > 0.005 || (click > 0.005 && click < 0.995);
 
   post.setBloom(bright ? 0.55 + 0.75 * dim : 0);
 };
 
 const isMindVisible = (state: SceneState): boolean =>
-  state.pane.on > 0.002 ||
-  state.slab.on > 0.01 ||
+  state.slab.on > 0.001 ||
   state.card.on > 0.01 ||
   state.decide.on > 0.01 ||
-  state.action.on > 0.001 ||
   state.mind.space > 0.01;
 
 type DebugParts = {
@@ -1029,12 +935,11 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
 
   const labels = createLabels(view);
 
-  const { scene, camera, layout, world, game, screen, mindRoot, mindScale, board, mind, flow, decision, rings } = assembleScene(
+  const { scene, camera, layout, world, game, mindRoot, mindScale, board, mind, flow, decide, focus } = assembleScene(
     data,
     art,
     labels,
     mono,
-    small,
   );
 
   const toWorld = (local: THREE.Vector3): THREE.Vector3 => mindRoot.localToWorld(local.clone());
@@ -1042,17 +947,12 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   const [, , green] = layout.spots;
   const spots = spread(layout.spots);
   const groundPoint = (p: GroundPoint): THREE.Vector3 => new THREE.Vector3(p.x, 0, p.z);
-  const overlays = createOverlays(data, board, decision, labels, {
+  const overlays = createOverlays(data, board, labels, {
     root: scene,
     cursorPath: [groundPoint({ x: green.x + 3, z: green.z + 3 }), ...layout.spots.map(groundPoint)],
     ledgerAt: new THREE.Vector3(green.x, 1.6, green.z),
     green: groundPoint(green),
   });
-
-  const followed = pickFollowed(world.tracked, layout.tc);
-  const tracking = createTracking(followed, TRACK_IDS, labels);
-  const trackSpread = spread(followed.map((t) => t.anchor));
-  const trackSize = THREE.MathUtils.clamp(trackSpread.reach * 0.8, 5.5, 9);
 
   const inMind = createMindPoser(toWorld, mindScale);
   const widePoses = createWidePoses({
@@ -1060,7 +960,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     game,
     board,
     inMind,
-    track: { centre: trackSpread.centre, size: trackSize },
     spots: { ...spots, green },
   });
   const narrowPoses = createNarrowPoses(widePoses, board, inMind);
@@ -1068,8 +967,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   let narrow = false;
   let poses = widePoses;
   const state = createState(poses.hero);
-
-  scene.add(tracking.group);
 
   const scrubber = createScrubber(state, poses, progress);
 
@@ -1098,7 +995,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
   let frames = 0;
   const ghostAt = new THREE.Vector3();
 
-  const followAction = createActionFollow(mind.actionAt, mindRoot, mindScale, widePoses.loop);
   const director = createCameraDirector({
     camera,
     state,
@@ -1107,14 +1003,9 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     size,
     small,
     start: poses.hero,
-    follow: (pose) => {
-      if (narrow) {
-        followAction(pose, state.action);
-      }
-    },
   });
   const writeStage = createStageWriter(stage);
-  const renderGlass = createGlassRenderer(renderer, scene, game, mindRoot);
+  const portal = createPortal(renderer.domElement, decide.tile);
 
   const isActive = (now: number): boolean =>
     scrubber.isSettling() || clock < REVEAL || now - pointer.lastMouse < POINTER_ACTIVE || director.hasDebugPose();
@@ -1125,7 +1016,7 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     overlays.cursorAt(state.world.cursor, ghostAt);
 
     world.update(time, camera, {
-      light: 1 - 0.78 * dim,
+      light: 1 - 0.9 * dim,
       ghost: state.world.ghost,
       ghostX: ghostAt.x,
       ghostZ: ghostAt.z,
@@ -1133,12 +1024,10 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       build: state.world.build,
     });
 
-    tracking.update(state.world.track, time);
-    screen.update(state.pane, time);
     board.update(state);
     mind.update(state, time, size.pointScale / mindScale);
     flow.update(state, size.pointScale);
-    rings.update(state, time);
+    decide.update(state, time);
     overlays.update(state);
     mindRoot.visible = isMindVisible(state);
   };
@@ -1171,12 +1060,13 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
     framing.apply(size.width, size.height);
 
     director.place(time, delta, progress);
+    focus.set(director.pose.tx, director.pose.ty, director.pose.tz);
     updateParts(time);
     writeStage(state);
-    renderGlass(time, state.pane);
     setPostEffects(post, director.pose, state, mindRoot.visible);
     post.render(delta);
     labels.update(camera, size.width, size.height);
+    portal.update(state.action, focus, camera, size.width, size.height);
   };
 
   const loop = createFrameLoop(stage, isActive, render);
@@ -1214,7 +1104,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       mindScale,
       gameSize: game.size,
       poses,
-      followed: followed.map((t) => [t.anchor.x, t.anchor.z, t.walking]),
       villagers: world.villagerCheck(),
     }),
   });
@@ -1240,7 +1129,6 @@ export const mountScene = async ({ view, stage, assets, progress }: MountOptions
       resizeObserver.disconnect();
       stopListening();
       scrubber.dispose();
-      game.target.dispose();
       post.dispose();
       renderer.dispose();
       renderer.domElement.remove();

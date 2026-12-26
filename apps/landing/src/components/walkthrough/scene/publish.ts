@@ -1,19 +1,26 @@
 import * as THREE from "three";
 
 import { categoryColor } from "../categories";
+import { CATALOG, type Fact, TURN_FACTS } from "../chapters";
 import { ACCENT, canvasTexture, createCanvas, createSheet, GOLD, INK, MUTED, roundRectPath, type Sheet } from "./card";
 import { easeInOutCubic, easeOutBack } from "./easing";
+import { fatSegments, lineMaterial, loop } from "./lines";
+import { linkStrength } from "./ruling";
 import type { TurnData, TurnEntity } from "./types";
 
 // Publish: three sheets lift off the frame (the boxes, the track IDs, the HUD readings),
 // shrink and stack into one sealed Perception plate: a glass card that shows the box
-// layout and the readings, stamped with the capture it came from. The plate then rides
-// the FramePipe rail to the decision loops.
+// layout and the readings, stamped with the capture it came from. The plate then glides
+// on to the decision loops.
 
 /** Texture width of the three sheets, px. */
 const SHEET_PX = 1024;
 const PLATE_PX = { w: 1200, h: 720 };
-const PLATE_W = 7.2;
+/** The plate, in mind units. */
+export const PLATE_W = 7.2;
+export const PLATE_H = (PLATE_W * PLATE_PX.h) / PLATE_PX.w;
+/** The plate's readings: the first line's baseline, the line pitch and the label column, px. */
+const READINGS_PX = { top: 156, pitch: 56, left: 536, right: PLATE_PX.w - 48 };
 /** How far each sheet lifts straight off the frame before it flies to the plate. */
 const LIFT = 1.6;
 const LIFT_STEP = 0.5;
@@ -27,8 +34,10 @@ export type PublishState = {
   lift: number;
   /** Shows the plate. */
   seal: number;
-  /** Carries the plate along the rail. */
+  /** Carries the plate to its dock. */
   travel: number;
+  /** Lights the readings that rule actions out (Decide). */
+  filter: number;
   on: number;
 };
 
@@ -37,13 +46,17 @@ export type PublishAnchors = {
   board: THREE.Vector3;
   /** Where the plate seals. */
   plate: THREE.Vector3;
-  rail: THREE.Curve<THREE.Vector3>;
+  way: THREE.Curve<THREE.Vector3>;
 };
 
 export type Publish = {
   group: THREE.Group;
   update: (s: PublishState, at: PublishAnchors) => void;
+  /** Writes the right end of the plate's line for `fact` in world coordinates. */
+  factAt: (fact: Fact, out: THREE.Vector3) => THREE.Vector3;
 };
+
+type Reading = { name: string; value: string; fact?: Fact };
 
 type FlyingSheet = Sheet & { from: THREE.Vector3; targetScale: number };
 
@@ -98,10 +111,24 @@ const drawHudSheet = (values: readonly (string | number)[], w: number, h: number
   return c;
 };
 
-const drawPlate = (data: TurnData, units: readonly TurnEntity[], board: PublishBoard, mono: string): HTMLCanvasElement => {
-  const { w: PW, h: PH } = PLATE_PX;
+const plateReadings = (data: TurnData, tracked: number): Reading[] => {
   const r = data.hud.readings;
-  const captureId = Number(data.frame.run.split("_").pop()) || 1;
+
+  return [
+    { name: "entities", value: `${data.entities.length} boxes`, fact: "entities" },
+    { name: "tracked", value: `${tracked} villagers` },
+    { name: "wood", value: String(r.wood) },
+    { name: "food", value: String(r.food) },
+    { name: "gold · stone", value: `${r.gold} · ${r.stone}` },
+    { name: "population", value: String(r.population), fact: "population" },
+    { name: "idle villagers", value: String(r.idle_count), fact: "idle" },
+    { name: "age", value: String(r.age) },
+    { name: "alarm", value: "none" },
+  ];
+};
+
+const drawPlate = (data: TurnData, readings: readonly Reading[], board: PublishBoard, mono: string): HTMLCanvasElement => {
+  const { w: PW, h: PH } = PLATE_PX;
   const [c, g] = createCanvas(PW, PH);
 
   g.fillStyle = "rgba(5, 10, 24, 0.94)";
@@ -118,13 +145,13 @@ const drawPlate = (data: TurnData, units: readonly TurnEntity[], board: PublishB
   g.font = `400 26px ${mono}`;
   g.fillStyle = MUTED;
   g.textAlign = "right";
-  g.fillText(`capture ${captureId} · frozen`, PW - 48, 76);
+  g.fillText(`capture ${TURN_FACTS.captureId} · frozen`, PW - 48, 76);
   g.textAlign = "left";
 
   // The box layout, as a small map.
   const mx = 48;
-  const my = 112;
-  const mw = 520;
+  const my = 124;
+  const mw = 440;
   const mh = Math.round((mw * board.H) / board.W);
 
   g.fillStyle = "rgba(12, 22, 44, 1)";
@@ -137,37 +164,62 @@ const drawPlate = (data: TurnData, units: readonly TurnEntity[], board: PublishB
     g.strokeRect(mx + e.x * mw, my + e.y * mh, Math.max(3, e.w * mw), Math.max(3, e.h * mh));
   }
 
-  // The readings.
-  const rows: [string, string][] = [
-    ["entities", `${data.entities.length} boxes`],
-    ["tracked", `${units.length} villagers`],
-    ["wood", String(r.wood)],
-    ["food", String(r.food)],
-    ["gold · stone", `${r.gold} · ${r.stone}`],
-    ["population", String(r.population)],
-    ["age", String(r.age)],
-    ["alarm", "none"],
-  ];
+  readings.forEach(({ name, value }, i) => {
+    const y = READINGS_PX.top + i * READINGS_PX.pitch;
 
-  rows.forEach(([k, v], i) => {
-    const y = my + 30 + i * 46;
-
-    g.font = `400 26px ${mono}`;
+    g.font = `400 34px ${mono}`;
     g.fillStyle = MUTED;
-    g.fillText(k, 620, y);
+    g.fillText(name, READINGS_PX.left, y);
 
-    g.font = `600 28px ${mono}`;
+    g.font = `600 36px ${mono}`;
     g.fillStyle = INK;
     g.textAlign = "right";
-    g.fillText(v, PW - 48, y);
+    g.fillText(value, READINGS_PX.right, y);
     g.textAlign = "left";
   });
 
-  g.font = `400 24px ${mono}`;
+  g.font = `400 26px ${mono}`;
   g.fillStyle = MUTED;
-  g.fillText("FramePipe → act loop · deliberate loop", 48, PH - 52);
+  g.fillText("FramePipe → act loop", mx, PH - 100);
+  g.fillText("          → deliberate loop", mx, PH - 60);
 
   return c;
+};
+
+type FactMark = { material: ReturnType<typeof lineMaterial>; ranks: number[] };
+
+/** A plate line's centre height, in the plate's local coordinates. */
+const readingY = (index: number): number => (0.5 - (READINGS_PX.top + index * READINGS_PX.pitch - 12) / PLATE_PX.h) * PLATE_H;
+
+const plateX = (px: number): number => (px / PLATE_PX.w - 0.5) * PLATE_W;
+
+/** A frame round each plate line that rules an action out; it lights with the links to those actions. */
+const createFactMarks = (readings: readonly Reading[], plate: THREE.Object3D): FactMark[] => {
+  const ruledOut = CATALOG.flatMap((entry) => ("ruledOutBy" in entry ? [entry.ruledOutBy] : []));
+  const left = plateX(READINGS_PX.left - 14);
+  const right = plateX(READINGS_PX.right + 14);
+  const half = (READINGS_PX.pitch / 2 / PLATE_PX.h) * PLATE_H * 0.92;
+
+  return readings.flatMap(({ fact }, i) => {
+    if (!fact) {
+      return [];
+    }
+
+    const y = readingY(i);
+    const corners = [
+      new THREE.Vector3(left, y - half, 0.02),
+      new THREE.Vector3(right, y - half, 0.02),
+      new THREE.Vector3(right, y + half, 0.02),
+      new THREE.Vector3(left, y + half, 0.02),
+    ];
+    const material = lineMaterial({ color: new THREE.Color(2.0, 0.75, 0.85), width: 1.5, opacity: 0 });
+    const mark = fatSegments(loop(corners), material);
+
+    mark.renderOrder = 9;
+    plate.add(mark);
+
+    return [{ material, ranks: ruledOut.flatMap((name, rank) => (name === fact ? [rank] : [])) }];
+  });
 };
 
 export const createPublish = (data: TurnData, mono: string, board: PublishBoard): Publish => {
@@ -204,10 +256,19 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
     group.add(s.mesh);
   }
 
-  const plate = createSheet(canvasTexture(drawPlate(data, units, board, mono)), PLATE_W, (PLATE_W * PLATE_PX.h) / PLATE_PX.w);
+  const readings = plateReadings(data, units.length);
+  const plate = createSheet(canvasTexture(drawPlate(data, readings, board, mono)), PLATE_W, PLATE_H);
 
   plate.mesh.renderOrder = 8;
   group.add(plate.mesh);
+
+  const factMarks = createFactMarks(readings, plate.mesh);
+
+  const factAt = (fact: Fact, out: THREE.Vector3): THREE.Vector3 => {
+    const index = readings.findIndex((reading) => reading.fact === fact);
+
+    return plate.mesh.localToWorld(out.set(plateX(READINGS_PX.right + 14), readingY(index), 0.02));
+  };
 
   const start = new THREE.Vector3();
   const lifted = new THREE.Vector3();
@@ -235,19 +296,22 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
 
   const updatePlate = (s: PublishState, at: PublishAnchors): void => {
     const seal = THREE.MathUtils.clamp(s.seal, 0, 1);
-    const travel = easeInOutCubic(s.travel);
 
-    if (travel > 0) {
-      at.rail.getPointAt(travel, plate.mesh.position);
+    if (s.travel > 0) {
+      at.way.getPointAt(s.travel, plate.mesh.position);
     } else {
       plate.mesh.position.copy(at.plate);
     }
 
-    plate.mesh.scale.setScalar((0.82 + 0.18 * easeOutBack(seal)) * (1 - 0.3 * travel));
+    plate.mesh.scale.setScalar(0.82 + 0.18 * easeOutBack(seal));
     plate.uniforms.uOpacity.value = s.on * THREE.MathUtils.smoothstep(seal, 0, 0.4);
     // A flash on the rim as it seals.
     plate.uniforms.uGlow.value = 1 + 0.8 * Math.max(0, 1 - Math.abs(seal - 0.5) * 3);
     plate.mesh.visible = seal > 0.001;
+
+    for (const { material, ranks } of factMarks) {
+      material.opacity = s.on * Math.max(...ranks.map((rank) => linkStrength(s.filter, rank)));
+    }
   };
 
   const update = (s: PublishState, at: PublishAnchors): void => {
@@ -256,5 +320,5 @@ export const createPublish = (data: TurnData, mono: string, board: PublishBoard)
     updatePlate(s, at);
   };
 
-  return { group, update };
+  return { group, update, factAt };
 };

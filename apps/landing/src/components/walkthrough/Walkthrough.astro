@@ -9,7 +9,7 @@
 import { ArrowRight } from "lucide-react";
 
 import { DOCS_HOME } from "@/lib/taxonomy";
-import { ACTION_INPUT, CHAPTERS } from "./chapters";
+import { ACTION_INPUT, CHAPTERS, TURN_FACTS } from "./chapters";
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 ---
@@ -29,9 +29,16 @@ const pad = (n: number): string => String(n).padStart(2, "0");
     <div class="wt-shade" aria-hidden="true"></div>
 
     <div class="wt-hud" aria-hidden="true">
-      <p class="wt-stamp">capture 3024 × 1672 · every 0.1 s · same bytes for detector and OCR</p>
-      <ol class="wt-keys">
-        {ACTION_INPUT.map((key, i) => <li data-key={i}>{key.length === 1 ? <kbd>{key}</kbd> : <span>{key}</span>}</li>)}
+      <p class="wt-stamp">capture {TURN_FACTS.captureId} · {TURN_FACTS.frameSize}</p>
+      <ol class="wt-keys" data-wt-keys>
+        {
+          ACTION_INPUT.map(({ key, does }) => (
+            <li>
+              <kbd>{key}</kbd>
+              <span>{does}</span>
+            </li>
+          ))
+        }
       </ol>
     </div>
 
@@ -53,8 +60,8 @@ const pad = (n: number): string => String(n).padStart(2, "0");
         <span data-wt-num>01</span> / {pad(CHAPTERS.length)} · <span data-wt-name>{CHAPTERS[0].name}</span>
       </p>
       <p class="wt-note">
-        One recorded frame, rebuilt with the game's own sprites. Frame, boxes and HUD values are real; track IDs, goals
-        and placement spots are illustrative.
+        One recorded frame, rebuilt with the game's own sprites. Frame, boxes, HUD values and policy scores are real;
+        track IDs, goals and placement spots are illustrative.
       </p>
     </nav>
   </div>
@@ -144,11 +151,15 @@ const pad = (n: number): string => String(n).padStart(2, "0");
   /** The note on what is real shows until this scroll position (timeline units): chapter 1. */
   const NOTE_UNTIL = 2;
 
+  /** The key presses come out this far below the middle of the safe area, where the picked tile opens, CSS px. */
+  const KEYS_BELOW_TILE = 28;
+
   type SafeLayout = { safe: SafeArea; hero: SafeArea; stacked: boolean };
 
   const root = document.getElementById("walkthrough");
   const stage = root?.querySelector<HTMLElement>("[data-wt-stage]");
   const view = root?.querySelector<HTMLElement>("[data-wt-view]");
+  const keys = root?.querySelector<HTMLElement>("[data-wt-keys]");
   const articles = [...(root?.querySelectorAll<HTMLElement>("[data-wt-chapter]") ?? [])];
   const cards = articles.map((a) => a.querySelector<HTMLElement>(".wt-card"));
   const railLinks = [...(root?.querySelectorAll<HTMLAnchorElement>("[data-wt-rail]") ?? [])];
@@ -225,6 +236,8 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 
     stage?.style.setProperty("--wt-cx", `${(safe.left + safe.right) / 2}px`);
     stage?.style.setProperty("--wt-safe-bottom", `${safe.bottom}px`);
+    // The picked tile opens in the middle of the safe area; the key strip starts there.
+    stage?.style.setProperty("--wt-keys-from", `${(safe.top + safe.bottom) / 2 + KEYS_BELOW_TILE - (keys?.offsetTop ?? 0)}px`);
 
     // The poster is the hero still, framed on the whole view; place and scale it the
     // way the scene frames its first shot, so the crossfade does not jump.

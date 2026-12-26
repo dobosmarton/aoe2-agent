@@ -1130,6 +1130,16 @@
   height: 100% !important;
 }
 
+/* Act: the edge of the picked tile as it opens into the village (scene/portal.ts). */
+.wt-portal {
+  position: absolute;
+  border: 1px solid #7be0a3;
+  background: rgb(31 70 140 / var(--wt-fill, 0));
+  box-shadow: 0 0 28px rgb(59 130 246 / 0.65);
+  opacity: 0;
+  pointer-events: none;
+}
+
 .wt-poster {
   position: absolute;
   inset: 0;
@@ -1216,6 +1226,10 @@
   top: calc(var(--wt-safe-bottom, 100%) - 3.25rem);
 }
 
+.wt-keys {
+  top: calc(var(--wt-safe-bottom, 100%) - 4.25rem);
+}
+
 @media (width >= 64rem), (orientation: landscape) and (width >= 40rem) {
   .wt-stamp,
   .wt-keys {
@@ -1237,31 +1251,49 @@
   opacity: var(--wt-stamp, 0);
 }
 
+/* The key presses come out below the picked tile as it opens, then slide down to here. */
 .wt-keys {
-  translate: -50% 0;
+  translate: -50% calc((1 - var(--wt-keys-in, 1)) * var(--wt-keys-from, 0px));
   display: flex;
   gap: 0.4rem;
   list-style: none;
+  letter-spacing: 0;
   opacity: var(--wt-input, 0);
 }
 
 .wt-keys li {
   display: grid;
+  grid-template-rows: auto auto;
+  justify-items: center;
+  gap: 0.35rem;
+  min-width: 4.2rem;
+  color: hsl(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+.wt-keys kbd {
+  display: grid;
   place-items: center;
   min-width: 2.1rem;
   height: 2.1rem;
   padding-inline: 0.55rem;
-  border: 1px solid hsl(var(--foreground) / 0.18);
+  border: 1px solid hsl(var(--foreground) / 0.3);
   border-bottom-width: 3px;
   border-radius: 0.35rem;
-  background: rgb(2 5 12 / 0.75);
-  color: hsl(var(--muted-foreground));
-  transition: all 160ms ease;
-}
-
-.wt-keys kbd {
+  background: rgb(2 5 12 / 0.88);
   font-family: var(--font-mono);
   font-size: 13px;
+  transition:
+    translate 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.wt-keys span {
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.2rem;
+  background: rgb(2 5 12 / 0.7);
+  font-size: 10.5px;
 }
 
 .wt-stage[data-step="1"] .wt-keys li:nth-child(-n + 1),
@@ -1269,14 +1301,17 @@
 .wt-stage[data-step="3"] .wt-keys li:nth-child(-n + 3),
 .wt-stage[data-step="4"] .wt-keys li:nth-child(-n + 4),
 .wt-stage[data-step="5"] .wt-keys li {
-  border-color: hsl(var(--accent-foreground) / 0.8);
-  border-bottom-width: 1px;
-  translate: 0 2px;
   color: hsl(var(--foreground));
-  background: hsl(var(--accent-foreground) / 0.18);
+
+  kbd {
+    border-color: hsl(var(--accent-foreground) / 0.8);
+    border-bottom-width: 1px;
+    translate: 0 2px;
+    background: color-mix(in oklab, hsl(var(--accent-foreground)) 28%, rgb(2 5 12));
+  }
 }
 
-/* Chapter progress: eight ticks, the current chapter, and what is real. */
+/* Chapter progress: one tick each, the current chapter, and what is real. */
 .wt-progress {
   position: absolute;
   left: max(1rem, calc((100vw - 72rem) / 2 + 1rem));
@@ -1910,76 +1945,6 @@
   text-align: right;
 }
 
-/* Track: the ID over each villager's box. */
-.wt3d-tag {
-  padding: 1px 6px;
-  border: 1px solid rgb(124 196 255 / 0.7);
-  border-radius: 3px;
-  background: rgb(2 6 16 / 0.85);
-  color: #a8d8ff;
-  font-size: 11.5px;
-}
-
-/* Act: the rails' names, and the first key presses landing on the glass. */
-.wt3d-rail {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8fb8ea;
-}
-
-.wt3d-keyseq {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  border: 1px solid rgb(124 196 255 / 0.55);
-  border-radius: 6px;
-  background: rgb(2 6 16 / 0.9);
-  box-shadow: 0 0 28px -8px rgb(59 130 246 / 0.7);
-  font-size: 12px;
-  color: #9fb6d8;
-}
-
-.wt3d-keyseq-step {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  transition: color 120ms;
-}
-
-.wt3d-keyseq kbd {
-  display: grid;
-  place-items: center;
-  min-width: 1.75rem;
-  height: 1.75rem;
-  border: 1px solid rgb(124 196 255 / 0.75);
-  border-bottom-width: 3px;
-  border-radius: 0.3rem;
-  background: rgb(4 10 24 / 0.95);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: #e6f0ff;
-  transition:
-    translate 90ms,
-    border-bottom-width 90ms,
-    background-color 90ms;
-}
-
-.wt3d-keyseq-step.is-down {
-  color: #e6f0ff;
-}
-
-.wt3d-keyseq-step.is-down kbd {
-  border-bottom-width: 1px;
-  translate: 0 2px;
-  background: rgb(37 99 235 / 0.4);
-}
-
-.wt3d-keyseq-arrow {
-  color: #5b7bb0;
-}
-
 /* Detect: the name of each plate in the detector stack. */
 .wt3d-layer {
   font-size: 11.5px;
@@ -2046,13 +2011,7 @@
   gap: 4px;
 }
 
-.wt3d-goals ol {
-  list-style: decimal inside;
-  white-space: normal;
-  max-width: 13rem;
-}
-
-/* Decide: the three roles. */
+/* Decide: the policy above its dial, and the two LLMs that are not part of this turn. */
 .wt3d-role {
   display: grid;
   justify-items: center;
@@ -2071,26 +2030,69 @@
   color: #7cc4ff;
 }
 
-.wt3d-role-when {
-  max-width: 11rem;
-  white-space: normal;
+.wt3d-status {
+  padding: 6px 12px 7px;
+  border: 1px solid rgb(124 196 255 / 0.25);
+  border-radius: 5px;
+  background: rgb(4 9 20 / 0.92);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wt3d-status i {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 11px;
   color: #8a9ab3;
 }
 
-.wt3d-role.is-idle .wt3d-role-model {
-  color: #8a9ab3;
+.wt3d-status.is-goal {
+  border-color: rgb(255 209 102 / 0.5);
 }
 
-/* Decide: the action catalog. */
+.wt3d-status.is-goal p + p {
+  color: #ffd98a;
+}
+
+/* Decide: what the dial reads, and the mark it has to pass. */
+.wt3d-reading {
+  display: grid;
+  justify-items: center;
+  font-size: 11.5px;
+  color: #9fb6d8;
+}
+
+.wt3d-reading b {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #e6f0ff;
+}
+
+.wt3d-limit {
+  font-size: 11px;
+  color: #ffd98a;
+}
+
+/* Decide: the action catalog. `--wt-p` is the policy's probability, drawn as a bar. */
+.wt3d-catalog-title {
+  min-width: 17.5rem;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8fb8ea;
+}
+
 .wt3d-action {
   display: flex;
   justify-content: space-between;
   gap: 14px;
-  width: 16.5rem;
+  width: 17.5rem;
   padding: 6px 10px;
   border: 1px solid rgb(124 196 255 / 0.32);
   border-radius: 4px;
-  background: rgb(4 9 20 / 0.9);
+  background: linear-gradient(rgb(59 130 246 / 0.42) 0 0) no-repeat 0 0 / calc(var(--wt-p, 0) * 100%) 100% rgb(4 9 20 / 0.94);
   font-size: 12.5px;
   transition:
     border-color 200ms,
@@ -2099,7 +2101,7 @@
 }
 
 .wt3d-action span {
-  color: #8a9ab3;
+  color: #a9bad3;
   font-size: 11px;
 }
 
@@ -2114,10 +2116,31 @@
   color: #ff8a9b;
 }
 
+.wt3d-action.is-pick {
+  z-index: 1;
+}
+
 .wt3d-action.is-chosen {
   border-color: #7cc4ff;
-  background: rgb(37 99 235 / 0.38);
+  background-color: rgb(10 26 64);
   box-shadow: 0 0 28px rgb(59 130 246 / 0.65);
+}
+
+/* Act: the actor found the picked action still possible on the newest frame. */
+.wt3d-action.is-checked {
+  border-color: #7be0a3;
+}
+
+.wt3d-action.is-checked span {
+  color: #7be0a3;
+}
+
+/* The tile opens into the village: .wt-portal is its face and edge now. */
+.wt3d-action.is-open {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  transition: none;
 }
 
 /* Act: the game's cursor; its tip sits on the point it hovers. */
@@ -2137,13 +2160,45 @@
   scale: 0.82;
 }
 
+/* The value chips stand as close as the fields they read. */
+@media (width < 90rem) {
+  .wt3d-chip {
+    min-width: 0;
+    padding-inline: 7px;
+  }
+
+  .wt3d-chip span {
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* Minor leaders need clear space between the things they join, and the value chips stand
+   closer together. */
+@media (width < 72rem) {
+  .wt3d-chip {
+    min-width: 0;
+    padding: 2px 5px;
+  }
+
+  .wt3d-chip span {
+    display: none;
+  }
+
+  .wt3d-chip b {
+    font-size: 12px;
+  }
+
+  .wt-leaders .is-minor {
+    display: none;
+  }
+}
+
 /* Stacked layouts and short landscape screens: fewer and smaller labels, so the small
    view stays readable. */
 @media (width < 64rem) and (orientation: portrait), (width < 40rem), (height < 32rem) {
   .wt3d.is-minor,
-  .wt3d-layer i,
-  .wt3d-role-when,
-  .wt3d-goals {
+  .wt3d-layer i {
     display: none;
   }
 
@@ -2161,36 +2216,61 @@
     font-size: 10px;
   }
 
-  .wt3d-action {
-    width: 10.5rem;
-    padding: 2px 6px;
+  .wt3d-action,
+  .wt3d-catalog-title {
+    width: 13.75rem;
+    min-width: 0;
     font-size: 10px;
+  }
+
+  .wt3d-action {
+    gap: 6px;
+    padding: 3px 6px;
     line-height: 1.25;
   }
 
   .wt3d-action span {
-    display: none;
+    font-size: 9.5px;
+  }
+
+  .wt3d-reading {
+    font-size: 9.5px;
+  }
+
+  .wt3d-reading b {
+    font-size: 20px;
+  }
+
+  .wt3d-limit {
+    font-size: 9.5px;
+  }
+
+  .wt-keys {
+    gap: 0.15rem;
+  }
+
+  .wt-keys li {
+    min-width: 3.9rem;
+  }
+
+  .wt-keys span {
+    padding-inline: 0.2rem;
+    font-size: 9.5px;
   }
 
   .wt3d-count b {
     font-size: 20px;
   }
 
-  .wt3d-chip {
-    min-width: 0;
-    padding: 2px 5px;
-  }
-
-  .wt3d-chip span {
-    display: none;
-  }
-
-  .wt3d-chip b {
-    font-size: 12px;
-  }
-
   .wt3d-count span {
     display: none;
+  }
+}
+
+/* Phones on their side: the whole catalog has to fit under the plate. */
+@media (height < 32rem) {
+  .wt3d-action {
+    padding-block: 1px;
   }
 }
 

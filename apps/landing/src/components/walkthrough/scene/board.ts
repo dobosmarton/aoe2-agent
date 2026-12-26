@@ -9,8 +9,8 @@ import type { SceneState } from "./timeline";
 import type { TurnData, TurnEntity } from "./types";
 
 // The board: the captured frame as a plane in the XY plane (normal +Z), with the
-// detections raised from it as glowing wireframe volumes, the HUD strip as its own
-// layer. One board unit is 1/16 of the frame width.
+// detections raised from it as glowing wireframe volumes and the OCR fields outlined on
+// its resource bar. One board unit is 1/16 of the frame width.
 
 export const BOARD_W = 16;
 
@@ -31,36 +31,40 @@ export type Board = {
   landedCount: () => number;
   /** Centre of the top edge of each OCR field, in the HUD layer's coordinates. */
   fieldCenters: Record<string, THREE.Vector3>;
-  /** The HUD strip as its own layer, lifting off the frame. */
+  /** The resource bar's OCR fields; its origin is the middle of the bar. */
   hud: THREE.Group;
   hudSize: THREE.Vector2;
 };
 
 type FrameUniforms = {
   uMap: { value: THREE.Texture };
-  uScan: { value: number };
-  uScanOn: { value: number };
+  /** The village turns into the frame, from the middle outwards, 0..1. */
+  uReveal: { value: number };
   uDim: { value: number };
-  uFlash: { value: number };
-  uGrid: { value: number };
-  uHudHole: { value: number };
+  uHud: { value: THREE.Texture };
+  uHudFocus: { value: number };
   uHudRect: { value: THREE.Vector4 };
+  /** The frame's size in board units. */
+  uSize: { value: THREE.Vector2 };
 };
 
 type HudLayer = {
   group: THREE.Group;
-  material: THREE.MeshBasicMaterial;
-  fields: LineSegments2;
+  fields: LineSegments2[];
   fieldCenters: Record<string, THREE.Vector3>;
   size: THREE.Vector2;
 };
 
+/** How far field `i` is read, 0..1: the fields go one after the other, left to right. */
+export const fieldRead = (values: number, i: number): number => THREE.MathUtils.clamp(values * 1.8 - i * 0.14, 0, 1);
+
 type ToBoard = (nx: number, ny: number) => THREE.Vector2;
 
-/** The captured frame: scan line, detector grid, the HUD's hole and the dimming behind the loops. */
+/** The captured frame: how it comes out of the village, the light on the resource bar and the dimming behind the loops. */
 const createFramePlane = (
   data: TurnData,
   frameTexture: THREE.Texture,
+  hudTexture: THREE.Texture,
   size: THREE.Vector2,
 ): { mesh: THREE.Mesh; uniforms: FrameUniforms } => {
   const hudRect = new THREE.Vector4(
@@ -71,57 +75,59 @@ const createFramePlane = (
   );
   const uniforms: FrameUniforms = {
     uMap: { value: frameTexture },
-    uScan: { value: 1 },
-    uScanOn: { value: 0 },
+    uReveal: { value: 0 },
     uDim: { value: 0 },
-    uFlash: { value: 0 },
-    uGrid: { value: 0 },
-    uHudHole: { value: 0 },
+    uHud: { value: hudTexture },
+    uHudFocus: { value: 0 },
     uHudRect: { value: hudRect },
+    uSize: { value: size },
   };
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(size.x, size.y),
     new THREE.ShaderMaterial({
       uniforms,
+      transparent: true,
+      // It starts in the middle of the village, and nothing there may cut through it.
+      depthFunc: THREE.AlwaysDepth,
       vertexShader: GLSL_UV_VERTEX,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uMap;
-        uniform float uScan, uScanOn, uDim, uFlash, uGrid, uHudHole;
+        uniform sampler2D uMap, uHud;
+        uniform float uReveal, uDim, uHudFocus;
         uniform vec4 uHudRect;
+        uniform vec2 uSize;
         varying vec2 vUv;
         void main() {
           vec3 c = texture2D(uMap, vUv).rgb;
-          // Scan line, top to bottom: rows above it are captured, rows below wait dimmed.
-          float edge = 1.0 - uScan;
-          float captured = step(edge, vUv.y);
-          c *= mix(1.0, mix(0.28, 1.0, captured), uScanOn);
-          float line = exp(-pow((vUv.y - edge) * 140.0, 2.0));
-          c += vec3(0.45, 0.7, 1.6) * line * uScanOn * 1.6;
-          // Detector grid while capturing.
-          vec2 cell = abs(fract(vUv * vec2(42.0, 23.2)) - 0.5);
-          float grid = 1.0 - smoothstep(0.0, 0.035, 0.5 - max(cell.x, cell.y));
-          c += vec3(0.25, 0.45, 1.0) * grid * uGrid * 0.22 * captured;
-          // The resource bar leaves a dark hole when it lifts off.
+          // The resource bar: its full-resolution crop in place, the light falling off softly around it.
           vec2 inHud = step(uHudRect.xy, vUv) * step(vUv, uHudRect.zw);
-          c *= 1.0 - inHud.x * inHud.y * uHudHole * 0.85;
+          vec3 bar = texture2D(uHud, (vUv - uHudRect.xy) / (uHudRect.zw - uHudRect.xy)).rgb;
+          c = mix(c, bar, inHud.x * inHud.y * uHudFocus);
+          vec2 beyond = max(vec2(vUv.x - uHudRect.z, uHudRect.y - vUv.y) * uSize, 0.0);
+          c *= mix(1.0, mix(1.0, 0.3, smoothstep(0.0, 1.6, length(beyond))), uHudFocus);
           // Dimmed, cooled frame behind the decision loops.
           float lum = dot(c, vec3(0.299, 0.587, 0.114));
           c = mix(c, vec3(lum) * vec3(0.5, 0.62, 0.95), uDim * 0.75) * (1.0 - uDim * 0.55);
-          c += vec3(0.6, 0.75, 1.0) * uFlash * 0.5;
           // Soft edge, so the plane does not end on a hard line.
           vec2 e = smoothstep(vec2(0.0), vec2(0.012, 0.02), vUv) * smoothstep(vec2(0.0), vec2(0.012, 0.02), 1.0 - vUv);
-          gl_FragColor = vec4(c * (0.35 + 0.65 * e.x * e.y), 1.0);
+          // A wide, soft front: no edge of it ever shows.
+          float reach = length((vUv - 0.5) * vec2(1.0, 0.8)) / 0.65;
+          float shown = smoothstep(0.0, 1.0, uReveal * 2.0 - reach);
+          gl_FragColor = vec4(c * (0.35 + 0.65 * e.x * e.y), shown);
+          if (gl_FragColor.a < 0.003) discard;
           ${GLSL_OUTPUT_COLOR}
         }
       `,
     }),
   );
 
+  // Over the village's sprites, under everything drawn on the frame.
+  mesh.renderOrder = 2;
+
   return { mesh, uniforms };
 };
 
-/** The HUD strip as a plane of its own, with the OCR field rectangles in the overlay's gold. */
-const createHudLayer = (data: TurnData, hudTexture: THREE.Texture, toBoard: ToBoard, size: THREE.Vector2): HudLayer => {
+/** The OCR fields on the resource bar, outlined in the overlay's gold, each lit as it is read. */
+const createHudLayer = (data: TurnData, toBoard: ToBoard, size: THREE.Vector2): HudLayer => {
   const hudW = ((HUD_STRIP.x1 - HUD_STRIP.x0) / data.frame.width) * size.x;
   const hudH = ((HUD_STRIP.y1 - HUD_STRIP.y0) / data.frame.height) * size.y;
   const hudBase = toBoard(
@@ -129,28 +135,23 @@ const createHudLayer = (data: TurnData, hudTexture: THREE.Texture, toBoard: ToBo
     (HUD_STRIP.y0 + HUD_STRIP.y1) / 2 / data.frame.height,
   );
   const group = new THREE.Group();
-  const material = new THREE.MeshBasicMaterial({ map: hudTexture, transparent: true, opacity: 0 });
-
-  group.add(new THREE.Mesh(new THREE.PlaneGeometry(hudW, hudH), material));
-
   const fieldCenters: Record<string, THREE.Vector3> = {};
-  const fieldPoints: number[] = [];
+  const fields: LineSegments2[] = [];
 
   for (const [name, rect] of Object.entries(data.hud.fields)) {
     const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = rect;
     const a = toBoard(x0, y0).sub(hudBase);
     const b = toBoard(x1, y1).sub(hudBase);
+    const corners = [a, new THREE.Vector2(b.x, a.y), b, new THREE.Vector2(a.x, b.y)].map((v) => new THREE.Vector3(v.x, v.y, 0.01));
 
-    fieldPoints.push(...loop([a, new THREE.Vector2(b.x, a.y), b, new THREE.Vector2(a.x, b.y)].map((v) => new THREE.Vector3(v.x, v.y, 0.01))));
+    fields.push(fatSegments(loop(corners), { color: new THREE.Color(1, 0.8, 0.16), width: 1.5, opacity: 0 }));
     fieldCenters[name] = new THREE.Vector3((a.x + b.x) / 2, Math.max(a.y, b.y), 0.05);
   }
 
-  const fields = fatSegments(fieldPoints, { color: new THREE.Color(2.2, 1.75, 0.25), width: 1.75, opacity: 0 });
-
-  group.add(fields);
+  group.add(...fields);
   group.position.set(hudBase.x, hudBase.y, 0.02);
 
-  return { group, material, fields, fieldCenters, size: new THREE.Vector2(hudW, hudH) };
+  return { group, fields, fieldCenters, size: new THREE.Vector2(hudW, hudH) };
 };
 
 export const createBoard = (data: TurnData, frameTexture: THREE.Texture, hudTexture: THREE.Texture): Board => {
@@ -161,7 +162,7 @@ export const createBoard = (data: TurnData, frameTexture: THREE.Texture, hudText
 
   const toBoard: ToBoard = (nx, ny) => new THREE.Vector2((nx - 0.5) * W, (0.5 - ny) * H);
 
-  const frame = createFramePlane(data, frameTexture, size);
+  const frame = createFramePlane(data, frameTexture, hudTexture, size);
 
   group.add(frame.mesh);
 
@@ -185,7 +186,6 @@ export const createBoard = (data: TurnData, frameTexture: THREE.Texture, hudText
       h: e.h,
       color: new THREE.Color(categoryColor(e.cat)),
       delay: delays.get(e) ?? 0,
-      unit: e.cat === "unit",
     })),
     size,
   );
@@ -206,31 +206,23 @@ export const createBoard = (data: TurnData, frameTexture: THREE.Texture, hudText
     return out.set(c.x, c.y, 0.05 + (1 - landed(e)) * 0.5);
   };
 
-  const hud = createHudLayer(data, hudTexture, toBoard, size);
+  const hud = createHudLayer(data, toBoard, size);
 
   group.add(hud.group);
 
   const update = (S: SceneState): void => {
-    frame.uniforms.uScan.value = S.frame.scan;
-    frame.uniforms.uScanOn.value = S.frame.scanOn;
+    frame.uniforms.uReveal.value = S.slab.on;
     frame.uniforms.uDim.value = S.frame.dim;
-    frame.uniforms.uFlash.value = S.frame.flash;
-    frame.uniforms.uGrid.value = S.frame.grid;
-    frame.uniforms.uHudHole.value = S.frame.hudHole;
+    frame.uniforms.uHudFocus.value = S.hud.focus;
 
     boxes.uniforms.uLand.value = S.boxes.rise;
     boxes.uniforms.uAlpha.value = S.boxes.alpha;
-    boxes.uniforms.uFocus.value = S.boxes.track;
     boxes.mesh.visible = S.boxes.alpha > 0.001 && S.boxes.rise > 0.001;
 
-    const lift = S.hud.lift;
-
-    hud.group.position.z = 0.02 + lift * 1.5;
-    hud.group.scale.setScalar(1 + lift * 0.35);
-    hud.material.opacity = Math.min(1, lift * 4);
-    hud.group.visible = lift > 0.001;
-    hud.fields.material.opacity = S.hud.fields;
-    hud.fields.visible = S.hud.fields > 0.001;
+    hud.group.visible = S.hud.fields > 0.001;
+    hud.fields.forEach((field, i) => {
+      field.material.opacity = S.hud.fields * Math.min(1, fieldRead(S.hud.values, i) * 3);
+    });
   };
 
   return { group, W, H, update, toBoard, entityTop, landedCount, fieldCenters: hud.fieldCenters, hud: hud.group, hudSize: hud.size };

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { GLSL_OUTPUT_COLOR, GLSL_UV_VERTEX } from "./shaders";
 
 // Glass cards drawn on a 2D canvas and shown on a plane in the scene: the Perception
-// plate, the sheets that seal into it and the action card.
+// plate and the sheets that seal into it.
 
 export const ACCENT = "#7cc4ff";
 export const MUTED = "#8a9ab3";

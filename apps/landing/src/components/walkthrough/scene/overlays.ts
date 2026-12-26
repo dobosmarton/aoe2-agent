@@ -1,16 +1,15 @@
 import * as THREE from "three";
 
-import { CATALOG, ROLES } from "../chapters";
-import type { Board } from "./board";
-import { RING_X } from "./flow";
+import { type Board, fieldRead } from "./board";
 import { easeOutCubic } from "./easing";
-import { childOf, el, type Label, type Labels } from "./labels";
+import { childOf, el, type Labels } from "./labels";
 import { fatSegments, lineMaterial, loop } from "./lines";
 import type { SceneState } from "./timeline";
 import type { TurnData, TurnEntity } from "./types";
 
-// Everything written in the scene (screen-space labels, labels.ts) and the marks the
-// Act chapter draws on the ground: the house's footprint and the click.
+// The text of the Detect, Read the HUD, Act and Verify chapters (screen-space labels,
+// labels.ts; Decide has its own in decide.ts), and the marks the Act chapter draws on
+// the ground: the house's footprint and the click.
 
 // Labelled entities: one or two of each kind, so the labels spread over the frame.
 const LABEL_CLASSES = ["town_center", "mill", "house", "farm", "tree", "gold_mine", "stone_mine", "deer", "villager", "villager"];
@@ -43,16 +42,6 @@ export type Overlays = {
   cursorAt: (t: number, out: THREE.Vector3) => THREE.Vector3;
   /** Narrow views: the HUD chips alternate between two rows, the ledger sits above the house instead of beside it. */
   setNarrow: (on: boolean) => void;
-};
-
-type CatalogRow = {
-  element: HTMLElement;
-  label: Label;
-  home: THREE.Vector3;
-  pos: THREE.Vector3;
-  row: number;
-  ok: boolean;
-  pick: boolean;
 };
 
 const confidence = (e: TurnEntity): string => (e.conf == null ? "" : e.conf.toFixed(2));
@@ -105,9 +94,9 @@ const createDetectLabels = (data: TurnData, board: Board, labels: Labels): ((sta
   });
 
   return (state) => {
-    // Labels arrive with their boxes; Track hands over to the village.
+    // Labels arrive with their boxes.
     for (const label of entityLabels) {
-      label.opacity = state.boxes.labels * state.boxes.alpha * (1 - state.boxes.track);
+      label.opacity = state.boxes.labels * state.boxes.alpha;
     }
 
     const count = board.landedCount();
@@ -147,9 +136,9 @@ const createHudChips = (data: TurnData, board: Board, labels: Labels): ((state: 
   // Chips lift in a row, then each value counts up.
   return (state, narrow) =>
     chips.forEach((chip, i) => {
-      const t = THREE.MathUtils.clamp(state.hud.values * 1.8 - i * 0.14, 0, 1);
+      const t = fieldRead(state.hud.values, i);
 
-      chip.label.opacity = Math.min(1, t * 3) * (1 - state.sheets.lift * 2);
+      chip.label.opacity = Math.min(1, t * 3) * THREE.MathUtils.clamp(1 - state.sheets.lift * 5, 0, 1);
 
       const row = narrow && i % 2 === 1 ? -((chip.label.size?.[1] ?? 24) + 4) : 0;
 
@@ -162,69 +151,6 @@ const createHudChips = (data: TurnData, board: Board, labels: Labels): ((state: 
         chip.shown = text;
       }
     });
-};
-
-// Decide: the three roles, the strategist's goals, the catalog.
-const createDecideLabels = (decision: THREE.Group, labels: Labels): ((state: SceneState) => void) => {
-  const roleX = [RING_X.policy, RING_X.strategist, RING_X.executor];
-  const roles = ROLES.map((role, i) =>
-    labels.add(
-      el(
-        `wt3d-role${i === 2 ? " is-idle" : ""}`,
-        `<p class="wt3d-role-name">${role.role}</p><p class="wt3d-role-model">${role.model}</p><p class="wt3d-role-when">${role.when}</p>`,
-      ),
-      { at: (out) => decision.localToWorld(out.set(roleX[i], 1.3, 0)), offset: [0, -6], align: [0.5, 1], keepInView: 4 },
-    ),
-  );
-  const goals = labels.add(
-    el(
-      "wt3d-card wt3d-goals",
-      `<p class="wt3d-card-title">Strategist goals</p><ol><li>Keep housing ahead of population</li><li>Feudal buildings for Castle Age</li></ol>`,
-    ),
-    { at: (out) => decision.localToWorld(out.set(RING_X.strategist + 0.4, -1.45, 0)), offset: [0, 8], align: [0, 0], keepInView: 8 },
-  );
-  // The catalog hangs under the policy ring as a list spaced in pixels, so its rows
-  // never overlap whatever the zoom.
-  const catalog = CATALOG.map((item, i): CatalogRow => {
-    const element = el(`wt3d-action${item.ok ? "" : " is-out"}`, `<code>${item.id}</code><span>${item.why}</span>`);
-    const home = new THREE.Vector3(RING_X.policy - 1.4, -1.9, 0);
-    const pos = home.clone();
-    const label = labels.add(element, { at: (out) => decision.localToWorld(out.copy(pos)), align: [0.5, 0.5] });
-
-    return { element, label, home, pos, row: i, ok: item.ok, pick: item.id === "build_house" };
-  });
-  const ringSeat = new THREE.Vector3(RING_X.policy, -1.55, 0);
-
-  return (state) => {
-    const on = state.decide.on;
-    const pickOf = (c: CatalogRow): number => (c.pick ? easeOutCubic(state.decide.pick) : 0);
-    // The roles' names step back while the action returns to the game.
-    const away = 1 - state.action.on;
-
-    roles.forEach((role, i) => {
-      role.opacity = THREE.MathUtils.clamp(on * 1.5 - i * 0.2, 0, 1) * (i === 2 ? 0.6 : 1) * away;
-    });
-
-    goals.opacity = on * THREE.MathUtils.clamp(state.decide.catalog * 1.5 - 0.3, 0, 1) * away;
-
-    for (const [i, c] of catalog.entries()) {
-      const appear = THREE.MathUtils.clamp(state.decide.catalog * 2.2 - i * 0.14, 0, 1);
-      const out = c.ok ? 0 : THREE.MathUtils.clamp(state.decide.filter * 1.6 - i * 0.08, 0, 1);
-      const dim = c.pick ? 1 : 1 - state.decide.pick * 0.55;
-      // The picked tile hands over to the action card when Act starts.
-      const handover = c.pick ? 1 - state.action.on : 1;
-      const pick = pickOf(c);
-
-      c.label.opacity = on * (c.pick ? Math.max(appear, state.decide.pick) : appear) * (1 - out * 0.6) * dim * handover;
-      c.label.shift[0] = (1 - easeOutCubic(appear)) * -16 + easeOutCubic(out) * 28;
-      c.label.shift[1] = c.row * ((catalog[0].label.size?.[1] ?? 26) + 4) * (1 - pick);
-      c.element.classList.toggle("is-filtered", out > 0.5);
-
-      // The pick rises into the policy ring.
-      c.pos.copy(c.home).lerp(ringSeat, pick);
-      c.element.classList.toggle("is-chosen", c.pick && state.decide.pick > 0.4);
-    }
-  };
 };
 
 // Act: the cursor, the house's footprint under it, the click.
@@ -347,10 +273,9 @@ const createLedger = (data: TurnData, labels: Labels, anchors: Anchors): Pick<Ov
   return { update, setNarrow };
 };
 
-export const createOverlays = (data: TurnData, board: Board, decision: THREE.Group, labels: Labels, anchors: Anchors): Overlays => {
+export const createOverlays = (data: TurnData, board: Board, labels: Labels, anchors: Anchors): Overlays => {
   const updateDetect = createDetectLabels(data, board, labels);
   const updateHud = createHudChips(data, board, labels);
-  const updateDecide = createDecideLabels(decision, labels);
   const act = createActMarks(labels, anchors);
   const ledger = createLedger(data, labels, anchors);
 
@@ -364,7 +289,6 @@ export const createOverlays = (data: TurnData, board: Board, decision: THREE.Gro
   const update = (state: SceneState): void => {
     updateDetect(state);
     updateHud(state, narrow);
-    updateDecide(state);
     act.update(state);
     ledger.update(state);
   };

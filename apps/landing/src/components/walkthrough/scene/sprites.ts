@@ -7,7 +7,7 @@ import { GLSL_OUTPUT_COLOR } from "./shaders";
 // sprite pixel covers as much of the view as a screen pixel does in the game at the
 // recorded zoom. Sprites draw back to front, like the game, and are tested against
 // depth from a little in front of their anchor, so terrain never cuts their base but
-// objects in front of the world (the glass, the mind) still hide them.
+// objects in front of the world (the mind) still hide them.
 
 export type SpriteMeta = { size: [number, number]; sprites: Record<string, number[][]> };
 
