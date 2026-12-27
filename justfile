@@ -89,6 +89,10 @@ eval *ARGS:
 eval-all:
     uv run --package gameplay-agent python -m gameplay_agent.scenario_runner --all
 
+# What went wrong in a game, from its run log; more logs add more reports.
+game-report *LOGS:
+    uv run --package gameplay-agent python -m gameplay_agent.game_report {{LOGS}}
+
 # ── Experiments (ledger: experiments/results.tsv) ──────────────────────────
 #
 # Every behavior-affecting change needs at least one recorded game before it

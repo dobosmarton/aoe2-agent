@@ -291,6 +291,8 @@ def _publish_hud(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
         return
     if ctx.ledger is not None and frame.minimap is not None:
         ctx.ledger.observe_minimap(frame.minimap, frame.captured_at)
+    if ctx.ledger is not None and frame.surroundings is not None:
+        ctx.ledger.observe_surroundings(frame.surroundings, frame.captured_at)
     if not frame.hud_readings:
         return
     if not sync_world_state(
@@ -387,6 +389,8 @@ def _publish_spatial(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
         ledger.spatial_valid = True
         if frame.minimap is not None:
             ledger.observe_minimap(frame.minimap, frame.captured_at)
+        if frame.surroundings is not None:
+            ledger.observe_surroundings(frame.surroundings, frame.captured_at)
     entities = list(frame.entities)
     alarm = ctx.goal_manager.check_alarm(entities, sighting.ownership) if entities else False
     ctx.memory.game_state.under_attack = alarm

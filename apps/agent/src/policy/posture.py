@@ -1,0 +1,157 @@
+"""Whether the base is at peace, under threat or under attack.
+
+The minimap shows enemy squares near the base long before the detector can name an
+enemy: on 2026-12-27 it showed them 8 minutes before the stable was lost, while no
+detection was ever tagged as an enemy's. A square that stays in one place for minutes
+is a building, such as an outpost; squares that move are soldiers.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Literal, TypeAlias
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from ..game_profile import PlayerColor
+    from ..players import MapPlace, PlayerGroup
+
+Posture: TypeAlias = Literal["peace", "threat", "attack"]
+_SEVERITY: Mapping[Posture, int] = {"peace": 0, "threat": 1, "attack": 2}
+
+# Map widths from the centre of the base. A full base reaches about 0.15.
+_ATTACK_DISTANCE = 0.2
+_THREAT_DISTANCE = 0.3
+# Minimap pixels of moving enemies that count: one unit covers about 4.
+_MIN_MOVING_AREA = 8
+# A square within this distance of its earlier place, for this long, is a building.
+_SAME_PLACE = 0.012
+_SETTLED_SECONDS = 90.0
+# A square missing for longer starts anew when it shows again.
+_FORGET_SECONDS = 30.0
+# A worse posture must hold this long before it counts: a scout passes sooner.
+_RAISE_SECONDS = 10.0
+# A better one must hold longer, so a fight's quiet moments don't end it.
+_LOWER_SECONDS = 60.0
+
+
+@dataclass(frozen=True, slots=True)
+class PostureChange:
+    posture: Posture
+    # Minimap pixels of moving enemies near the base, by colour.
+    near: Mapping[PlayerColor, int]
+
+
+@dataclass(frozen=True, slots=True)
+class _Square:
+    """An enemy square, kept at the place where it was first seen."""
+
+    color: PlayerColor
+    place: MapPlace
+    first_seen: float
+    last_seen: float
+
+    def is_of(self, group: PlayerGroup) -> bool:
+        return self.color == group.color and math.dist(self.place, group.place) <= _SAME_PLACE
+
+
+@dataclass(frozen=True, slots=True)
+class _Trend:
+    """A run of readings that all point above, or all below, the posture in force."""
+
+    worsening: bool
+    since: float
+    # Of the postures the run showed, the one nearest the posture in force: the only
+    # one that every reading of the run supports.
+    supported: Posture
+
+    def joined_by(self, shown: Posture) -> _Trend:
+        nearest = min if self.worsening else max
+        return replace(self, supported=nearest(self.supported, shown, key=_SEVERITY.__getitem__))
+
+    def held_long_enough(self, now: float) -> bool:
+        return now - self.since >= (_RAISE_SECONDS if self.worsening else _LOWER_SECONDS)
+
+
+@dataclass(slots=True)
+class PostureTracker:
+    posture: Posture = "peace"
+    _squares: tuple[_Square, ...] = ()
+    _trend: _Trend | None = None
+
+    def observe(
+        self, base: MapPlace, enemies: Sequence[PlayerGroup], at: float
+    ) -> PostureChange | None:
+        """Take in one minimap reading. The change it completes, or None."""
+        self._squares = _tracked(self._squares, enemies, at)
+        moving = _moving(self._squares, enemies, at)
+        self._trend = self._trend_with(_shown(base, moving), at)
+        if self._trend is None or not self._trend.held_long_enough(at):
+            return None
+        self.posture = self._trend.supported
+        self._trend = None
+        return PostureChange(self.posture, _area_by_color(_within(base, moving, _THREAT_DISTANCE)))
+
+    def _trend_with(self, shown: Posture, at: float) -> _Trend | None:
+        """The trend once a reading showed `shown`; None when it confirms the posture."""
+        if shown == self.posture:
+            return None
+        worsening = _SEVERITY[shown] > _SEVERITY[self.posture]
+        if self._trend is None or self._trend.worsening != worsening:
+            return _Trend(worsening, at, shown)
+        return self._trend.joined_by(shown)
+
+
+def _tracked(
+    squares: Sequence[_Square], enemies: Sequence[PlayerGroup], at: float
+) -> tuple[_Square, ...]:
+    """`squares` as this reading updates them: seen again, new, or too old to keep."""
+    recent = [square for square in squares if at - square.last_seen <= _FORGET_SECONDS]
+    kept = [
+        replace(square, last_seen=at) if any(square.is_of(group) for group in enemies) else square
+        for square in recent
+    ]
+    new = [
+        _Square(group.color, group.place, first_seen=at, last_seen=at)
+        for group in enemies
+        if not any(square.is_of(group) for square in recent)
+    ]
+    return (*kept, *new)
+
+
+def _moving(
+    squares: Sequence[_Square], enemies: Sequence[PlayerGroup], at: float
+) -> list[PlayerGroup]:
+    """The enemy groups that haven't stood in one place long enough to be buildings."""
+    settled = [square for square in squares if at - square.first_seen >= _SETTLED_SECONDS]
+    return [group for group in enemies if not any(square.is_of(group) for square in settled)]
+
+
+def _shown(base: MapPlace, moving: Sequence[PlayerGroup]) -> Posture:
+    """The posture one reading alone points to."""
+    if _total_area(_within(base, moving, _ATTACK_DISTANCE)) >= _MIN_MOVING_AREA:
+        return "attack"
+    if _total_area(_within(base, moving, _THREAT_DISTANCE)) >= _MIN_MOVING_AREA:
+        return "threat"
+    return "peace"
+
+
+def _within(base: MapPlace, groups: Sequence[PlayerGroup], distance: float) -> list[PlayerGroup]:
+    return [group for group in groups if math.dist(base, group.place) <= distance]
+
+
+def _total_area(groups: Sequence[PlayerGroup]) -> int:
+    return sum(group.area for group in groups)
+
+
+def _area_by_color(groups: Sequence[PlayerGroup]) -> Counter[PlayerColor]:
+    areas: Counter[PlayerColor] = Counter()
+    for group in groups:
+        areas[group.color] += group.area
+    return areas
+
+
+__all__ = ["Posture", "PostureChange", "PostureTracker"]

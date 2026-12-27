@@ -30,7 +30,7 @@ from ..entity_snapshot import snapshot_entities
 from ..entity_utils import build_entity_summary
 from ..executor import execute_actions
 from ..game_screen import game_result
-from ..minimap import read_minimap
+from ..minimap import read_minimap, read_surroundings
 from ..providers.strategist import read_hud_pixels
 from ..resource_ocr import (
     calibration_for,
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from ..game_screen import GameResult
     from ..models import Action
     from ..overlay import DetectionOverlay
-    from ..players import PlayerGroup
+    from ..players import PlayerGroup, Surroundings
     from ..resource_ocr import ResourceReadings
     from ..temporal_entities import PreparedDetection
 
@@ -265,9 +265,10 @@ class GameSource:
 
     async def read_stream_hud(self, capture: StreamCapture, tick: int) -> Sighting | None:
         timings = TickTimings()
-        readings, minimap, result = await asyncio.gather(
+        readings, minimap, surroundings, result = await asyncio.gather(
             self._hud(capture.pixels, tick, timings),
             self._minimap(capture.pixels, timings),
+            self._surroundings(capture.pixels, timings),
             self._result(capture.pixels, timings),
         )
         ledger = self._ledger
@@ -278,6 +279,7 @@ class GameSource:
             Perception(
                 hud_readings=readings,
                 minimap=minimap,
+                surroundings=surroundings,
                 result=result,
                 input_revision=capture.input_revision,
                 camera_revision=capture.camera_revision,
@@ -462,9 +464,10 @@ class GameSource:
         economic_revision = ledger.economic_revision if ledger is not None else 0
         pixels = await self._screen(timings)
         screenshot = await asyncio.to_thread(pixels.jpeg)
-        hud_readings, minimap, result = await asyncio.gather(
+        hud_readings, minimap, surroundings, result = await asyncio.gather(
             self._hud(pixels, tick, timings),
             self._minimap(pixels, timings),
+            self._surroundings(pixels, timings),
             self._result(pixels, timings),
         )
         valid = ledger is None or ledger.economic_revision == economic_revision
@@ -477,6 +480,7 @@ class GameSource:
                 height=pixels.height,
                 hud_readings=hud_readings,
                 minimap=minimap,
+                surroundings=surroundings,
                 result=result,
                 tick=tick,
                 captured_at=pixels.captured_at,
@@ -495,9 +499,10 @@ class GameSource:
         economic_revision = ledger.economic_revision if ledger is not None else 0
         pixels = await self._screen(timings)
         screenshot = await asyncio.to_thread(pixels.jpeg)
-        hud_readings, minimap, entity_result = await asyncio.gather(
+        hud_readings, minimap, surroundings, entity_result = await asyncio.gather(
             self._hud(pixels, tick, timings),
             self._minimap(pixels, timings),
+            self._surroundings(pixels, timings),
             self._entities(screenshot, timings, pixels.pixels()),
         )
         entities, entity_summary, ownership = entity_result
@@ -511,6 +516,7 @@ class GameSource:
                 entity_summary=entity_summary,
                 hud_readings=hud_readings,
                 minimap=minimap,
+                surroundings=surroundings,
                 tick=tick,
                 captured_at=pixels.captured_at,
                 input_revision=revision,
@@ -633,6 +639,11 @@ class GameSource:
         """Find each player's groups on the minimap."""
         with timings.phase("minimap"):
             return await asyncio.to_thread(read_minimap, pixels.pixels())
+
+    async def _surroundings(self, pixels: NativeCapture, timings: TickTimings) -> Surroundings:
+        """Find the mines and every enemy square on the minimap."""
+        with timings.phase("surroundings"):
+            return await asyncio.to_thread(read_surroundings, pixels.pixels())
 
     async def _result(self, pixels: NativeCapture, timings: TickTimings) -> GameResult | None:
         """Read the result screen's title, if the game has ended."""

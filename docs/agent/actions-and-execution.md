@@ -208,6 +208,14 @@ Only one gather order is pending at a time. It is confirmed when the HUD worker 
 - Three failures in a row trigger a recovery turn in the [deliberate loop](decision-loops.md#the-deliberate-loop).
 - Each failed or uncertain outcome saves its screenshot to `logs/action_screenshots/action_<id>_<status>.jpg`.
 
+## What the agent believes stands
+
+Each time a "go to" key is pressed for a building, the selection that follows is evidence (`policy/beliefs.py`). The first wrong selection makes the building `doubtful`, a second one at least 10 s later makes it `lost`, and a right one makes it `standing` again. The event is `belief_changed`. The beliefs do not change a decision yet: `buildings_confirmed` still gates every action, and it never forgets a building.
+
+## Game report
+
+`just game-report logs/runs/<game>.jsonl` prints what went wrong in a game: idle villagers, missing houses, weak gold income, failures in a row, attacks on the base and lost buildings. Give it several logs to compare games.
+
 ## Offline scenario runner
 
 The scenario runner tests this path without the game. The loops, handlers and ledger are the real ones; the input, the window, the frames and the policy's answer are scripted. The one fixture plays from the Dark Age to the Imperial Age.

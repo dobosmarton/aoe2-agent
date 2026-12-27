@@ -25,7 +25,7 @@ from gameplay_agent.loops.source import (
     frame_refresh,
 )
 from gameplay_agent.memory import AgentMemory
-from gameplay_agent.players import PlayerGroup
+from gameplay_agent.players import MineSquare, PlayerGroup, Surroundings
 from gameplay_agent.screen import NativeCapture
 from gameplay_agent.turn_timing import PERCEIVE_LOOP, TickTimings
 
@@ -507,6 +507,7 @@ def test_the_stream_reads_the_result_screen(monkeypatch: MonkeyPatch) -> None:
 
     monkeypatch.setattr(source_module, "read_hud_pixels", unreadable)
     monkeypatch.setattr(source_module, "read_minimap", lambda _pixels: ())
+    monkeypatch.setattr(source_module, "read_surroundings", lambda _pixels: Surroundings())
     monkeypatch.setattr(source_module, "game_result", lambda _pixels: "victory")
     pixels = NativeCapture(bytes(64 * 36 * 3), 64, 36, time.monotonic(), (0, 0, 64, 36))
 
@@ -887,6 +888,7 @@ def test_a_slow_frame_with_a_still_camera_keeps_its_history() -> None:
     assert source._camera_resets == 1  # Only the first frame, which has nothing before it.
 
 
+_GOLD_MINE = MineSquare("gold", (2700, 1750), (0.65, 0.35))
 _RED_BASE = PlayerGroup("red", (2846, 1713), 305, (0.58, 0.13))
 
 
@@ -934,3 +936,26 @@ def test_an_older_minimap_reading_does_not_replace_a_newer() -> None:
     ledger.observe_minimap((_RED_BASE,), captured_at=10.0)
     ledger.observe_minimap((), captured_at=9.0)
     assert _minimap_groups(ledger) == (_RED_BASE,)
+
+
+def test_the_surroundings_reach_the_ledger(tmp_path, gates) -> None:
+    ledger = ex.ActionLedger()
+    ledger.observe_minimap((PlayerGroup("blue", (2800, 1800), 400, (0.8, 0.4)),), captured_at=0.0)
+    ledger.observe_surroundings(Surroundings(mines=(_GOLD_MINE,)), captured_at=0.0)
+    source = FakeSource()
+    ctx = dataclasses.replace(_context(tmp_path, source), ledger=ledger)
+
+    async def capture_hud(tick, _timings):
+        return Sighting(
+            Perception(
+                tick=tick,
+                surroundings=Surroundings(mines=(_GOLD_MINE,)),
+                captured_at=30.0,
+                spatial_valid=False,
+                hud_only=True,
+            )
+        )
+
+    source.capture_hud = capture_hud
+    _run(perceive.perceive_hud_once(ctx, 1))
+    assert ledger.base_watch.last_reading_at == 30.0

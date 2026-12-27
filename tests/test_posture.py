@@ -1,0 +1,104 @@
+"""When the enemy squares near the base mean a threat or an attack."""
+
+from __future__ import annotations
+
+from gameplay_agent.players import PlayerGroup
+from gameplay_agent.policy.posture import PostureTracker
+
+from tests.minimap_games import readings
+
+_BASE = (0.85, 0.35)
+
+
+def _enemy(distance: float, area: int = 20) -> PlayerGroup:
+    return PlayerGroup("cyan", (0, 0), area, (_BASE[0] - distance, _BASE[1]))
+
+
+def _watch(tracker: PostureTracker, distance: float | None, start: int, seconds: int) -> None:
+    """Readings each second with one enemy group that walks about `distance` away."""
+    for at in range(start, start + seconds):
+        step = 0.02 * (at % 2)
+        enemies = [] if distance is None else [_enemy(distance + step)]
+        tracker.observe(_BASE, enemies, float(at))
+
+
+def _attacks(game: str) -> list[float]:
+    """The minutes at which the recorded game's posture turned to attack."""
+    tracker = PostureTracker()
+    changes = [
+        (
+            reading.seconds / 60,
+            tracker.observe(reading.base, reading.surroundings.enemies, reading.seconds),
+        )
+        for reading in readings(game)
+    ]
+    return [
+        minute for minute, change in changes if change is not None and change.posture == "attack"
+    ]
+
+
+def test_soldiers_in_the_base_are_an_attack() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.1, 0, 15)
+    assert tracker.posture == "attack"
+
+
+def test_soldiers_near_the_base_are_a_threat() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.25, 0, 15)
+    assert tracker.posture == "threat"
+
+
+def test_a_scout_that_passes_changes_nothing() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.1, 0, 5)
+    _watch(tracker, None, 5, 30)
+    assert tracker.posture == "peace"
+
+
+def test_far_enemies_change_nothing() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.5, 0, 60)
+    assert tracker.posture == "peace"
+
+
+def test_a_quiet_moment_does_not_end_an_attack() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.1, 0, 15)
+    _watch(tracker, None, 15, 30)
+    assert tracker.posture == "attack"
+    _watch(tracker, None, 45, 40)
+    assert tracker.posture == "peace"
+
+
+def test_a_square_that_never_moves_is_a_building() -> None:
+    tracker = PostureTracker()
+    for at in range(300):
+        tracker.observe(_BASE, [_enemy(0.25)], float(at))
+    assert tracker.posture == "peace"
+
+
+def test_the_lost_game_s_attacks_are_seen_before_their_damage() -> None:
+    """The stable stopped at minute 37 and the last defence broke at minute 86."""
+    attacks = _attacks("standard_ai_loss")
+    assert attacks[0] < 32
+    assert any(75 < minute < 82 for minute in attacks)
+
+
+def test_the_won_game_has_no_false_attack() -> None:
+    assert _attacks("easy_ai_win") == []
+
+
+def test_one_attack_reading_after_a_threat_is_not_an_attack() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.25, 0, 9)
+    _watch(tracker, 0.1, 9, 3)
+    assert tracker.posture == "threat"
+
+
+def test_one_quiet_reading_after_a_threat_does_not_bring_peace() -> None:
+    tracker = PostureTracker()
+    _watch(tracker, 0.1, 0, 15)
+    _watch(tracker, 0.25, 15, 59)
+    _watch(tracker, None, 74, 3)
+    assert tracker.posture == "threat"

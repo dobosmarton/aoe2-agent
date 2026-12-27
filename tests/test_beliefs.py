@@ -1,0 +1,89 @@
+"""A belief is doubted at the first contradiction and given up at a later second one."""
+
+from __future__ import annotations
+
+import pytest
+from gameplay_agent import executor as ex
+from gameplay_agent.policy.beliefs import Beliefs
+
+_BUILDINGS = ("stable", "mill", "castle", "town_center")
+
+
+def _state(beliefs: Beliefs, name: str) -> str | None:
+    belief = beliefs.get(name)
+    return None if belief is None else belief.state
+
+
+@pytest.mark.parametrize("building", _BUILDINGS)
+def test_two_contradictions_at_different_moments_lose_any_building(building: str) -> None:
+    beliefs = Beliefs()
+    beliefs.support(building, 0.0, "seen")
+    beliefs.contradict(building, 100.0, "its key selected something else")
+    assert _state(beliefs, building) == "doubtful"
+    beliefs.contradict(building, 130.0, "its key selected something else")
+    assert beliefs.named("lost") == {building}
+
+
+def test_a_quick_retry_is_the_same_moment() -> None:
+    beliefs = Beliefs()
+    beliefs.support("stable", 0.0, "seen")
+    beliefs.contradict("stable", 100.0, "missed")
+    assert beliefs.contradict("stable", 103.0, "missed") is None
+    assert _state(beliefs, "stable") == "doubtful"
+
+
+@pytest.mark.parametrize("contradictions", [1, 2])
+def test_new_evidence_restores_a_belief(contradictions: int) -> None:
+    beliefs = Beliefs()
+    beliefs.support("stable", 0.0, "seen")
+    for index in range(contradictions):
+        beliefs.contradict("stable", 100.0 + 60 * index, "missed")
+    beliefs.support("stable", 300.0, "its key selected it")
+    assert _state(beliefs, "stable") == "standing"
+
+
+def test_a_thing_never_seen_cannot_be_lost() -> None:
+    beliefs = Beliefs()
+    assert beliefs.contradict("castle", 10.0, "missed") is None
+    assert beliefs.get("castle") is None
+
+
+def _select(ledger: ex.ActionLedger, shown: str | None) -> None:
+    ledger.selected_unit = shown
+    ledger.selected_at_revision = ledger.input_revision
+
+
+def test_a_go_to_key_that_selects_another_building_is_evidence(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    _select(ledger, "stable")
+    ledger.weigh_selection("stable")
+    for _ in range(2):
+        clock[0] += 60.0
+        _select(ledger, "town_center")
+        ledger.weigh_selection("stable")
+    assert ledger.beliefs.named("lost") == {"stable"}
+
+
+def test_an_unread_or_old_selection_is_no_evidence(ledger: ex.ActionLedger) -> None:
+    _select(ledger, "stable")
+    ledger.weigh_selection("stable")
+    _select(ledger, None)
+    ledger.weigh_selection("stable")
+    _select(ledger, "town_center")
+    ledger.note_input()
+    ledger.weigh_selection("stable")
+    assert ledger.beliefs.named("standing") == {"stable"}
+
+
+def test_a_lost_building_still_gates_actions_as_before(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    """The beliefs are only logged for now: no decision may change with them."""
+    ex.record_confirmed_buildings(["stable"])
+    for _ in range(2):
+        clock[0] += 60.0
+        _select(ledger, "town_center")
+        ledger.weigh_selection("stable")
+    assert ledger.beliefs.named("lost") == {"stable"}
+    assert "stable" in ex.confirmed_buildings()

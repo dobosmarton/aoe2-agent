@@ -11,12 +11,16 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal, get_args
+from typing import TYPE_CHECKING, Final, Literal, TypeAlias, get_args
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .game_profile import PlayerColor
+
+# Where something lies on the map, along its two edges, each 0 to 1: the minimap is
+# the square map turned by 45 degrees.
+MapPlace: TypeAlias = tuple[float, float]
 
 OWN_COLOR: Final[PlayerColor] = "blue"
 # The other colours the minimap reader knows. Purple, gray and orange were not in
@@ -34,9 +38,8 @@ class PlayerGroup:
     point: tuple[int, int]
     # How many minimap pixels the group covers.
     area: int
-    # The centre on the map itself, along its two edges, each 0 to 1: the minimap
-    # is the square map turned by 45 degrees.
-    place: tuple[float, float]
+    # The centre on the map itself.
+    place: MapPlace
 
     @property
     def is_enemy(self) -> bool:
@@ -53,6 +56,32 @@ class MinimapReading:
 
     groups: tuple[PlayerGroup, ...]
     captured_at: float
+
+
+MineKind: TypeAlias = Literal["gold", "stone"]
+MINE_KINDS: Final[tuple[MineKind, ...]] = get_args(MineKind)
+
+
+@dataclass(frozen=True, slots=True)
+class MineSquare:
+    """A gold or stone mine as the minimap draws it."""
+
+    kind: MineKind
+    # Its centre in frame pixels, and on the map itself.
+    point: tuple[int, int]
+    place: MapPlace
+
+
+@dataclass(frozen=True, slots=True)
+class Surroundings:
+    """What the minimap shows besides the players' large groups.
+
+    `enemies` holds enemy squares of every size: the attack that took the stable on
+    2026-12-27 showed as groups too small for `PlayerGroup` readings to keep.
+    """
+
+    enemies: tuple[PlayerGroup, ...] = ()
+    mines: tuple[MineSquare, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -96,6 +96,11 @@ The result is a `ResourceReadings` dict with only the keys that were read: `food
 
 The HUD lane also reads the minimap (`minimap.py`). It finds groups of pixels in each player's colour and gives each group a position and an area. The attack actions aim at these groups, and the strategist and the policy see each enemy's size and distance.
 
+It also reads the mines and the enemy squares of every size (`read_surroundings`). The ledger turns them into 2 facts, which are written to the log and do not change a decision yet:
+
+- **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it) or `unseen` for 3 minutes. Event: `mine_sites`, once a minute.
+- **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Event: `posture_changed`.
+
 It knows five colours: blue, red, green, yellow and cyan. Every colour except blue counts as an enemy, whatever the game profile's roster says. This differs from [ownership](#ownership), which uses the roster.
 
 ## Entity snapshots

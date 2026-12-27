@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ..entity_snapshot import EntitySnapshot
     from ..entity_utils import ResourceKind
     from ..game_screen import GameResult
-    from ..players import PlayerGroup
+    from ..players import PlayerGroup, Surroundings
     from ..policy.state import PolicyState
     from .source import Sighting
 
@@ -52,6 +52,8 @@ class Perception:
     hud_readings: ResourceReadings = field(default_factory=ResourceReadings)
     # The players' groups on the minimap, read with the HUD; None when not read.
     minimap: tuple[PlayerGroup, ...] | None = None
+    # The mines and the enemy squares of every size, from the same minimap.
+    surroundings: Surroundings | None = None
     # How the game ended, once its result screen shows.
     result: GameResult | None = None
     world: PolicyState | None = None

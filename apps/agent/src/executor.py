@@ -22,6 +22,7 @@ import structlog
 from PIL import Image
 from pydantic import BaseModel
 
+from .base_watch import BaseWatch
 from .camera_motion import MOBILE_CLASSES
 from .command_grid import CommandIcon, icon_point, shows
 from .config import config
@@ -51,11 +52,14 @@ from .players import (
     EnemySighting,
     MinimapReading,
     PlayerGroup,
+    Surroundings,
     enemy_sightings,
+    own_base,
     raised_peaks,
     sighting_of,
 )
 from .policy.army import ArmyReading
+from .policy.beliefs import Belief, Beliefs
 from .policy.candidates import eligible
 from .policy.catalog import (
     BUILDINGS,
@@ -582,6 +586,11 @@ class ActionLedger:
     minimap: MinimapReading | None = None
     # Whether the last look found idle soldiers; None before the first look.
     army: ArmyReading | None = None
+    # The mines the minimap has shown, and how safe the base is.
+    base_watch: BaseWatch = field(default_factory=BaseWatch)
+    # What the agent believes stands, and what evidence speaks against. Logged only:
+    # `buildings_confirmed` still gates every action.
+    beliefs: Beliefs = field(default_factory=Beliefs)
     # The most minimap pixels each enemy colour covered in one reading this game.
     enemy_peaks: dict[EnemyColor, int] = field(default_factory=dict)
     last_attack: AttackOrder | None = None
@@ -803,6 +812,23 @@ class ActionLedger:
         self.minimap = MinimapReading(groups, captured_at)
         self.enemy_peaks = raised_peaks(self.enemy_peaks, groups)
 
+    def observe_surroundings(self, surroundings: Surroundings, captured_at: float) -> None:
+        """Pass on what lies around the base; without the own base in the last
+        minimap reading, nothing is near or far."""
+        base = own_base(self.minimap.groups) if self.minimap is not None else None
+        if base is not None:
+            self.base_watch.observe(base.place, surroundings, captured_at)
+
+    def weigh_selection(self, building: str) -> None:
+        """Weigh what a building's "go to" key selected against the belief it stands.
+
+        An unread selection says nothing either way.
+        """
+        if self.selected_unit is None or self.selected_at_revision != self.input_revision:
+            return
+        weigh = self.beliefs.support if self.selected_unit == building else self.beliefs.contradict
+        _log_belief(building, weigh(building, _now(), f"its key selected {self.selected_unit}"))
+
     def forget_failures(self, action: str) -> None:
         """Start the count of failures in a row again after an attempt that worked."""
         self.failures_in_a_row.pop(action, None)
@@ -881,6 +907,11 @@ class ActionLedger:
 
 _build_gates = ActionLedger()
 _active_ledger: ContextVar[ActionLedger | None] = ContextVar("active_action_ledger", default=None)
+
+
+def _log_belief(name: str, change: Belief | None) -> None:
+    if change is not None:
+        log.info("belief_changed", name=name, state=change.state, evidence=change.evidence)
 
 
 def current_ledger() -> ActionLedger:
@@ -2128,6 +2159,7 @@ def record_confirmed_buildings(classes: Iterable[str]) -> None:
     proven = set(classes) & GATE_BUILDING_CLASSES
     current_ledger().buildings_confirmed.update(proven)
     for cls in proven:
+        _log_belief(cls, current_ledger().beliefs.support(cls, _now(), "seen after its purchase"))
         purchased = current_ledger().building_purchases.pop(cls, None)
         if purchased is not None:
             current_ledger().record_outcome(
@@ -2877,6 +2909,13 @@ def _selection_rejection(expected: str) -> str | None:
         f"(observed={ledger.selected_unit!r}, revision={ledger.selected_at_revision}, "
         f"input_revision={ledger.input_revision})"
     )
+
+
+def _check_building_selected(building: str) -> str | None:
+    """Why `building` isn't selected after its "go to" key, or None. Either answer is
+    also noted as evidence of whether it still stands."""
+    current_ledger().weigh_selection(building)
+    return _selection_rejection(building)
 
 
 async def _refresh_after_input(action: str, operation_id: int) -> ActionResult:
@@ -3958,7 +3997,7 @@ async def _handle_research(action_dict: dict[str, object], intent: str) -> Actio
             return ActionResult(
                 False, f"research failed at: {step.get('intent', '')}: {result.detail}"
             )
-    if selection_error := _selection_rejection(_TECHS[name].requires or "town_center"):
+    if selection_error := _check_building_selected(_TECHS[name].requires or "town_center"):
         return ActionResult(False, selection_error)
     if rejection := research_rejection(name):
         return ActionResult(False, rejection)
@@ -4016,7 +4055,7 @@ async def _handle_queue_villager(action_dict: dict[str, object], intent: str) ->
     )
     if not result.success:
         return ActionResult(False, f"queue_villager selection failed: {result.detail}")
-    if selection_error := _selection_rejection("town_center"):
+    if selection_error := _check_building_selected("town_center"):
         return ActionResult(False, selection_error)
     if rejection := villager_queue_rejection():
         return ActionResult(False, rejection)
@@ -4214,7 +4253,7 @@ async def _select_building(spec: ActionSpec, intent: str) -> str | None:
     if not selected.success:
         return selected.detail
     building = next(iter(spec.requires), "")
-    return _selection_rejection(building) if building else None
+    return _check_building_selected(building) if building else None
 
 
 async def _read_unique_unit(capture: PreviewCapture) -> UniqueUnit | Unread:
