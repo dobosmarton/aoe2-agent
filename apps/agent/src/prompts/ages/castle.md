@@ -10,7 +10,7 @@ Castle Age is the power spike. Keep the economy growing while you build a real a
 
 ## Building
 
-A villager has two build menus, economic (`menu="q"`) and military (`menu="w"`). Pressing `v` opens nothing. One building of each kind is enough: `build` refuses a second one, except for houses and farms. It has no extra Town Center, tower or wall.
+A villager has two build menus, economic (`menu="q"`) and military (`menu="w"`). Pressing `v` opens nothing. One building of each kind is enough at first. `build` takes a second castle or military building once the bank pays for keeping both busy, and refuses a second order while the first is not finished. A second Town Center (`build` `menu="q"` `building_key="z"`, 275 wood and 100 stone) trains villagers twice as fast. There is no tower or wall.
 
 ## Economy
 

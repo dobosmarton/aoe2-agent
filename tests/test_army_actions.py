@@ -11,11 +11,12 @@ from gameplay_agent import executor as ex
 from gameplay_agent.goals import Goal, GoalManager
 from gameplay_agent.memory import GameState
 from gameplay_agent.models import TrainUnitAction
-from gameplay_agent.policy.candidates import feasible_candidates
+from gameplay_agent.policy.candidates import feasible_candidates, training_batch
 from gameplay_agent.policy.catalog import (
     AGE_UPS,
     BUILDINGS,
     BY_ID,
+    LARGE_TRAINING_BATCH,
     SPECS,
     TRAINING_BATCH_LIMIT,
     UNITS,
@@ -151,9 +152,9 @@ def test_a_castle_is_not_offered_short_of_its_stone() -> None:
 
 
 @pytest.mark.parametrize("spec", BUILDINGS.values(), ids=lambda spec: spec.id)
-def test_every_building_costs_one_resource(spec: ActionSpec) -> None:
-    """A placement is settled on a single resource's drop."""
-    assert len(spec.cost) == 1
+def test_a_building_is_judged_on_its_first_and_highest_price(spec: ActionSpec) -> None:
+    """A placement is settled on the drop of one resource: the one that shows best."""
+    assert spec.cost[0][1] == max(amount for _, amount in spec.cost)
 
 
 def test_a_castle_is_paid_for_in_stone(ledger: ex.ActionLedger) -> None:
@@ -201,7 +202,8 @@ def _stable_at(ledger: ex.ActionLedger, population: int, cap: int, bank: dict[st
 @pytest.mark.parametrize(
     ("population", "bank", "knights"),
     [
-        (100, {"food": 46000, "gold": 7000}, TRAINING_BATCH_LIMIT),
+        (100, {"food": 46000, "gold": 7000}, LARGE_TRAINING_BATCH),
+        (100, {"food": 46000, "gold": 1500}, TRAINING_BATCH_LIMIT),
         # A knight is 60 food and 75 gold: half of 400 gold buys two.
         (100, {"food": 46000, "gold": 400}, 2),
         (100, {"food": 60, "gold": 75}, 1),
@@ -209,6 +211,7 @@ def _stable_at(ledger: ex.ActionLedger, population: int, cap: int, bank: dict[st
     ],
     ids=[
         "rich bank: the most one order allows",
+        "a normal order",
         "half the bank",
         "thin bank: still one",
         "population room",
@@ -218,7 +221,7 @@ def test_the_knights_one_order_queues(
     ledger: ex.ActionLedger, population: int, bank: dict[str, int], knights: int
 ) -> None:
     _stable_at(ledger, population, 150, bank)
-    assert ex._training_batch(BY_ID["train_knight"], ex.ledger_policy_state()) == knights
+    assert training_batch(BY_ID["train_knight"], ex.ledger_policy_state()) == knights
 
 
 def test_each_unit_of_an_order_is_settled_on_the_shared_drop(ledger: ex.ActionLedger) -> None:
@@ -294,7 +297,7 @@ def test_one_order_presses_the_unit_key_once_per_unit(
 ) -> None:
     pressed = _keyboard(monkeypatch, ledger).economic
     _train_knights(ledger)
-    assert pressed == ["w"] * TRAINING_BATCH_LIMIT
+    assert pressed == ["w"] * LARGE_TRAINING_BATCH
 
 
 def test_an_interrupted_order_keeps_only_the_units_it_pressed(

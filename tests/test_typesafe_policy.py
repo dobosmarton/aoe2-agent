@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 import pytest
 from gameplay_agent.policy.advice import PolicyGoal, PolicyRequest
 from gameplay_agent.policy.allocation import Allocation
 from gameplay_agent.policy.candidates import feasible_candidates
+from gameplay_agent.policy.plan import Option, Plan, Rank
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.providers.policy import PolicyAdvisorError
 from gameplay_agent.providers.typesafe_policy import TypeSafePolicyAdvisor
@@ -108,6 +110,22 @@ def test_adapter_batches_action_and_allocation_into_one_request() -> None:
     assert resources["wood"] == 100
     assert first_goal["name"] == "Reach Feudal"
     assert model == "jev-1.13.0"
+
+
+def test_the_advisor_is_told_what_each_action_is_for() -> None:
+    state = PolicyState(population=4, population_cap=5, wood=100, food=200, idle_present=True)
+    client = FakeTypeSafeClient(_response())
+    advisor = TypeSafePolicyAdvisor(
+        api_key="unused", model="jev-1.13.0", timeout_seconds=2.0, client=client
+    )
+    room = Option("build_house", "room", Rank.UNBLOCK, 0.6, 0)
+    request = replace(_request(state), plan=Plan((room,)))
+
+    _ = asyncio.run(advisor.advise(request))
+
+    assert _as_mapping(client.calls[0][0])["needs"] == [
+        {"need": "room", "importance": "unblock", "actions": ["build_house"]}
+    ]
 
 
 def test_missing_hud_values_are_null_not_fresh_zeroes() -> None:

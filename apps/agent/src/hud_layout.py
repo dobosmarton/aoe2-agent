@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import functools
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never, cast
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 # The frame size the panels were measured on: a Mac game at its native resolution.
 REFERENCE_WIDTH = 3024
@@ -75,6 +80,12 @@ class HudArea:
             case _:
                 assert_never(self.vertical)
         return Rect(x0, y0, x1, y1)
+
+    def cut_from(self, frame: NDArray[np.uint8]) -> NDArray[np.uint8]:
+        """The part of `frame` this area covers."""
+        height, width = cast("tuple[int, int]", frame.shape[:2])  # numpy types shape as Any
+        area = self.on(width, height)
+        return np.ascontiguousarray(frame[int(area.y0) : int(area.y1), int(area.x0) : int(area.x1)])
 
 
 # Measured on 90 frames of game 13 as the pixels that never changed, then widened by

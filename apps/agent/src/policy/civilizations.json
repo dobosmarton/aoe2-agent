@@ -4,12 +4,15 @@
     "build_mining_camp",
     "build_monastery",
     "research_architecture",
+    "research_crop_rotation",
     "research_hussar",
     "research_paladin",
     "research_plate_barding_armor",
     "research_siege_engineers",
     "research_siege_onager",
-    "research_thumb_ring"
+    "research_stone_shaft_mining",
+    "research_thumb_ring",
+    "research_two_man_saw"
   ],
   "Aztecs": [
     "build_stable",
@@ -29,6 +32,7 @@
     "research_ring_archer_armor",
     "research_scale_barding_armor",
     "research_thumb_ring",
+    "research_two_man_saw",
     "train_knight",
     "train_scout_cavalry"
   ],
@@ -42,6 +46,7 @@
     "research_sappers",
     "research_siege_onager",
     "research_siege_ram",
+    "research_stone_shaft_mining",
     "research_thumb_ring",
     "research_treadmill_crane",
     "train_battering_ram",
@@ -54,10 +59,12 @@
     "research_paladin",
     "research_sappers",
     "research_siege_onager",
-    "research_siege_ram"
+    "research_siege_ram",
+    "research_two_man_saw"
   ],
   "Bohemians": [
     "research_bloodlines",
+    "research_crop_rotation",
     "research_heated_shot",
     "research_hoardings",
     "research_hussar",
@@ -70,10 +77,12 @@
   ],
   "Britons": [
     "research_bloodlines",
+    "research_crop_rotation",
     "research_hussar",
     "research_paladin",
     "research_siege_onager",
     "research_siege_ram",
+    "research_stone_shaft_mining",
     "research_thumb_ring"
   ],
   "Bulgarians": [
@@ -83,7 +92,8 @@
     "research_hoardings",
     "research_paladin",
     "research_ring_archer_armor",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Burgundians": [
     "research_arbalester",
@@ -105,6 +115,7 @@
     "research_sappers",
     "research_siege_onager",
     "research_siege_ram",
+    "research_stone_shaft_mining",
     "research_thumb_ring"
   ],
   "Byzantines": [
@@ -123,11 +134,14 @@
     "research_architecture",
     "research_bloodlines",
     "research_bracer",
+    "research_crop_rotation",
     "research_plate_barding_armor",
     "research_thumb_ring",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Chinese": [
+    "research_crop_rotation",
     "research_hoardings",
     "research_hussar",
     "research_onager",
@@ -144,28 +158,34 @@
     "research_heavy_scorpion",
     "research_husbandry",
     "research_siege_engineers",
+    "research_stone_shaft_mining",
     "research_treadmill_crane"
   ],
   "Danes": [
     "research_arbalester",
     "research_architecture",
     "research_cavalier",
+    "research_crop_rotation",
     "research_hussar",
     "research_paladin",
     "research_sappers",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Dravidians": [
     "research_architecture",
     "research_bloodlines",
     "research_capped_ram",
     "research_cavalier",
+    "research_crop_rotation",
+    "research_gold_shaft_mining",
     "research_hussar",
     "research_paladin",
     "research_plate_barding_armor",
     "research_sappers",
     "research_siege_engineers",
     "research_siege_ram",
+    "research_stone_shaft_mining",
     "research_treadmill_crane",
     "train_battering_ram",
     "train_knight"
@@ -173,6 +193,7 @@
   "Ethiopians": [
     "research_bloodlines",
     "research_champion",
+    "research_crop_rotation",
     "research_hoardings",
     "research_paladin",
     "research_plate_barding_armor",
@@ -187,21 +208,26 @@
     "research_ring_archer_armor",
     "research_siege_onager",
     "research_siege_ram",
-    "research_thumb_ring"
+    "research_stone_shaft_mining",
+    "research_thumb_ring",
+    "research_two_man_saw"
   ],
   "Georgians": [
     "build_lumber_camp",
     "build_mining_camp",
     "build_monastery",
     "research_arbalester",
+    "research_gold_shaft_mining",
     "research_heated_shot",
     "research_paladin",
     "research_ring_archer_armor",
-    "research_thumb_ring"
+    "research_thumb_ring",
+    "research_two_man_saw"
   ],
   "Goths": [
     "research_arbalester",
     "research_arson",
+    "research_gold_shaft_mining",
     "research_hoardings",
     "research_paladin",
     "research_plate_barding_armor",
@@ -225,6 +251,7 @@
     "research_siege_engineers",
     "research_siege_onager",
     "research_siege_ram",
+    "research_two_man_saw",
     "train_battering_ram",
     "train_knight"
   ],
@@ -233,6 +260,7 @@
     "research_architecture",
     "research_capped_ram",
     "research_cavalier",
+    "research_crop_rotation",
     "research_halberdier",
     "research_heated_shot",
     "research_heavy_scorpion",
@@ -250,6 +278,7 @@
     "research_arbalester",
     "research_architecture",
     "research_champion",
+    "research_crop_rotation",
     "research_heated_shot",
     "research_heavy_scorpion",
     "research_hoardings",
@@ -258,6 +287,7 @@
     "research_ring_archer_armor",
     "research_siege_engineers",
     "research_siege_onager",
+    "research_stone_shaft_mining",
     "research_treadmill_crane"
   ],
   "Incas": [
@@ -280,11 +310,13 @@
     "research_scale_barding_armor",
     "research_siege_onager",
     "research_two_handed_swordsman",
+    "research_two_man_saw",
     "train_knight",
     "train_militia",
     "train_scout_cavalry"
   ],
   "Italians": [
+    "research_gold_shaft_mining",
     "research_halberdier",
     "research_heavy_scorpion",
     "research_paladin",
@@ -295,13 +327,15 @@
   ],
   "Japanese": [
     "research_architecture",
+    "research_crop_rotation",
     "research_heated_shot",
     "research_hussar",
     "research_paladin",
     "research_plate_barding_armor",
     "research_sappers",
     "research_siege_onager",
-    "research_siege_ram"
+    "research_siege_ram",
+    "research_stone_shaft_mining"
   ],
   "Jurchens": [
     "research_arbalester",
@@ -325,7 +359,10 @@
     "research_blast_furnace",
     "research_bloodlines",
     "research_cavalier",
+    "research_crop_rotation",
+    "research_gold_shaft_mining",
     "research_halberdier",
+    "research_heavy_plow",
     "research_heavy_scorpion",
     "research_hoardings",
     "research_horse_collar",
@@ -342,11 +379,13 @@
     "research_plate_mail_armor",
     "research_siege_onager",
     "research_thumb_ring",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Koreans": [
     "research_blast_furnace",
     "research_bloodlines",
+    "research_crop_rotation",
     "research_heavy_scorpion",
     "research_hoardings",
     "research_onager",
@@ -360,6 +399,7 @@
   "Lithuanians": [
     "research_arbalester",
     "research_blast_furnace",
+    "research_gold_shaft_mining",
     "research_heavy_scorpion",
     "research_hussar",
     "research_plate_mail_armor",
@@ -372,7 +412,8 @@
     "research_architecture",
     "research_plate_mail_armor",
     "research_siege_onager",
-    "research_siege_ram"
+    "research_siege_ram",
+    "research_stone_shaft_mining"
   ],
   "Malay": [
     "research_architecture",
@@ -384,7 +425,8 @@
     "research_paladin",
     "research_plate_barding_armor",
     "research_siege_onager",
-    "research_siege_ram"
+    "research_siege_ram",
+    "research_two_man_saw"
   ],
   "Malians": [
     "research_blast_furnace",
@@ -394,7 +436,8 @@
     "research_hussar",
     "research_paladin",
     "research_siege_engineers",
-    "research_siege_ram"
+    "research_siege_ram",
+    "research_two_man_saw"
   ],
   "Mapuche": [
     "build_lumber_camp",
@@ -420,6 +463,7 @@
     "research_siege_ram",
     "research_thumb_ring",
     "research_two_handed_swordsman",
+    "research_two_man_saw",
     "train_knight",
     "train_militia",
     "train_scout_cavalry"
@@ -430,6 +474,7 @@
     "research_cavalier",
     "research_chain_barding_armor",
     "research_champion",
+    "research_gold_shaft_mining",
     "research_husbandry",
     "research_hussar",
     "research_light_cavalry",
@@ -443,12 +488,14 @@
   ],
   "Mongols": [
     "research_architecture",
+    "research_crop_rotation",
     "research_halberdier",
     "research_heated_shot",
     "research_paladin",
     "research_plate_barding_armor",
     "research_ring_archer_armor",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Muisca": [
     "build_lumber_camp",
@@ -493,6 +540,7 @@
   "Poles": [
     "build_mill",
     "research_architecture",
+    "research_gold_shaft_mining",
     "research_halberdier",
     "research_heated_shot",
     "research_heavy_scorpion",
@@ -500,9 +548,11 @@
     "research_paladin",
     "research_plate_barding_armor",
     "research_ring_archer_armor",
-    "research_siege_onager"
+    "research_siege_onager",
+    "research_two_man_saw"
   ],
   "Portuguese": [
+    "research_gold_shaft_mining",
     "research_heavy_scorpion",
     "research_hoardings",
     "research_hussar",
@@ -521,34 +571,41 @@
     "research_paladin",
     "research_plate_mail_armor",
     "research_siege_onager",
+    "research_stone_shaft_mining",
     "research_thumb_ring",
     "research_treadmill_crane",
-    "research_two_handed_swordsman"
+    "research_two_handed_swordsman",
+    "research_two_man_saw"
   ],
   "Saracens": [
     "research_architecture",
     "research_cavalier",
+    "research_crop_rotation",
     "research_halberdier",
     "research_heated_shot",
     "research_heavy_scorpion",
     "research_paladin",
+    "research_stone_shaft_mining",
     "research_treadmill_crane"
   ],
   "Saxons": [
     "research_blast_furnace",
     "research_paladin",
     "research_plate_barding_armor",
-    "research_siege_onager"
+    "research_siege_onager",
+    "research_stone_shaft_mining"
   ],
   "Shu": [
     "research_blast_furnace",
     "research_bloodlines",
     "research_cavalier",
+    "research_crop_rotation",
     "research_heavy_scorpion",
     "research_hussar",
     "research_iron_casting",
     "research_paladin",
     "research_siege_onager",
+    "research_stone_shaft_mining",
     "train_knight",
     "train_scorpion",
     "train_trebuchet"
@@ -559,7 +616,8 @@
     "research_paladin",
     "research_ring_archer_armor",
     "research_thumb_ring",
-    "research_treadmill_crane"
+    "research_treadmill_crane",
+    "research_two_man_saw"
   ],
   "Slavs": [
     "research_arbalester",
@@ -567,12 +625,15 @@
     "research_bracer",
     "research_heated_shot",
     "research_paladin",
+    "research_stone_shaft_mining",
     "research_thumb_ring",
     "research_treadmill_crane"
   ],
   "Spanish": [
     "research_arbalester",
+    "research_crop_rotation",
     "research_crossbowman",
+    "research_gold_shaft_mining",
     "research_heated_shot",
     "research_heavy_scorpion",
     "research_siege_engineers",
@@ -587,12 +648,15 @@
     "research_hoardings",
     "research_paladin",
     "research_plate_mail_armor",
-    "research_siege_onager"
+    "research_siege_onager",
+    "research_stone_shaft_mining",
+    "research_two_man_saw"
   ],
   "Teutons": [
     "research_arbalester",
     "research_architecture",
     "research_bracer",
+    "research_gold_shaft_mining",
     "research_husbandry",
     "research_hussar",
     "research_light_cavalry",
@@ -611,6 +675,7 @@
     "research_cavalier",
     "research_chain_barding_armor",
     "research_champion",
+    "research_crop_rotation",
     "research_husbandry",
     "research_hussar",
     "research_light_cavalry",
@@ -622,6 +687,7 @@
     "research_scale_barding_armor",
     "research_siege_engineers",
     "research_siege_onager",
+    "research_stone_shaft_mining",
     "research_thumb_ring",
     "research_two_handed_swordsman",
     "train_knight",
@@ -630,17 +696,20 @@
   ],
   "Turks": [
     "research_arbalester",
+    "research_crop_rotation",
     "research_elite_skirmisher",
     "research_halberdier",
     "research_onager",
     "research_paladin",
     "research_pikeman",
     "research_siege_engineers",
-    "research_siege_onager"
+    "research_siege_onager",
+    "research_stone_shaft_mining"
   ],
   "Varangians": [
     "research_arbalester",
     "research_champion",
+    "research_gold_shaft_mining",
     "research_hoardings",
     "research_paladin",
     "research_sappers",
@@ -650,6 +719,7 @@
   "Vietnamese": [
     "research_architecture",
     "research_blast_furnace",
+    "research_gold_shaft_mining",
     "research_heavy_scorpion",
     "research_hussar",
     "research_paladin",
@@ -664,6 +734,7 @@
     "research_paladin",
     "research_plate_barding_armor",
     "research_siege_onager",
+    "research_stone_shaft_mining",
     "research_thumb_ring"
   ],
   "Wei": [
@@ -677,12 +748,14 @@
     "research_sappers",
     "research_siege_engineers",
     "research_siege_onager",
+    "research_two_man_saw",
     "train_knight",
     "train_trebuchet"
   ],
   "Wu": [
     "research_capped_ram",
     "research_cavalier",
+    "research_crop_rotation",
     "research_hoardings",
     "research_paladin",
     "research_ring_archer_armor",

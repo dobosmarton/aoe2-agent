@@ -51,9 +51,21 @@ Each one needs its building STANDING — the go-to key selects nothing otherwise
 | imperial_age | Town Center | H | Z | 1000 food + 800 gold |
 | loom | Town Center | H | A | 50 gold |
 | wheelbarrow | Town Center | H | S | 175 food + 50 wood |
+| hand_cart | Town Center | H | S | 300 food + 200 wood |
 | horse_collar | Mill | Ctrl-I | Q | 75 food + 75 wood |
+| heavy_plow | Mill | Ctrl-I | Q | 125 food + 125 wood |
+| crop_rotation | Mill | Ctrl-I | Q | 250 food + 250 wood |
 | double_bit_axe | Lumber Camp | Ctrl-Z | Q | 100 food + 50 wood |
+| bow_saw | Lumber Camp | Ctrl-Z | Q | 150 food + 100 wood |
+| two_man_saw | Lumber Camp | Ctrl-Z | Q | 300 food + 200 wood |
 | gold_mining | Mining Camp | Ctrl-G | Q | 100 food + 75 wood |
+| gold_shaft_mining | Mining Camp | Ctrl-G | Q | 175 food + 75 wood |
+| stone_mining | Mining Camp | Ctrl-G | W | 100 food + 75 wood |
+| stone_shaft_mining | Mining Camp | Ctrl-G | W | 175 food + 75 wood |
+
+hand_cart, heavy_plow, bow_saw, gold_shaft_mining and stone_shaft_mining need the
+Castle Age; crop_rotation and two_man_saw the Imperial Age. Each takes the slot of
+the one before it, once that one is finished.
 
 feudal_age needs 2 Dark-Age buildings standing (for example mill and lumber
 camp; barracks and mining camp also qualify, but houses do not). castle_age
@@ -129,6 +141,7 @@ it is finished, so buy them in order.
 - D: Market (175 wood)
 - F: Monastery (175 wood)
 - G: University (200 wood, Castle Age)
+- Z: Town Center (275 wood + 100 stone, Castle Age)
 
 ### Villager Build — Military (select villager, press W)
 - Q: Barracks (175 wood)
@@ -141,7 +154,7 @@ it is finished, so buy them in order.
 - A: Drop Off Resources
 - G: Stop
 - T: Garrison into building
-- R: Repair (villagers only)
+- E: Repair (villagers only)
 
 ### Barracks Units (after Ctrl-B)
 - Q: Militia-line

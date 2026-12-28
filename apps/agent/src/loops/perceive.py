@@ -18,6 +18,7 @@ from ..config import config
 from ..entity_snapshot import snapshot_entities
 from ..entity_utils import extract_attrs
 from ..executor import (
+    confirmed_building_counts,
     confirmed_buildings,
     get_detected_entities,
     hud_reading_superseded,
@@ -43,11 +44,13 @@ if TYPE_CHECKING:
 
     from detection.inference.ownership import Owner
 
+    from ..executor import ActionLedger
     from ..goals import GoalManager
     from ..memory import AgentMemory
+    from ..policy.state import PolicyState
     from ..resource_ocr import ResourceReadings
     from .context import LoopContext
-    from .snapshot import SpatialRefresh
+    from .snapshot import Perception, SpatialRefresh
     from .source import GameSource, RawSpatial, Sighting, StreamCapture
 
 log = structlog.stdlib.get_logger()
@@ -263,7 +266,9 @@ async def _refresh_spatial_once(ctx: LoopContext, request: asyncio.Future[Spatia
         if ctx.ledger is not None and not skip_selection:  # It didn't read the selection.
             ctx.ledger.selected_unit = refresh.selected_unit
             ctx.ledger.selected_job = refresh.selected_job
+            ctx.ledger.selected_name = refresh.selected_name
             ctx.ledger.selected_at_revision = refresh.input_revision
+            ctx.ledger.note_selected_life(refresh.selected_life, refresh.captured_at)
         ctx.frames.complete_spatial_refresh(request, refresh)
     finally:
         log.info(
@@ -289,39 +294,77 @@ def _publish_hud(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
         return
     if ctx.ledger is not None and frame.economic_revision != ctx.ledger.economic_revision:
         return
-    if ctx.ledger is not None and frame.minimap is not None:
-        ctx.ledger.observe_minimap(frame.minimap, frame.captured_at)
-    if ctx.ledger is not None and frame.surroundings is not None:
-        ctx.ledger.observe_surroundings(frame.surroundings, frame.captured_at)
-    if not frame.hud_readings:
+    if ctx.ledger is not None:
+        ctx.ledger.observe_players_out(frame.players_out)
+        _note_minimap(ctx.ledger, frame)
+        if frame.attack_warned:
+            ctx.ledger.note_attack_message(frame.captured_at)
+    if not frame.hud_readings or not _apply_hud(ctx, tick, frame):
         return
-    if not sync_world_state(
+    world = _world_state(ctx, frame.captured_at, hud_captured_at=frame.captured_at)
+    ctx.frames.put_hud(
+        replace(
+            frame,
+            world=replace(world, captured_at=frame.captured_at, spatial_valid=False),
+            alarm=ctx.memory.game_state.under_attack and _alarm_calls_the_executor(),
+        )
+    )
+    log.info("hud_observation_published", frame_tick=tick, age_ms=round(frame.age_ms))
+
+
+def _note_minimap(ledger: ActionLedger, frame: Perception) -> None:
+    """Pass on what the frame shows of the map; a frame can come without either reading."""
+    if frame.minimap is not None:
+        ledger.observe_minimap(frame.minimap, frame.captured_at)
+    if frame.surroundings is not None:
+        ledger.observe_surroundings(frame.surroundings, frame.captured_at)
+
+
+def _apply_hud(ctx: LoopContext, tick: int, frame: Perception) -> bool:
+    """Take the frame's HUD reading into the state and the goals. False when it was old."""
+    applied = sync_world_state(
         ctx.memory,
         ctx.goal_manager,
         frame.hud_readings,
         captured_at=frame.hud_read_at,
         input_revision=frame.input_revision,
-    ):
-        return
-    ctx.goal_manager.evaluate_progress(ctx.memory.game_state, tick, frozenset(frame.hud_readings))
-    ledger = ctx.ledger
-    world = (
-        ledger_policy_state(ledger, captured_at=frame.captured_at)
-        if ledger is not None
-        else from_game_state(
-            ctx.memory.game_state,
-            captured_at=frame.captured_at,
-            known_resources=ctx.goal_manager.observed_resource_fields,
-        )
     )
-    ctx.frames.put_hud(
-        replace(
-            frame,
-            world=replace(world, captured_at=frame.captured_at, spatial_valid=False),
-            alarm=ctx.memory.game_state.under_attack,
+    if applied:
+        ctx.goal_manager.evaluate_progress(
+            ctx.memory.game_state, tick, frozenset(frame.hud_readings)
         )
+    return applied
+
+
+def _world_state(ctx: LoopContext, captured_at: float, *, hud_captured_at: float) -> PolicyState:
+    """The facts to decide on: the ledger's, as old as the HUD reading they came from, or
+    the memory's in a run without a ledger."""
+    if ctx.ledger is not None:
+        return ledger_policy_state(ctx.ledger, captured_at=hud_captured_at)
+    return from_game_state(
+        ctx.memory.game_state,
+        captured_at=captured_at,
+        known_resources=ctx.goal_manager.observed_resource_fields,
     )
-    log.info("hud_observation_published", frame_tick=tick, age_ms=round(frame.age_ms))
+
+
+def _alarm_raised(
+    ctx: LoopContext, entities: list[object], ownership: Mapping[str, tuple[Owner, float]]
+) -> bool:
+    """Whether the base is under attack, by the evidence of the decider in charge.
+
+    The needs go by the posture. The ladder counts enemy units in view, which only a
+    verified profile can tell apart.
+    """
+    if config.decider == "needs":
+        return ctx.ledger is not None and ctx.ledger.base_watch.posture.posture == "attack"
+    return bool(entities) and ctx.goal_manager.check_alarm(entities, ownership)
+
+
+def _alarm_calls_the_executor() -> bool:
+    """Whether an alarm hands the game to the LLM executor. The needs decide on the
+    defence themselves, and would stand still meanwhile."""
+    return config.decider == "ladder"
 
 
 async def _wait_until_playable(ctx: LoopContext) -> bool:
@@ -356,83 +399,86 @@ async def perceive_once(ctx: LoopContext, tick: int) -> None:
 
 def _publish_spatial(ctx: LoopContext, tick: int, sighting: Sighting) -> None:
     frame = sighting.frame
-    ledger = ctx.ledger
-    if not frame.spatial_valid or (
-        ledger is not None and frame.camera_revision != ledger.camera_revision
-    ):
-        log.info(
-            "perception_discarded",
-            frame_tick=frame.tick,
-            camera_revision=frame.camera_revision,
-            current_camera_revision=ledger.camera_revision if ledger is not None else None,
-        )
+    if _camera_moved_since(ctx, frame):
         ctx.frames.request_now()
         return
-    latest_hud = ctx.frames.latest()
-    newer_hud = bool(frame.hud_readings) and (
-        latest_hud is None
-        or latest_hud.hud_captured_at is None
-        or frame.hud_read_at >= latest_hud.hud_captured_at
-    )
-    if newer_hud and sync_world_state(
-        ctx.memory,
-        ctx.goal_manager,
-        frame.hud_readings,
-        captured_at=frame.hud_read_at,
-        input_revision=frame.input_revision,
-    ):
-        ctx.goal_manager.evaluate_progress(
-            ctx.memory.game_state, tick, frozenset(frame.hud_readings)
-        )
-    if ledger is not None:
+    if _brings_newer_hud(ctx, frame):
+        _apply_hud(ctx, tick, frame)
+    if ctx.ledger is not None:
         save_action_evidence(ctx, frame.screenshot)
-        ledger.spatial_valid = True
-        if frame.minimap is not None:
-            ledger.observe_minimap(frame.minimap, frame.captured_at)
-        if frame.surroundings is not None:
-            ledger.observe_surroundings(frame.surroundings, frame.captured_at)
+        ctx.ledger.spatial_valid = True
+        _note_minimap(ctx.ledger, frame)
+
     entities = list(frame.entities)
-    alarm = ctx.goal_manager.check_alarm(entities, sighting.ownership) if entities else False
+    alarm = _alarm_raised(ctx, entities, sighting.ownership)
     ctx.memory.game_state.under_attack = alarm
-    visible_classes = frozenset(extract_attrs(entity).class_name for entity in entities)
-    owned_entities = frozenset(
-        (attrs.entity_id, attrs.class_name)
-        for entity in entities
-        if (attrs := extract_attrs(entity)).entity_id in sighting.ownership
-        and sighting.ownership[attrs.entity_id][0].value == "own"
-    )
     record_observed_buildings(_possibly_ours(entities, sighting.ownership))
     ctx.memory.game_state.buildings_seen = confirmed_buildings()
-    latest = ctx.frames.latest()
-    world = (
-        ledger_policy_state(
-            ledger,
-            captured_at=(latest.hud_captured_at or frame.captured_at)
-            if latest is not None
-            else frame.captured_at,
-        )
-        if ledger is not None
-        else from_game_state(
-            ctx.memory.game_state,
-            captured_at=frame.captured_at,
-            known_resources=ctx.goal_manager.observed_resource_fields,
-        )
-    )
-    world = replace(
-        world,
-        idle_count=ctx.memory.game_state.idle_count,
-        idle_streak=ctx.memory.game_state.idle_streak,
-        visible_classes=visible_classes,
-        own_army_present=bool(frozenset(cls for _, cls in owned_entities) & THREAT_CLASSES),
-        spatial_valid=True,
-    )
-    ownership = tuple(
-        (entity_id, str(owner), confidence)
-        for entity_id, (owner, confidence) in sighting.ownership.items()
-    )
+    ctx.memory.game_state.building_counts = confirmed_building_counts()
+    world = _world_in_view(ctx, frame, entities, sighting.ownership)
     set_detected_entities(frame.entities)
     set_ground_frame(frame.screenshot)
-    ctx.frames.put_spatial(replace(frame, alarm=alarm, world=world, ownership=ownership))
+    ctx.frames.put_spatial(
+        replace(
+            frame,
+            alarm=alarm and _alarm_calls_the_executor(),
+            world=world,
+            ownership=tuple(
+                (entity_id, str(owner), confidence)
+                for entity_id, (owner, confidence) in sighting.ownership.items()
+            ),
+        )
+    )
+
+
+def _camera_moved_since(ctx: LoopContext, frame: Perception) -> bool:
+    """Whether the frame's boxes are of no use, because the camera shows another place."""
+    current = ctx.ledger.camera_revision if ctx.ledger is not None else None
+    if frame.spatial_valid and current in (None, frame.camera_revision):
+        return False
+    log.info(
+        "perception_discarded",
+        frame_tick=frame.tick,
+        camera_revision=frame.camera_revision,
+        current_camera_revision=current,
+    )
+    return True
+
+
+def _brings_newer_hud(ctx: LoopContext, frame: Perception) -> bool:
+    latest = ctx.frames.latest()
+    if not frame.hud_readings:
+        return False
+    return (
+        latest is None
+        or latest.hud_captured_at is None
+        or frame.hud_read_at >= latest.hud_captured_at
+    )
+
+
+def _world_in_view(
+    ctx: LoopContext,
+    frame: Perception,
+    entities: list[object],
+    ownership: Mapping[str, tuple[Owner, float]],
+) -> PolicyState:
+    """The facts to decide on, with what this frame shows of the map."""
+    latest = ctx.frames.latest()
+    hud_captured_at = latest.hud_captured_at if latest is not None else None
+    in_view = [extract_attrs(entity) for entity in entities]
+    own_classes = {
+        attrs.class_name
+        for attrs in in_view
+        if attrs.entity_id in ownership and ownership[attrs.entity_id][0].value == "own"
+    }
+    return replace(
+        _world_state(ctx, frame.captured_at, hud_captured_at=hud_captured_at or frame.captured_at),
+        idle_count=ctx.memory.game_state.idle_count,
+        idle_streak=ctx.memory.game_state.idle_streak,
+        visible_classes=frozenset(attrs.class_name for attrs in in_view),
+        own_army_present=not own_classes.isdisjoint(THREAT_CLASSES),
+        spatial_valid=True,
+    )
 
 
 def sync_world_state(
@@ -486,6 +532,7 @@ def sync_world_state(
         input_revision=input_revision,
     )
     game_state.buildings_seen = confirmed_buildings()
+    game_state.building_counts = confirmed_building_counts()
     game_state.research_paid = paid_research()
     game_state.enemies = minimap_enemies()
     game_state.units_bought = units_bought()

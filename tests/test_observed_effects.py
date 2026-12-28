@@ -404,12 +404,12 @@ def test_rising_food_is_progress_while_a_spend_is_unsettled(
     assert pending is not None
     ledger.note_input()
 
-    clock[0] += ex._FOOD_STALL_SECONDS
+    clock[0] += ex._STALL_SECONDS
     ex.observe_hud(4, 10, {"food": 210}, villagers=3, input_revision=ledger.input_revision)
     assert ledger.food_progress_at == clock[0]
     assert ex.ledger_policy_state().food_stalled is False
 
-    clock[0] += ex._FOOD_STALL_SECONDS
+    clock[0] += ex._STALL_SECONDS
     ex.observe_hud(4, 10, {"food": 205}, villagers=3, input_revision=ledger.input_revision)
     assert ex.ledger_policy_state().food_stalled is True
 

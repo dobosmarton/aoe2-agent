@@ -19,6 +19,7 @@ import yaml
 from detection.inference.ownership import Owner
 
 from . import executor
+from .config import config
 from .entity_snapshot import snapshot_entities
 from .entity_utils import GATHER_CLASSES_BY_KIND
 from .goal_logger import GoalLogger
@@ -402,6 +403,10 @@ async def run_scenario_async(path: Path) -> ScenarioResult:
     inputs: list[str] = []
     actions: list[str] = []
     token = executor.bind_ledger(ledger)
+    # The script names every action itself, so each feasible one must be offered, not
+    # only those a need asks for.
+    decider = config.decider
+    config.decider = "ladder"
     original = (
         executor.pyautogui,
         executor.get_game_window_rect,
@@ -464,6 +469,7 @@ async def run_scenario_async(path: Path) -> ScenarioResult:
                     failures.append(f"step {index}: {ledger.recent_failures[-1]}")
                     break
     finally:
+        config.decider = decider
         executor.pyautogui = original[0]
         executor.get_game_window_rect = original[1]
         executor.ensure_game_focused = original[2]

@@ -11,13 +11,18 @@ from .env_file import load_env_file
 
 EffortLevel = Literal["low", "medium", "high"]  # Every model of both wires takes these
 WireName = Literal["anthropic", "openai", "zen"]
+# Who picks the next action: the needs and their arbiter, or the older fixed ladder of
+# obligations, Jev's confident pick and a preference list.
+DeciderName = Literal["needs", "ladder"]
 
 # The generative-model credential, whichever vendor is serving.
 KEY_ENV = "AOE2_LLM_API_KEY"
 WIRE_ENV = "AOE2_LLM_WIRE"
+DECIDER_ENV = "AOE2_DECIDER"
 TYPESAFE_KEY_ENV = "TYPESAFE_API_KEY"
 # Derived from the Literal so the valid set is written once.
 _WIRES: Final[tuple[WireName, ...]] = get_args(WireName)
+_DECIDERS: Final[tuple[DeciderName, ...]] = get_args(DeciderName)
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +91,18 @@ def _parse_wire(value: str | None) -> WireName:
     return normalized
 
 
+def _parse_decider(value: str | None) -> DeciderName:
+    """Parse the decider env var. Missing defaults to needs; an unknown name raises, as a
+    game run with the wrong decider would be compared wrongly."""
+    if value is None or not value.strip():
+        return "needs"
+    normalized = value.strip().lower()
+    if normalized not in _DECIDERS:
+        expected = ", ".join(repr(name) for name in _DECIDERS)
+        raise ValueError(f"unknown {DECIDER_ENV}={value!r}; expected one of {expected}")
+    return normalized
+
+
 class Config(BaseModel):
     """Agent configuration."""
 
@@ -108,6 +125,7 @@ class Config(BaseModel):
     # TypeSafe drives routine policy; exact game mechanics remain code-owned.
     typesafe_api_key: str = ""
     typesafe_model: str = "jev-1.14.0"
+    decider: DeciderName = "needs"  # AOE2_DECIDER
     policy_timeout: float = Field(default=2.0, gt=0)
     policy_min_confidence: float = Field(default=0.65, ge=0.0, le=1.0)
     # Resource bar is read locally (Claude vision dropped). Backend: rapidocr
@@ -181,6 +199,7 @@ class Config(BaseModel):
             memory_model=os.environ.get("AOE2_MEMORY_MODEL") or models.memory,
             typesafe_api_key=os.environ.get(TYPESAFE_KEY_ENV, ""),
             typesafe_model=os.environ.get("AOE2_TYPESAFE_MODEL") or "jev-1.14.0",
+            decider=_parse_decider(os.environ.get(DECIDER_ENV)),
             policy_timeout=float(os.environ.get("AOE2_POLICY_TIMEOUT", "2.0")),
             policy_min_confidence=float(os.environ.get("AOE2_POLICY_MIN_CONFIDENCE", "0.65")),
             ocr_backend=os.environ.get("AOE2_OCR_BACKEND", "rapidocr"),

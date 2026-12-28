@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .catalog import UNIQUE_UNIT, UNITS, age_reached
+from .catalog import BUILDINGS, UNIQUE_UNIT, UNITS, age_reached
 
 if TYPE_CHECKING:
     from .state import PolicyState
@@ -40,6 +40,14 @@ class UnitGoal:
         return UNITS[self.unit].id
 
 
+@dataclass(frozen=True, slots=True)
+class BuildingGoal:
+    """A strategist goal for a number of one building, standing at the same time."""
+
+    building: str
+    count: int
+
+
 # Every unit the army is made of; villagers are counted by their own goal and HUD digit.
 _SOLDIERS = tuple(spec for subject, spec in UNITS.items() if subject != "villager")
 
@@ -52,6 +60,18 @@ def unit_goal(target: str) -> UnitGoal | None:
     if unit is None or count is None:
         return None
     return UnitGoal(unit, int(count.group()))
+
+
+def building_goal(target: str) -> BuildingGoal | None:
+    """The building a goal target names, and how many ("castle", "2 castles"): one if it
+    gives no number."""
+    text = re.sub(r"[^a-z0-9]+", "_", target.lower())
+    count = re.search(r"\d+", text)
+    names = (spec.subject for spec in BUILDINGS.values() if _mentions(text, spec.subject))
+    building = next(names, None)
+    if building is None:
+        return None
+    return BuildingGoal(building, max(int(count.group()), 1) if count else 1)
 
 
 def _mentions(text: str, subject: str) -> bool:

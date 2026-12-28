@@ -55,13 +55,13 @@ def test_a_resource_or_building_may_be_clicked_from_1_5_s_old_evidence(
 
 
 @pytest.mark.parametrize("cls", ["villager", "deer", "boar"])
-def test_a_moving_target_keeps_the_one_second_limit(ledger: ex.ActionLedger, cls: str) -> None:
-    _seen(cls, 1.5)
+def test_a_moving_target_keeps_the_shorter_limit(ledger: ex.ActionLedger, cls: str) -> None:
+    _seen(cls, 2.0)
     assert "too old" in _resolve(cls)
 
 
 def test_static_evidence_still_expires(ledger: ex.ActionLedger) -> None:
-    _seen("tree", 2.5)
+    _seen("tree", 4.5)
     assert "too old" in _resolve("tree")
 
 
@@ -69,7 +69,7 @@ def test_static_evidence_from_another_camera_position_is_refused(
     ledger: ex.ActionLedger,
 ) -> None:
     ledger.camera_revision = 3
-    _seen("tree", 1.5, camera=2)
+    _seen("tree", 2.0, camera=2)
     assert "too old" in _resolve("tree")
 
 

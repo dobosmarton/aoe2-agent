@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .allocation import AllocationFocus
     from .candidates import ActionCandidate, CandidateId
+    from .plan import Plan
     from .state import PolicyState
 
 
@@ -35,6 +36,8 @@ class PolicyRequest:
     source_input_revision: int = 0
     goal_revision: int = 0
     recent_failures: tuple[str, ...] = ()
+    # What the agent needs now; None when the older ladder decides.
+    plan: Plan | None = None
 
 
 @dataclass(frozen=True, slots=True)

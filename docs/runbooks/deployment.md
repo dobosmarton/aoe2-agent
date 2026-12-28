@@ -138,7 +138,7 @@ A healthy start logs these events, on the console and in `logs/runs/<UTC start>.
 | `game_loop_start` | `detection=True` |
 | `wire_warmed` | Seconds spent importing the SDK |
 | `hud_observation_published` | Repeats as the HUD is read |
-| `policy_advice_outcome` | `status=applied` most of the time; `timed_out`, `fallback` or `rejected` show why the fallback chose |
+| `policy_advice_outcome` | A mix of `status=applied` and `status=unadvised`. The second means that the agent chose without the policy, which was late or was not asked |
 | `act_execution_outcome` | `success=True` for most actions |
 | `strategist_goals_updated` | A goal count, soon after the first frame and then about every 25 s |
 

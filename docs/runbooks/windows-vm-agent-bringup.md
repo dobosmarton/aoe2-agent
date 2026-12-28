@@ -57,6 +57,6 @@ The full procedure is in [record a scored game](./baseline-experiments.md); scor
 | `tracker_native_unavailable` | `screentrack` is not installed, usually because the venv uses ARM64 Python | Recreate the venv on x64 Python 3.11: `uv sync --python <x64 python.exe>` |
 | `warning: Using incompatible environment (.venv) due to --no-sync` | `--no-sync` reused a venv built for another Python; the repo pins 3.11 | Drop `--no-sync`, or run `uv sync` first |
 | Every executor call logs `llm_api_error` with a 400 response | `AOE2_TEMPERATURE` is set and the model accepts only its default, as the `gpt-5.6` models do | Unset `AOE2_TEMPERATURE` |
-| `policy_advice_outcome status=timed_out reason=provider_timeout` on most frames | TypeSafe answers slower than `AOE2_POLICY_TIMEOUT` (2.0 s); the fallback picks every action | Check the VM's network, or raise `AOE2_POLICY_TIMEOUT` |
+| `policy_advice_outcome status=unadvised` on most frames, and about 2 s for the `policy` phase in `loop_latency` | TypeSafe answers slower than `AOE2_POLICY_TIMEOUT` (2.0 s), so the agent picks every action by its needs alone | Check the VM's network, or raise `AOE2_POLICY_TIMEOUT` |
 | `game_profile_unusable` | The profile's `platform` does not match the machine | Use a profile with `"platform": "windows"` |
 | `api_cost` reports $0.00 and `pricing_unknown_model` appears | The model name is missing from `apps/agent/src/providers/pricing.py` | Add the exact name there ([LLM providers](../agent/llm-providers.md#cost-accounting)) |

@@ -1,6 +1,5 @@
 """Strategist LLM provider for goal generation."""
 
-import asyncio
 import contextlib
 import time
 from pathlib import Path
@@ -11,12 +10,20 @@ import numpy as np
 import structlog
 from pydantic import BaseModel, Field
 
+from ..background import in_background
 from ..config import config
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..goals import Goal
 from ..memory import GameState
+from ..policy.aims import MOST_WORKERS, WORKER_TARGET
 from ..policy.allocation import Allocation
-from ..policy.catalog import BY_ID, POPULATION_LIMIT, TRAINING_BANK_SHARE, TRAINING_BATCH_LIMIT
+from ..policy.catalog import (
+    BY_ID,
+    LARGE_TRAINING_BATCH,
+    POPULATION_LIMIT,
+    TRAINING_BANK_SHARE,
+    TRAINING_BATCH_LIMIT,
+)
 from ..resource_ocr import (
     Backend,
     Calibration,
@@ -211,7 +218,7 @@ async def read_hud_readings(
 ) -> tuple[ResourceReadings, Calibration | None]:
     """Decode an image once for file and evaluation callers."""
     try:
-        rgb = await asyncio.to_thread(decode_rgb_pixels, screenshot_bytes)
+        rgb = await in_background(decode_rgb_pixels, screenshot_bytes)
     except (OSError, ValueError) as exc:
         log.warning("hud_read_failed", error=repr(exc))
         return {}, None
@@ -246,11 +253,11 @@ async def read_hud_pixels(
     """
     try:
         width, height = full_size
-        hud = await asyncio.to_thread(prepare_hud_pixels, rgb, full_size)
+        hud = await in_background(prepare_hud_pixels, rgb, full_size)
         calib = calibration_for(width, height)
         if calib is None:
             # Detection runs RapidOCR over the top band — CPU-bound, off the loop.
-            calib = await asyncio.to_thread(autodetect_calibration_pixels, rgb, full_size=full_size)
+            calib = await in_background(autodetect_calibration_pixels, rgb, full_size=full_size)
             if calib is not None:
                 log.info("ocr_autodetect", width=width, height=height, fields=sorted(calib.fields))
         if calib is None:
@@ -258,7 +265,7 @@ async def read_hud_pixels(
             return {}, None
         template_primary = config.ocr_backend == "template" or _has_fast_templates(calib)
         backend: Backend = "template" if template_primary else cast("Backend", config.ocr_backend)
-        ocr = await asyncio.to_thread(read_resource_bar_pixels, hud, calib, backend=backend)
+        ocr = await in_background(read_resource_bar_pixels, hud, calib, backend=backend)
         readings = _clean_readings(ocr)
         if (
             mode == "routine"
@@ -270,7 +277,7 @@ async def read_hud_pixels(
             # every ordinary frame. Keep the calibrated worker digits: the text
             # OCR backend does not read this small HUD font reliably.
             slow = _clean_readings(
-                await asyncio.to_thread(
+                await in_background(
                     read_resource_bar_pixels,
                     hud,
                     calib,
@@ -285,7 +292,7 @@ async def read_hud_pixels(
             log.warning("ocr_frame_discarded", fields=sorted(readings))
             return {}, calib
         if mode == "routine" and _age_read_due(turn, template_primary=template_primary):
-            age = await asyncio.to_thread(read_age_pixels, hud, calib)
+            age = await in_background(read_age_pixels, hud, calib)
             if age:
                 readings["age"] = age
         log.info("ocr_readings", **readings)
@@ -344,8 +351,11 @@ def _prompt_facts() -> dict[str, str]:
     return {
         "population_limit": str(POPULATION_LIMIT),
         "training_batch_limit": str(TRAINING_BATCH_LIMIT),
+        "large_training_batch": str(LARGE_TRAINING_BATCH),
         "training_bank_share": f"{TRAINING_BANK_SHARE:.0%}",
         "castle_cost": ", ".join(f"{amount} {kind}" for kind, amount in castle.cost),
+        "worker_target": str(WORKER_TARGET),
+        "most_workers": str(MOST_WORKERS),
     }
 
 

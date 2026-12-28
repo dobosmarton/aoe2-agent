@@ -15,6 +15,7 @@ from typing import cast
 
 from ..policy.catalog import (
     BUILDINGS,
+    LARGE_TRAINING_BATCH,
     RESEARCH,
     TRAINING_BANK_SHARE,
     TRAINING_BATCH_LIMIT,
@@ -250,6 +251,7 @@ _ACTION_TOOLS.extend(
             "name": "train_unit",
             "description": (
                 f"Train catalogued military units. One order queues up to {TRAINING_BATCH_LIMIT}, "
+                f"and up to {LARGE_TRAINING_BATCH} from a large bank, "
                 f"spending at most {TRAINING_BANK_SHARE:.0%} of what is banked. Each unit's cost "
                 "and population slot remain committed until observed settlement. "
                 f"Options: {_UNIT_OPTIONS}."

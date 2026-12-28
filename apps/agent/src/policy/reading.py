@@ -14,7 +14,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .candidates import ActionCandidate
+from .candidates import ActionCandidate, strong_enough
 from .catalog import ELITE_UNIQUE_UNIT, UNIQUE_UNIT, age_reached
 
 if TYPE_CHECKING:
@@ -53,19 +53,34 @@ def due_reading(state: PolicyState) -> ActionCandidate | None:
 
 
 def army_reading_due(state: PolicyState) -> bool:
-    """Whether soldiers exist, an enemy shows to send them to, and nothing known says
-    whether any of them is idle.
+    """Whether idle soldiers would get an order now, and nothing known says whether any
+    soldier is idle.
 
-    Before an enemy shows there is nothing the answer could change: the army is
-    offered no attack.
+    Without an enemy near the base, or one the army is strong enough for, the answer
+    could change nothing: 9% of the decisions on 2026-12-27 were such readings.
     """
-    enemy_shows = any(enemy.area > 0 for enemy in state.enemies)
-    if not state.military or not enemy_shows or READ_ARMY in state.suppressed_actions:
+    if (
+        not state.military
+        or not _has_order_for_army(state)
+        or READ_ARMY in state.suppressed_actions
+    ):
         return False
     army = state.army
     if army is None:
         return True
     return not army.idle and state.captured_at - army.at >= ARMY_READING_SECONDS
+
+
+def _has_order_for_army(state: PolicyState) -> bool:
+    """Whether idle soldiers would be sent somewhere: to defend, or to attack."""
+    if state.base_in_danger:
+        return state.intruder is not None
+    return any(
+        enemy.area > 0
+        and enemy.color not in state.fruitless_targets
+        and strong_enough(enemy.color, state)
+        for enemy in state.enemies
+    )
 
 
 def unique_unit_reading_due(state: PolicyState) -> bool:

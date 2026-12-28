@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, assert_never
 from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
 from .civilization import BASE_GAME, Civilization
+from .traits import WORKER_HOME
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -18,10 +20,13 @@ if TYPE_CHECKING:
 
     from ..game_profile import PlayerColor
     from ..memory import GameState
-    from ..players import AttackOrder, EnemyColor, EnemySighting, PlayerGroup
+    from ..players import AttackOrder, DarkPlace, EnemyColor, EnemySighting, PlayerGroup
     from .allocation import Allocation
     from .army import ArmyReading
     from .catalog import Resource
+    from .posture import Posture
+    from .sites import KnownMine
+    from .upkeep import RepairJob
 
 _NO_COUNTS: Mapping[str, int] = MappingProxyType({})
 
@@ -33,6 +38,12 @@ def _no_counts() -> Mapping[str, int]:
 
 
 _NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
+
+
+# Soldiers that make the base safe from the enemies near it: some against anyone, and two
+# for each enemy unit, which covers about 4 minimap pixels.
+_SMALLEST_GUARD = 15
+_GUARDS_PER_PIXEL = 0.5
 
 
 def _no_peaks() -> Mapping[EnemyColor, int]:
@@ -58,6 +69,8 @@ class PolicyState:
     population_cap: int = 0
     population_known: bool = True
     villagers: int | None = None
+    # The most villagers there were at one time.
+    most_villagers: int = 0
     villagers_ordered: int = 0
     buildings_seen: frozenset[str] = frozenset()
     pending_buildings: frozenset[str] = frozenset()
@@ -79,6 +92,43 @@ class PolicyState:
     assignment_pending: bool = False
     food_stalled: bool = False
     tc_stalled: bool = False
+    # Actions that failed several times in a row: other ways to the same end go first.
+    resting_actions: frozenset[str] = frozenset()
+    # What the last choice left in the bank for a purchase that matters more.
+    saved_resources: Mapping[str, int] = field(default_factory=_no_counts)
+    # How many of each counted building stand; one that isn't listed stands once if at all.
+    building_counts: Mapping[str, int] = field(default_factory=_no_counts)
+    # How many of a building the strategist's goals ask for, where that is more than one.
+    building_targets: Mapping[str, int] = field(default_factory=_no_counts)
+    # Buildings that stood and are gone, as far as the evidence says.
+    lost_buildings: frozenset[str] = frozenset()
+    # The mines the minimap shows, nearest the base first.
+    mines: tuple[KnownMine, ...] = ()
+    posture: Posture = "peace"
+    # The largest group of enemies moving near the base.
+    intruder: PlayerGroup | None = None
+    # The minimap pixels all the enemies moving near the base cover.
+    intruders_area: int = 0
+    # How long ago the idle soldiers were last sent to defend the base.
+    seconds_since_defence: float = math.inf
+    # The building to repair next, or to look at for damage.
+    repair: RepairJob | None = None
+    # Whether siege units that need a target of their own can be near the enemy now, and
+    # whether such an order ever worked.
+    siege_to_aim: bool = False
+    siege_aimed: bool = False
+    # A building that was paid for and never seen finished, once it is time to look at it.
+    unfinished: str = ""
+    # Farms in view that nobody works on.
+    free_farms: int = 0
+    # The unseen parts of the map a scout can look at now, nearest the base first.
+    dark_places: tuple[DarkPlace, ...] = ()
+    # Soldiers bought since the idle ones last got an order.
+    new_soldiers: int = 0
+    # The enemies the score list crosses out: they are no targets any more.
+    players_out: frozenset[EnemyColor] = frozenset()
+    # Enemies the last attacks took nothing from: they may be out of the game.
+    fruitless_targets: frozenset[EnemyColor] = frozenset()
     visible_classes: frozenset[str] = frozenset()
     own_army_present: bool = False
     spatial_valid: bool = True
@@ -107,6 +157,9 @@ class PolicyState:
         object.__setattr__(
             self, "reserved_resources", MappingProxyType(dict(self.reserved_resources))
         )
+        object.__setattr__(self, "saved_resources", MappingProxyType(dict(self.saved_resources)))
+        object.__setattr__(self, "building_counts", MappingProxyType(dict(self.building_counts)))
+        object.__setattr__(self, "building_targets", MappingProxyType(dict(self.building_targets)))
         object.__setattr__(self, "enemy_peaks", MappingProxyType(dict(self.enemy_peaks)))
         object.__setattr__(self, "units_bought", MappingProxyType(dict(self.units_bought)))
 
@@ -123,6 +176,31 @@ class PolicyState:
         return military_count(self.population, self.villagers)
 
     @property
+    def base_in_danger(self) -> bool:
+        """Whether enemies attack the base and the army isn't clearly larger than they are.
+
+        A large army keeps the base safe while other work goes on: on 2026-12-27 the
+        whole economy waited for a safe base for 126 of 184 minutes.
+        """
+        return self.posture == "attack" and not self.outnumbers_intruders
+
+    @property
+    def outnumbers_intruders(self) -> bool:
+        """Whether the army is clearly larger than what moves near the base."""
+        return self.military is not None and self.military >= self.guard_needed
+
+    @property
+    def guard_needed(self) -> float:
+        """How many soldiers make the base safe from what moves near it."""
+        largest = 0 if self.intruder is None else self.intruder.area
+        return _SMALLEST_GUARD + max(self.intruders_area, largest) * _GUARDS_PER_PIXEL
+
+    @property
+    def calm(self) -> bool:
+        """Whether nothing near the base calls for more soldiers."""
+        return self.posture == "peace" or self.outnumbers_intruders
+
+    @property
     def own_base(self) -> PlayerGroup | None:
         """The largest group of the player's own colour on the minimap."""
         return own_base(self.minimap_groups)
@@ -131,6 +209,13 @@ class PolicyState:
     def enemies(self) -> tuple[EnemySighting, ...]:
         """Each enemy the minimap has shown this game, as it shows now."""
         return enemy_sightings(self.minimap_groups, self.enemy_peaks)
+
+    def count_of(self, building: str) -> int:
+        """How many of `building` stand. The game starts with the workers' home."""
+        if building in self.lost_buildings:
+            return 0
+        assumed = building in self.buildings_seen or building == WORKER_HOME
+        return self.building_counts.get(building, int(assumed))
 
     def largest_group(self, color: PlayerColor) -> PlayerGroup | None:
         """The largest group of one player's colour on the minimap, if it shows."""
@@ -153,6 +238,10 @@ class PolicyState:
     def uncommitted(self, kind: Resource) -> int:
         """What is banked of one resource and not yet owed to an unsettled purchase."""
         return self.banked(kind) - self.reserved_resources.get(kind, 0)
+
+    def spare(self, kind: Resource) -> int:
+        """What is uncommitted and not saved for a purchase that matters more."""
+        return max(self.uncommitted(kind) - self.saved_resources.get(kind, 0), 0)
 
 
 def military_count(population: int, villagers: int) -> int:

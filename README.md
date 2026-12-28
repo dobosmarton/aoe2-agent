@@ -11,7 +11,7 @@ The repository also holds the tools around the agent: detector training and serv
 ```mermaid
 flowchart TB
     GAME["AoE2 window"] -->|frames| SEE["Perceive<br/>YOLO detector, tracker, HUD OCR"]
-    SEE -->|text facts| ACT["Act<br/>TypeSafe policy or fallback"]
+    SEE -->|text facts| ACT["Act<br/>needs, TypeSafe policy, arbiter"]
     SEE -->|text facts| THINK["Deliberate<br/>strategist and executor LLMs"]
     THINK -->|goals| ACT
     ACT --> EXEC["Checks and action ledger"]
@@ -23,9 +23,9 @@ flowchart TB
 |---|---|---|---|
 | Strategist | `gpt-6.1-terra` | Every 25 s, and early on a new age or an alarm | Goals and how many villagers each resource gets |
 | Policy | `jev-1.14.0` (TypeSafe) | On fresh frames, at most one request per 0.5 s | One action from a catalog of actions that are possible right now |
-| Executor | `gpt-6-luna` | On an alarm, a tactical handoff or a recovery | Combat and recovery, through guarded tools |
+| Executor | `gpt-6-luna` | When the agent is stuck: three failures in a row, or no progress for 30 s | A way out, through guarded tools |
 
-- **Slow models do not stall the game.** Perceiving, acting and deliberating run as separate loops. If the policy takes longer than 2 s, a deterministic fallback picks from the same catalog.
+- **Slow models do not stall the game.** Perceiving, acting and deliberating run as separate loops. If the policy takes longer than 2 s, the agent picks from the same catalog by its own needs.
 - **Advice is checked before it is used.** An answer runs only if its action is still possible on the newest frame.
 - **Actions are verified, not assumed.** A per-game ledger settles each purchase against later screen readings and feeds failures back to the models.
 

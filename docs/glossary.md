@@ -9,32 +9,36 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | ActionLedger | Per-game record of HUD baselines, pending commitments, reservations and settled outcomes, kept in `apps/agent/src/executor.py`. | [Actions and execution](agent/actions-and-execution.md) |
 | ActionOutcome | One ledger record, with status pending, purchased, confirmed, failed, uncertain or cancelled. | [Actions and execution](agent/actions-and-execution.md) |
 | Allocation focus | TypeSafe's `balanced`, `food`, `wood`, `gold` or `stone` choice. At confidence 0.65 or above it adds one villager slot to the per-age mix. | [Decision loops](agent/decision-loops.md) |
-| Army attack | The `attack_<colour>` catalog actions, which send idle soldiers to an enemy's largest group on the minimap. Offered only when the HUD shows soldiers, none are known to be busy, and that enemy shows on the minimap. | [Decision loops](agent/decision-loops.md) |
+| Arbiter | The code that picks one action from everything that serves a need (`apps/agent/src/policy/arbiter.py`). The class of the need decides first, then a score. | [Decision loops](agent/decision-loops.md#the-arbiter) |
+| Army attack | The `attack_<colour>` catalog actions, which send idle soldiers to an enemy's largest group on the minimap. Offered only when that enemy shows on the minimap and the army is free and large enough for it. | [Decision loops](agent/decision-loops.md) |
+| Belief | What the agent holds true about a building: `standing`, `doubtful` or `lost`. Each press of its "go to" key is evidence. | [Actions and execution](agent/actions-and-execution.md#what-the-agent-believes-stands) |
 | camera_revision | Ledger counter bumped by camera inputs and by detected pans or resets. A box from another revision cannot be clicked. | [Perception](agent/perception.md) |
 | capture_id | Increasing number of a native capture within one `GameSource`. Boxes and HUD readings each record the capture they came from. | [Perception](agent/perception.md) |
 | ChatWire | The protocol each LLM vendor adapter implements. It holds every vendor detail and no game logic. | [LLM providers](agent/llm-providers.md) |
 | class_agreement | The winning label's share of the tracker's confidence-weighted label vote. It is not a calibrated probability. | [Tracking](agent/tracking.md) |
-| Deterministic fallback | `select_fallback`, the ordered preferences the actor uses when TypeSafe advice times out, fails or is rejected. When it would only `wait`, TypeSafe's low-confidence pick runs instead. | [Decision loops](agent/decision-loops.md) |
+| Deterministic fallback | `select_fallback`, the ordered preferences of the [older decider](agent/decision-loops.md#the-older-decider) for when TypeSafe advice times out, fails or is rejected. By default it is only logged, to compare the two deciders. | [Decision loops](agent/decision-loops.md#the-deterministic-fallback) |
 | EntitySnapshot | Immutable published entity: track ID, smoothed and raw label, class agreement, box and capture stamps. | [Perception](agent/perception.md) |
 | Feasible catalog | The `ActionSpec` entries in `apps/agent/src/policy/catalog.py`, filtered by `eligible()` against the current `PolicyState`. | [Decision loops](agent/decision-loops.md) |
 | Footprint | A building's ground in frame pixels, its edge in tiles scaled from the detected Town Center's width (4 tiles). Placement leaves out a spot whose footprint overlaps a building, tree or mine while free ground exists. | [Actions and execution](agent/actions-and-execution.md) |
 | FramePipe | Single-writer channel from the perception loop to the act and deliberate loops. It holds the latest `Perception` and wakes waiters on each publication. | [Perception](agent/perception.md) |
-| Input revision | Ledger counter bumped by every input. A decision computed from an older frame is discarded. | [Actions and execution](agent/actions-and-execution.md) |
+| Input revision | Ledger counter bumped by every input. A choice is always made on a frame taken after the last input. | [Actions and execution](agent/actions-and-execution.md) |
 | Memory | A Markdown rule in `apps/agent/memories/NNN_title.md`, written after a game by `MemoryChain` and loaded into the executor's cached system prompt. | [Prompts and context](agent/prompts-and-context.md) |
 | Minimap reading | Each player's groups of colour on the minimap (`apps/agent/src/minimap.py`). It tells the agent where enemies are and how much of them is left. | [Perception](agent/perception.md) |
-| Obligation | Idle-worker or Town Center production work that `AgentController` forces once it has been observable for 5 s. TypeSafe cannot decline it. | [Decision loops](agent/decision-loops.md) |
+| Need | A fact that must become true, such as room for more people or an income of gold. It has a class, a weight and several ways to serve it. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Obligation | Older decider only: idle-worker or Town Center production work that `AgentController` forces once it has been observable for 5 s. | [Decision loops](agent/decision-loops.md#obligations-the-policy-cannot-decline) |
 | Perception | The frozen frame the loops share: screenshot, entities, HUD readings and separate spatial and HUD capture IDs, versions and times. | [Perception](agent/perception.md) |
 | Placement preview | The game's drawing of the building on the cursor, red where it cannot go. The agent hovers up to 8 spots and clicks the first one whose preview is drawn and not red (`apps/agent/src/placement_preview.py`). | [Actions and execution](agent/actions-and-execution.md) |
 | PolicyAdvice | TypeSafe's answer for one frame: an action choice and an allocation focus, each with a confidence, tied to the source tick. | [Decision loops](agent/decision-loops.md) |
-| PolicyState | Frozen snapshot of observed HUD facts plus unsettled ledger commitments, read by the catalog and by TypeSafe. | [Decision loops](agent/decision-loops.md) |
+| PolicyState | Frozen snapshot of observed facts plus unsettled ledger commitments, read by the catalog, the needs and TypeSafe. | [Decision loops](agent/decision-loops.md) |
+| Posture | The danger at the base: `peace`, `threat` or `attack`, from enemies that move near it, villagers that die and the game's own warning. | [Perception](agent/perception.md#minimap) |
 | RecoveryBudget | Allows three recovery cycles without food or villager progress, then stops the game with `essential_progress_unverified`. | [Actions and execution](agent/actions-and-execution.md) |
 | screentrack | Rust tracker library with Python bindings, the default tracker backend (`AOE2_TRACKER=native`). | [Tracking](agent/tracking.md) |
 | Shadow tracker | `AOE2_TRACKER=shadow`: runs the Python and Rust trackers together, acts on Python's output and logs the differences. | [Tracking](agent/tracking.md) |
-| Spatial refresh | A post-input capture that an action requests through `frame_refresh`, with a 3 s timeout. | [Perception](agent/perception.md) |
+| Spatial refresh | A post-input capture that an action requests through `frame_refresh`, with a 5 s timeout. | [Perception](agent/perception.md) |
 | Strategist brief | Text from `apps/agent/src/strategist_brief.py` in each strategist request: the situation from the agent's records, the gap to the next age and the actions the current age allows. | [Prompts and context](agent/prompts-and-context.md) |
 | System blocks | The executor's two cacheable system prompt parts: `core.md`, `hotkeys.md` and memories, then the current age's prompt. | [Prompts and context](agent/prompts-and-context.md) |
-| tactical_handoff | Catalog action, feasible only with an own army visible, that asks the deliberate loop to run the LLM executor. | [Decision loops](agent/decision-loops.md) |
-| TypeSafe System One | The routine policy model that picks one feasible catalog action per frame. | [Decision loops](agent/decision-loops.md) |
+| tactical_handoff | Older decider only: catalog action, feasible with an own army visible, that asks the deliberate loop to run the LLM executor. | [Decision loops](agent/decision-loops.md) |
+| TypeSafe System One | The routine policy model. It gives each action offered a probability, which is one part of the arbiter's score. | [Decision loops](agent/decision-loops.md) |
 | Wire | The adapter that selects a vendor: `openai`, `zen` or `anthropic`, set with `AOE2_LLM_WIRE`. | [LLM providers](agent/llm-providers.md) |
 
 ## Detection

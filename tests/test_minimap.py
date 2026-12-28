@@ -6,13 +6,15 @@ from typing import TYPE_CHECKING
 
 import cv2
 import pytest
-from gameplay_agent.minimap import read_minimap
-from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, PlayerGroup
+from gameplay_agent.minimap import read_minimap, read_surroundings
+from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, PlayerGroup, meeting_point
 
+from tests import minimap_games
 from tests.army_frames import blank, minimap
 
 if TYPE_CHECKING:
     import numpy as np
+    from gameplay_agent.game_profile import PlayerColor
 
 # Inside the probe frame's minimap diamond, away from every player.
 _EMPTY_GROUND = (2724, 1880)
@@ -84,3 +86,32 @@ def test_distance_is_measured_in_map_widths() -> None:
     groups = read_minimap(minimap())
     base, yellow = groups[0], _largest(groups, "yellow")
     assert base.distance_to(yellow) == pytest.approx(0.44, abs=0.02)
+
+
+def test_a_black_map_is_unseen_from_edge_to_edge() -> None:
+    places = [spot.place for spot in read_surroundings(blank()).dark]
+    assert min(map(min, places)) < 0.05 and max(map(max, places)) > 0.95
+
+
+def test_the_unseen_parts_are_the_black_ones() -> None:
+    pixels = minimap()
+    points = [spot.point for spot in read_surroundings(pixels).dark]
+    assert max(pixels[y, x].max() for x, y in points) <= 12
+
+
+def _group(color: PlayerColor, x: int, along: float) -> PlayerGroup:
+    return PlayerGroup(color, (x, 1700), 100, (along, 0.4))
+
+
+def test_the_army_meets_beside_the_base_on_the_nearest_enemy_s_side() -> None:
+    groups = (_group("blue", 2800, 0.8), _group("red", 2600, 0.3), _group("cyan", 2400, 0.0))
+    assert meeting_point(groups) == (2752, 1700)
+
+
+def test_there_is_no_meeting_point_without_an_enemy() -> None:
+    assert meeting_point((_group("blue", 2800, 0.8),)) is None
+
+
+def test_only_the_enemies_on_the_river_are_afloat() -> None:
+    enemies = read_surroundings(minimap_games.frame("ships")).enemies
+    assert [(enemy.color, enemy.area) for enemy in enemies if enemy.afloat] == [("cyan", 17)]

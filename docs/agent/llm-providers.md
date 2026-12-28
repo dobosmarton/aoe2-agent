@@ -7,7 +7,7 @@ The agent calls three model services. Two of them, the executor and the strategi
 - One environment variable, `AOE2_LLM_WIRE`, picks the vendor, and the [default models follow it](#wire-selection-and-model-defaults).
 - Tools, turns and results have one vendor-neutral form, and [each wire converts them](#what-a-wire-does).
 - No model gets a screenshot; every request is text.
-- A failed call never ends the game: the executor waits one second, the strategist keeps its goals, and the policy hands over to a [fallback](decision-loops.md#the-deterministic-fallback).
+- A failed call never ends the game: the executor waits one second, the strategist keeps its goals, and the act loop [decides without the policy](decision-loops.md#the-arbiter).
 - Costs come from [one price table](#cost-accounting), and a model missing from it counts as $0.00.
 
 ## Provider, wire, vendor
@@ -97,7 +97,7 @@ Both wires raise `ModelRefusedError` on a refusal. Retries of 429 and 5xx respon
 
 | Method | What it runs | Called on |
 |---|---|---|
-| `act` | Tool loop over all 14 tools | Alarm or tactical handoff |
+| `act` | Tool loop over all 14 tools | Alarm or tactical handoff, with the [older decider](decision-loops.md#the-older-decider) only |
 | `act_recovery` | Tool loop over 6 tools, at most 3 tool actions | Recovery |
 
 `plan` and `get_actions`, which can ask for one structured answer instead, have no callers outside the tests.
@@ -147,11 +147,11 @@ A successful call logs `strategist_response`. A failed one logs `strategist_erro
 | Question | Asked when | Options |
 |---|---|---|
 | `allocation_focus` | Always | `balanced`, `food`, `wood`, `gold`, `stone` |
-| `gameplay_action` | More than one candidate is feasible | The candidate ids, each described with its immediate cost |
+| `gameplay_action` | More than one action serves a need | The action ids, each described with its immediate cost |
 
 The answer comes back as a `PolicyAdvice` with a choice, a confidence and a probability map per question. A single candidate is returned at confidence 1.0 without asking.
 
-The model is `AOE2_TYPESAFE_MODEL`, default `jev-1.14.0`. The client never retries and times out after `AOE2_POLICY_TIMEOUT` (2.0 s). An SDK error, a missing answer or a choice outside the offered set raises `PolicyAdvisorError`. `TYPESAFE_API_KEY` is required, and `main.py` exits without it. How advice is applied or rejected is in [decision loops](decision-loops.md#applying-or-rejecting-advice).
+The model is `AOE2_TYPESAFE_MODEL`, default `jev-1.14.0`. The client never retries and times out after `AOE2_POLICY_TIMEOUT` (2.0 s). An SDK error, a missing answer or a choice outside the offered set raises `PolicyAdvisorError`. `TYPESAFE_API_KEY` is required, and `main.py` exits without it. How advice is used is in [decision loops](decision-loops.md#the-arbiter).
 
 ## Prompt caching
 

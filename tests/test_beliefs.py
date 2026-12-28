@@ -76,14 +76,61 @@ def test_an_unread_or_old_selection_is_no_evidence(ledger: ex.ActionLedger) -> N
     assert ledger.beliefs.named("standing") == {"stable"}
 
 
-def test_a_lost_building_still_gates_actions_as_before(
-    ledger: ex.ActionLedger, clock: list[float]
+@pytest.mark.parametrize("building", ["stable", "mill", "castle"])
+def test_a_lost_building_no_longer_stands(
+    ledger: ex.ActionLedger, clock: list[float], building: str
 ) -> None:
-    """The beliefs are only logged for now: no decision may change with them."""
-    ex.record_confirmed_buildings(["stable"])
+    ex.record_confirmed_buildings([building])
     for _ in range(2):
         clock[0] += 60.0
         _select(ledger, "town_center")
-        ledger.weigh_selection("stable")
-    assert ledger.beliefs.named("lost") == {"stable"}
+        ledger.weigh_selection(building)
+    assert ledger.beliefs.named("lost") == {building}
+    assert building not in ex.confirmed_buildings()
+    assert ex.ledger_policy_state(ledger).count_of(building) == 0
+
+
+def _lose(ledger: ex.ActionLedger, clock: list[float], building: str) -> None:
+    """Its key selects something else at two moments."""
+    for _ in range(2):
+        clock[0] += 60.0
+        _select(ledger, "town_center")
+        ledger.weigh_selection(building)
+
+
+def _see(clock: list[float], building: str, times: int) -> None:
+    for _ in range(times):
+        clock[0] += 5.0
+        ex.record_observed_buildings([(f"{building}_1", building)])
+
+
+@pytest.mark.parametrize(("times", "stands"), [(1, False), (5, True)], ids=["once", "often"])
+def test_a_lost_building_stands_again_once_seen_often(
+    ledger: ex.ActionLedger, clock: list[float], times: int, stands: bool
+) -> None:
+    ex.record_confirmed_buildings(["stable"])
+    _lose(ledger, clock, "stable")
+    _see(clock, "stable", times)
+    assert ("stable" in ex.confirmed_buildings()) is stands
+
+
+def test_sightings_do_not_bring_a_building_back_a_second_time(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    ex.record_confirmed_buildings(["stable"])
+    _lose(ledger, clock, "stable")
+    _see(clock, "stable", 5)
+    _lose(ledger, clock, "stable")
+    _see(clock, "stable", 20)
+    assert "stable" not in ex.confirmed_buildings()
+
+
+def test_a_new_purchase_restores_what_sightings_no_longer_can(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    ex.record_confirmed_buildings(["stable"])
+    _lose(ledger, clock, "stable")
+    _see(clock, "stable", 5)
+    _lose(ledger, clock, "stable")
+    ex.record_confirmed_buildings(["stable"])
     assert "stable" in ex.confirmed_buildings()

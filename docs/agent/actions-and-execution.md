@@ -12,23 +12,30 @@ A decision is only a name, such as "build a house". This page covers what turns 
 
 ## Action types
 
-There are 16 action types.
+There are 23 action types.
 
 | Type | Fields | What the handler does |
 |---|---|---|
-| `build` | `menu`, `building_key` | Selects a builder, opens the menu, places, presses `h` |
+| `build` | `menu`, `building_key`, `mine_kind` | Selects a builder, opens the menu, places, presses `h` |
 | `research` | `tech` | Goes to the building, verifies the selection, presses the research key |
-| `queue_villager` | none | `h`, verifies the Town Center, `q` |
-| `train_unit` | `unit` (12 units) | Goes to the building, verifies the selection, presses the unit key up to 5 times |
+| `queue_villager` | none | `h`, verifies the Town Center, `q` up to 5 times |
+| `train_unit` | `unit` (12 units) | Goes to the building, verifies the selection, presses the unit key up to 10 times |
 | `assign_idle` | `resource` | Sends an idle villager to a resource |
 | `reassign` | `source`, `resource` | Moves a working villager from one resource to another |
 | `attack_army` | `color` | Sends idle soldiers to that enemy's largest group on the minimap |
+| `defend_base` | none | Sends idle soldiers to the largest group of enemies that moves near the base |
+| `gather_army` | none | Sends idle soldiers to the meeting point beside the base |
+| `scout` | none | Sends one idle soldier to the nearest unseen part of the map near the base |
+| `repair` | none | Looks at the building most in need of it, and sends a villager if it is damaged |
+| `finish_building` | none | Looks at a paid building nobody saw finished, and sends a villager to complete it |
+| `aim_siege` | none | Orders a siege unit at the enemy the army was sent to to attack a building there |
+| `trade` | `trade`, `lots` | Goes to the market and presses the sell or buy key up to 5 times |
 | `read_unique_unit`, `read_army` | none | Reads a fact from the game; see [army attacks and readings](#army-attacks-and-readings) |
 | `click`, `right_click` | x/y, `target_id` or `target_class` | Left click, or a unit order with the profile's command button |
 | `press` | `key`, `modifiers`, `rescan`, `selection_only` | Key or chord; optionally waits for a fresh view |
 | `drag`, `scroll`, `wait`, `detect` | coordinates, clicks, `ms`, none | Raw input, a delay, or a wait for a fresh frame |
 
-One `train_unit` order queues at most 5 units (`TRAINING_BATCH_LIMIT`) and spends at most half of the uncommitted bank (`TRAINING_BANK_SHARE`), so it does not empty what an age advance or a building is being saved for. It always queues at least one.
+One `train_unit` order queues at most 5 units (`TRAINING_BATCH_LIMIT`), or up to 10 when half of the bank pays for 20 (`LARGE_TRAINING_BATCH`), and spends at most half of the uncommitted bank (`TRAINING_BANK_SHARE`), so it does not empty what an age advance or a building is being saved for. It always queues at least one.
 
 `press` refuses `escape`, `esc`, `f10` and `f3`, which open the game menu or pause. An action that fails validation is dropped silently.
 
@@ -62,7 +69,7 @@ A point action becomes frame pixels, or is refused:
 
 | Rule | Limit |
 |---|---|
-| Age of the detected boxes | 1.0 s. For a building, resource, herdable animal or placement, 2.0 s if the camera has not moved |
+| Age of the detected boxes | 1.5 s. For a building, resource, herdable animal or placement, 4.0 s if the camera has not moved |
 | Camera | A camera key or rescan invalidates the view until a fresh frame arrives |
 | `target_id` | Refused if the input or camera revision, capture, class or centre changed since it was bound, or if only track history supports the class |
 | Click point | A point of the target's box that no other object covers; refused under a HUD panel |
@@ -77,8 +84,12 @@ The builder is an idle villager (`.`), or a detected villager when none is idle.
 | Building | Candidate spots |
 |---|---|
 | Lumber camp, mining camp, and a mill when berries are in view | Rings 150, 210 and 270 px around the resource |
-| Everything else | Free ground anywhere in view: explored, clear of detected objects and HUD panels, not refused lately. The spot nearest the Town Center comes first, then others at least one building width apart |
+| Everything else | Free ground anywhere in view: explored, clear of detected objects and HUD panels, not refused lately. The spot nearest the Town Center comes first, then others at least one building width apart. Ground within 6.5 tiles of a mill or Town Center comes last, because farms belong there |
+| Farm | Free ground within 6.5 tiles of a mill or Town Center in view, and nowhere else. Farms are flat, so their slanted ground is compared, not the boxes around it |
+| Every mill after the first | Free ground 8 to 24 tiles from the nearest mill or Town Center in view. Mills placed earlier count too, because a mill between houses is often not detected |
 | Everything else, when nothing in view is free | Rings 280 to 640 px around the Town Center |
+
+A farm, and each mill after the first, looks for its place at the base when the view shows no mill or Town Center, or when the builder is an idle villager, who can stand anywhere. A camp for a mine on the minimap always looks at that mine first. If the view shows nothing to gather there, no camp is placed, and after 2 such looks the mine counts as empty.
 
 Spacing the spots out means each hover tests a different place. A building's size comes from the detected Town Center, which is 4 tiles wide: 2 tiles for a house, mill or camp, 4 for a market, university, siege workshop or castle, 3 for the rest.
 
@@ -114,12 +125,24 @@ Ground the game refused is remembered as an offset from the Town Center, and the
 
 The ledger records the attack as `confirmed` when the order is given; it does not track the outcome of the fight. Later minimap readings show how much of the enemy is left.
 
+`defend_base` and `gather_army` give their orders the same way, to another point. `scout` selects one soldier with `,` alone, which moves the camera to it, so it ends with `h`.
+
 Two actions only read the game. The [act loop](decision-loops.md#readings-the-agent-takes-itself) runs them when they are due, and a failed one is retried after 60 s.
 
 | Action | Reads |
 |---|---|
 | `read_unique_unit` | The castle's unique unit, its price and its elite upgrade, from the help panel shown on hover. It clicks no button |
 | `read_army` | Whether any soldier is idle, from the same Ctrl+`,` selection |
+
+### Repair and siege units
+
+`repair` presses the building's "go to" key and reads the life bar under its picture. With 90% or more nothing is repaired. Otherwise it selects a villager in view and right-clicks the building. Either way it then looks back at the base. A try that raised no life in 40 s is repeated, every second time with the repair key `E`, and meanwhile another damaged building gets its turn. After 3 such tries the building rests for 5 minutes. The event `repair_ordered` keeps the villager's new role from the panel.
+
+`aim_siege` serves units that an attack-move leaves packed, such as trebuchets. From 75 s to 360 s after an attack order it moves the view to that enemy, selects such a unit and right-clicks a building there. Until one of these orders works, only 2 such units are trained. The event is `siege_aimed`.
+
+`finish_building` looks at the base, clicks the place of the building, and reads its name and life from the panel. With 97% or more the building counts as finished. Otherwise a villager in view gets a right-click on the place. The event is `building_resumed`.
+
+Live games have proven only the looks: the agent reads the life of its buildings. No game has shown a repair, a completed building or a siege unit with its target yet.
 
 ## Input on Windows and macOS
 
@@ -144,18 +167,19 @@ uv run --package gameplay-agent python -m gameplay_agent.preflight --profile app
 
 | Build menu | Keys |
 |---|---|
-| Economic, `q` | `q` house, `w` mill, `e` mining camp, `r` lumber camp, `a` farm, `s` blacksmith, `d` market, `f` monastery, `g` university |
+| Economic, `q` | `q` house, `w` mill, `e` mining camp, `r` lumber camp, `a` farm, `s` blacksmith, `d` market, `f` monastery, `g` university, `z` Town Center |
 | Military, `w` | `q` barracks, `w` archery range, `e` stable, `r` siege workshop, `c` castle |
 
 | Building | Go to | Trains |
 |---|---|---|
-| Town Center | `h` | `q` villager. Also `z` age advance, `a` loom, `s` wheelbarrow |
+| Town Center | `h` | `q` villager. Also `z` age advance, `a` loom, `s` wheelbarrow, then hand cart |
 | Barracks | Ctrl+B | `q` militia, `w` spearman |
 | Archery range | Ctrl+A | `q` archer, `w` skirmisher |
 | Stable | Ctrl+L | `q` scout cavalry, `w` knight |
 | Siege workshop | Ctrl+K | `q` battering ram, `w` mangonel, `e` scorpion |
 | Castle | Ctrl+V | `q` unique unit, `w` trebuchet, `e` petard |
-| Mill, lumber camp, mining camp | Ctrl+I, Ctrl+Z, Ctrl+G | `q` for the gathering technology |
+| Mill, lumber camp, mining camp | Ctrl+I, Ctrl+Z, Ctrl+G | `q` for the gathering technology; at the mining camp `q` gold, `w` stone |
+| Market | Ctrl+M | Sells 100: `d` food, `s` wood, `f` stone. Buys 100: `c` food, `x` wood, `v` stone |
 | Blacksmith, university | Ctrl+S, Ctrl+U | Technologies only |
 
 The upgrade keys are in the action catalog, and in the hotkey reference the LLM executor reads.
@@ -186,31 +210,33 @@ Perception settles the ledger on every HUD reading. It compares the stock with t
 | Commitment | Confirmed when | Fails or turns uncertain when |
 |---|---|---|
 | House | The population cap rises by 5 | As another building, but uncertain after 50 s, and failed if unseen 60 s after payment |
-| Other building | A new entity of that class appears after its construction time plus 10 s for the walk | No fall in stock after 6 s and 3 readings: failed as refused, and the ground is remembered. Undecided after 30 s: uncertain, and failed 40 s later. Paid but unseen after 240 s: failed |
+| Other building | A new entity of that class appears after its construction time plus 10 s for the walk | No fall in stock after 6 s and 3 readings: failed as refused, and the ground is remembered. Undecided after 30 s: uncertain, and failed 40 s later. Paid but unseen after 240 s: failed. The clock starts again when a villager is sent to complete it |
 | Technology | Never observed; stays `purchased` | At 30 s the largest fall between two readings decides: under half the price is failed and blocked for 50 s. With too few readings it is uncertain, then dropped 30 s later |
 | Age advance | The HUD's age changes. A reading of the target age within 60 s is the label of the running research and is ignored | As a technology |
 | Villager or unit | The villager count or population rises | Undecided after 30 s: uncertain, then dropped 15 s later |
 
 - The next upgrade of a line is offered only once the research time of the one before it has passed since payment.
 - Three missing payments in a row for one building class suppress that class for 50 s, but never a house while population is capped.
-- Seeing a building does not make it count. A class seen in 3 or more frames without purchase evidence is reported to the executor as unverified, since it may belong to another player.
+- Seeing a building does not make it count. A class seen in 3 or more frames without purchase evidence is reported to the executor as unverified, since it may belong to another player. Once a building counts, two views of the base in a row can raise its number.
 
 ## Gather orders
 
-`assign_idle` presses `.`, verifies that a villager is selected, and sends it to a target near the screen centre. `reassign` keeps the camera still. It clicks a villager standing by a `source` resource, and reads the selection panel, which names a working villager by its job ("Lumberjack"). Any other job gets no order.
+`assign_idle` presses `.`, verifies that a villager is selected, and sends it to a target near the screen centre. For food, a free farm serves when nothing else is in view: one sure farm (0.6) that no villager stands on. If none is in view, it looks at the place on the minimap, and `h` brings the camera back whatever it found. `reassign` keeps the camera still. It clicks a villager standing by a `source` resource, and reads the selection panel, which names a working villager by its job ("Lumberjack"). Any other job gets no order.
 
 Only one gather order is pending at a time. It is confirmed when the HUD worker count for the resource rises and the villager left its old place: the `source` count or the idle reading fell. After 12 s without that evidence the order is `uncertain`, and the action is held back for 20 s.
 
 ## How failures feed recovery
 
 - All three models see the last five failures. A `purchased` or `confirmed` outcome resets the streak, and an `uncertain` one does not count toward it.
-- An action the act loop tried and failed is held for 5 s, doubling with each failure in a row up to 60 s. Before this, one refused action was chosen 208 times in a game.
-- Three failures in a row trigger a recovery turn in the [deliberate loop](decision-loops.md#the-deliberate-loop).
+- An action the act loop tried and failed is held for 5 s, then 10 s. From the third failure in a row it rests for 60 s, doubling up to 240 s, and [other ways to the same need](decision-loops.md#needs-and-the-ways-to-serve-them) go first. Before this, one refused action was chosen 208 times in a game.
+- Three failures in a row trigger a recovery turn of the LLM executor in the [deliberate loop](decision-loops.md#the-deliberate-loop).
 - Each failed or uncertain outcome saves its screenshot to `logs/action_screenshots/action_<id>_<status>.jpg`.
 
 ## What the agent believes stands
 
-Each time a "go to" key is pressed for a building, the selection that follows is evidence (`policy/beliefs.py`). The first wrong selection makes the building `doubtful`, a second one at least 10 s later makes it `lost`, and a right one makes it `standing` again. The event is `belief_changed`. The beliefs do not change a decision yet: `buildings_confirmed` still gates every action, and it never forgets a building.
+Each time a "go to" key is pressed for a building, the selection that follows is evidence (`policy/beliefs.py`). The first wrong selection makes the building `doubtful`, a second one at least 10 s later makes it `lost`, and a right one makes it `standing` again. The event is `belief_changed`. A lost building leaves `buildings_confirmed`, so nothing is bought there and it can be built again. It returns when it is seen in view.
+
+The ledger also counts each building that is built. A "go to" key reaches any building of its kind, so a loss shows only when the last one is gone, and until then the count can be too high.
 
 ## Game report
 
@@ -218,7 +244,7 @@ Each time a "go to" key is pressed for a building, the selection that follows is
 
 ## Offline scenario runner
 
-The scenario runner tests this path without the game. The loops, handlers and ledger are the real ones; the input, the window, the frames and the policy's answer are scripted. The one fixture plays from the Dark Age to the Imperial Age.
+The scenario runner tests this path without the game. The loops, handlers and ledger are the real ones; the input, the window, the frames and the policy's answer are scripted. The script names each action itself, so the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) take no part. The one fixture plays from the Dark Age to the Imperial Age.
 
 ```yaml
 steps:
@@ -242,10 +268,11 @@ Paths are under `apps/agent/src/`.
 | `executor.py` | The ledger and its settlement, coordinate resolution, macOS input, one `_handle_*` function per action type |
 | `models.py` | The `Action` models and their validation |
 | `policy/catalog.py`, `policy/candidates.py` | Costs, prerequisites and bindings; eligibility |
-| `ground_search.py`, `placement_preview.py` | Free ground in view; reading the game's placement preview |
+| `ground_search.py`, `placement_rules.py`, `placement_preview.py` | Free ground in view; what a building must stand near to or apart from; reading the game's placement preview |
 | `targeting.py`, `villager_roles.py` | Click points; which villager works on what |
 | `command_grid.py`, `hud_layout.py` | Command icons; where the HUD panels are |
 | `spend_evidence.py` | Whether a fall in stock pays for an order |
+| `worksites.py`, `farms.py`, `life_bar.py` | The paid buildings to look at; the farms nobody works on; how much life a building has left |
 | `providers/action_tools.py` | The LLM executor's tools |
 | `keyboard_macos.py`, `window.py` | Keyboard layout; the game window and input scale |
-| `preflight.py`, `scenario_runner.py` | The setup check; the offline replay |
+| `preflight.py`, `scenario_runner.py`, `game_report.py` | The setup check; the offline replay; the report on a game |

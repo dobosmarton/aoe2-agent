@@ -72,7 +72,7 @@ The detector is a remote `aoe2-server` when `AOE2_DETECTION_HOST` is set, otherw
 2. Otherwise at least 4% blue means `own`, because the agent plays blue.
 3. Anything else is `unknown`, never `enemy`.
 
-The alarm counts only units marked `enemy`, so it needs a verified profile.
+The older decider's alarm counts only units marked `enemy`, so it needs a verified profile.
 
 ## HUD reading
 
@@ -90,16 +90,28 @@ The result is a `ResourceReadings` dict with only the keys that were read: `food
 
 **Selected unit.** A refresh can also read the name in the selection panel. `selection_name` matches it to the closest known unit, building or villager role. A name that matches nothing passes through unchanged, so it can never authorize an action. A role also gives the villager's job: "lumberjack" means wood.
 
+**Life.** `life_bar.py` reads how full the bar under the selection's picture is. It is the only sign of damage the agent has: the detector gives a building that burns the same class.
+
 `python -m gameplay_agent.resource_ocr --selftest` checks the reader on synthetic digits.
 
 ### Minimap
 
 The HUD lane also reads the minimap (`minimap.py`). It finds groups of pixels in each player's colour and gives each group a position and an area. The attack actions aim at these groups, and the strategist and the policy see each enemy's size and distance.
 
-It also reads the mines and the enemy squares of every size (`read_surroundings`). The ledger turns them into 2 facts, which are written to the log and do not change a decision yet:
+It also reads the mines, the enemy squares of every size and the black parts of the map that nobody has seen (`read_surroundings`). The ledger turns them into 3 facts that the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) use:
 
-- **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it) or `unseen` for 3 minutes. Event: `mine_sites`, once a minute.
-- **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Event: `posture_changed`.
+- **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it), `unseen` for 3 minutes or `empty`. A mine is empty for 10 minutes after 2 looks, at least 20 s apart, found nothing to gather there. One that covers less than 45% of its largest area for 60 s is nearly used up. Event: `mine_sites`, once a minute.
+- **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Harm raises it: with an enemy near the base it is an attack, without one a threat. Event: `posture_changed`.
+- **Unseen places** (`policy/scouting.py`): the parts of the map near the base a scout can look at. A place that stays black after a visit is left alone for 10 minutes. Event: `scout_sent`.
+
+A group of enemy pixels with water around at least 35% of it counts as ships.
+
+**Players that are out** (`score_list.py`): the game draws a line through the name of a defeated player in the score list. After 3 readings in a row the player is out for the rest of the game. Its squares on the minimap are then no target and no danger. Event: `players_out`.
+
+Harm has 2 sources:
+
+- **Villagers that die** (`policy/losses.py`): 2 or more within 60 s, by the villager count in the HUD. Soldiers do not count, because they also die in the agent's own attacks. Event: `villagers_dying`.
+- **The game's warning** (`game_messages.py`): "You are being attacked", read by OCR from the messages at the top left every 5 s. It does not count for 180 s after an attack order, because the game also shows it when the army is hit far away.
 
 It knows five colours: blue, red, green, yellow and cyan. Every colour except blue counts as an enemy, whatever the game profile's roster says. This differs from [ownership](#ownership), which uses the roster.
 
@@ -141,8 +153,8 @@ Three limits in `entity_snapshot.py` decide how old a box may be:
 
 | Constant | Value | Applies to |
 |---|---|---|
-| `MAX_SPATIAL_AGE_SECONDS` | 1.0 s | A click on something that moves |
-| `STATIC_SPATIAL_AGE_SECONDS` | 2.0 s | A click on something that stays put, at the same camera position |
+| `MAX_SPATIAL_AGE_SECONDS` | 1.5 s | A click on something that moves |
+| `STATIC_SPATIAL_AGE_SECONDS` | 4.0 s | A click on something that stays put, at the same camera position |
 | `POLICY_SPATIAL_AGE_SECONDS` | 5.0 s | Offering an action to the policy; the executor takes a fresh view before it clicks |
 
 ## Refresh after input
@@ -158,10 +170,10 @@ sequenceDiagram
     F-->>P: wake, other lanes pause
     P->>P: capture after the request, then read
     P->>F: publish frame, complete request
-    F-->>X: result within 3 s
+    F-->>X: result within 5 s
 ```
 
-The refresh fails when no result arrives within 3 s, when the capture predates the request, or when the boxes are unusable because the detector was busy or the camera moved. How actions use refreshes is in [actions and execution](actions-and-execution.md).
+The refresh fails when no result arrives within 5 s, when the capture predates the request, or when the boxes are unusable because the detector was busy or the camera moved. How actions use refreshes is in [actions and execution](actions-and-execution.md).
 
 ## Diagnostics
 

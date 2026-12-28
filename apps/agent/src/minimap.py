@@ -16,7 +16,7 @@ in it, and gray would first need telling apart from stone, which also shows grey
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, cast
 
@@ -24,7 +24,15 @@ import cv2
 import numpy as np
 
 from .hud_layout import REFERENCE_HEIGHT
-from .players import OWN_COLOR, MapPlace, MineKind, MineSquare, PlayerGroup, Surroundings
+from .players import (
+    OWN_COLOR,
+    DarkPlace,
+    MapPlace,
+    MineKind,
+    MineSquare,
+    PlayerGroup,
+    Surroundings,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -65,6 +73,20 @@ _MINE_PALETTE: Mapping[MineKind, tuple[int, int, int]] = MappingProxyType(
     {"gold": (245, 201, 68), "stone": (150, 150, 150)}
 )
 _MINE_TOLERANCE = 16
+# Parts of the map nobody has seen are black: no channel is above this.
+_DARK_LEVEL = 12
+# The map is judged in squares, this many along each edge. One is dark when this share
+# of it is: a border of the explored ground can cross it.
+_CELLS_PER_EDGE = 12
+_DARK_SHARE = 0.9
+# Water is far more blue than red and somewhat more than green, about (62, 90, 163), and
+# the own squares are a brighter blue. A square with this share of water around it, this
+# many pixels to each side at the reference height, is a ship, or a unit in a ford.
+_WATER_OVER_RED = 50
+_WATER_OVER_GREEN = 15
+_WATER_BRIGHTEST = 230
+_WATER_SHARE = 0.35
+_WATER_REACH = 9
 # One mine's square, and one enemy unit's, at the reference height.
 _MIN_MINE_AREA = 8
 _MIN_SQUARE_AREA = 4
@@ -82,20 +104,59 @@ def read_minimap(frame: NDArray[np.uint8]) -> tuple[PlayerGroup, ...]:
 
 
 def read_surroundings(frame: NDArray[np.uint8]) -> Surroundings:
-    """The enemies' squares of every size and the mines on an RGB frame's minimap."""
+    """The enemies' squares of every size, the mines and the unseen parts of the map on an
+    RGB frame's minimap."""
     region, diamond = _minimap_region(frame)
+    water = _water(region)
     enemies = tuple(
-        _group(color, blob, diamond)
+        replace(_group(color, blob, diamond), afloat=_water_around(blob, water, diamond))
         for color, rgb in _PALETTE.items()
         if color != OWN_COLOR
         for blob in _blobs(_near(region, rgb), diamond, diamond.min_square_area)
     )
     mines = tuple(
-        MineSquare(kind, blob.point, diamond.place(blob.x, blob.y))
+        MineSquare(kind, blob.point, diamond.place(blob.x, blob.y), blob.area)
         for kind, rgb in _MINE_PALETTE.items()
         for blob in _blobs(_near(region, rgb, _MINE_TOLERANCE), diamond, diamond.min_mine_area)
     )
-    return Surroundings(enemies, mines)
+    return Surroundings(enemies, mines, _dark_places(region, diamond))
+
+
+def _water(region: NDArray[np.uint8]) -> NDArray[np.bool_]:
+    """Which pixels of an RGB region show water."""
+    red, green, blue = (region[:, :, channel].astype(np.int16) for channel in range(3))
+    return (
+        (blue - red > _WATER_OVER_RED)
+        & (blue - green > _WATER_OVER_GREEN)
+        & (blue < _WATER_BRIGHTEST)
+    )
+
+
+def _water_around(blob: _Blob, water: NDArray[np.bool_], diamond: _Diamond) -> bool:
+    """Whether water covers enough of the ground around a blob, its own pixels aside."""
+    column, row = blob.point[0] - diamond.box[0], blob.point[1] - diamond.box[1]
+    reach = diamond.water_reach
+    around = water[
+        max(row - reach, 0) : row + reach + 1, max(column - reach, 0) : column + reach + 1
+    ]
+    ground = max(around.size - blob.area, 1)
+    return int(np.count_nonzero(around)) / ground >= _WATER_SHARE
+
+
+def _dark_places(region: NDArray[np.uint8], diamond: _Diamond) -> tuple[DarkPlace, ...]:
+    """The middle of each square of the map that is still black."""
+    black = _near(region, (0, 0, 0), _DARK_LEVEL)
+    count = _CELLS_PER_EDGE**2
+    dark = np.bincount(diamond.cells[black & diamond.inside], minlength=count)
+    size = np.bincount(diamond.cells[diamond.inside], minlength=count)
+    unseen = np.flatnonzero(dark >= size * _DARK_SHARE)
+    middles = [_cell_middle(int(cell)) for cell in unseen]
+    return tuple(DarkPlace(diamond.point(middle), middle) for middle in middles)
+
+
+def _cell_middle(cell: int) -> MapPlace:
+    column, row = divmod(cell, _CELLS_PER_EDGE)
+    return ((column + 0.5) / _CELLS_PER_EDGE, (row + 0.5) / _CELLS_PER_EDGE)
 
 
 def _minimap_region(frame: NDArray[np.uint8]) -> tuple[NDArray[np.uint8], _Diamond]:
@@ -112,18 +173,28 @@ class _Diamond:
 
     box: tuple[int, int, int, int]  # left, top, right, bottom in frame pixels
     inside: NDArray[np.bool_]  # which pixels of the box lie in the diamond
+    cells: NDArray[np.intp]  # which square of the map each pixel of the box lies in
     centre: tuple[float, float]
     half_size: tuple[float, float]  # half width, half height
     group_gap: int
     min_group_area: int
     min_square_area: int
     min_mine_area: int
+    water_reach: int
 
     def place(self, x: float, y: float) -> MapPlace:
         """Where a frame point lies on the map, along its edges from the top corner."""
         across = (x - self.centre[0]) / self.half_size[0]
         down = (y - self.centre[1]) / self.half_size[1]
         return ((1 + across + down) / 2, (1 - across + down) / 2)
+
+    def point(self, place: MapPlace) -> tuple[int, int]:
+        """Where a place on the map lies on the frame: `place` the other way round."""
+        across, down = place[0] - place[1], place[0] + place[1] - 1
+        return (
+            round(self.centre[0] + across * self.half_size[0]),
+            round(self.centre[1] + down * self.half_size[1]),
+        )
 
 
 @functools.cache
@@ -137,18 +208,29 @@ def _diamond(width: int, height: int) -> _Diamond:
     bottom = min(int(centre_y + half_height) + 1, height)
     rows = np.arange(top, bottom, dtype=np.float64).reshape(-1, 1)
     columns = np.arange(left, right, dtype=np.float64).reshape(1, -1)
-    inside = np.abs(columns - centre_x) / half_width + np.abs(rows - centre_y) / half_height <= 1
+    across, down = (columns - centre_x) / half_width, (rows - centre_y) / half_height
+    inside = np.abs(across) + np.abs(down) <= 1
     inside.setflags(write=False)
+    cells = _cells_along((1 + across + down) / 2) * _CELLS_PER_EDGE
+    cells += _cells_along((1 - across + down) / 2)
+    cells.setflags(write=False)
     return _Diamond(
         (left, top, right, bottom),
         inside,
+        cells,
         (centre_x, centre_y),
         (half_width, half_height),
         max(round(_GROUP_GAP * scale), 2),
         _scaled_area(_MIN_GROUP_AREA, scale),
         _scaled_area(_MIN_SQUARE_AREA, scale),
         _scaled_area(_MIN_MINE_AREA, scale),
+        max(round(_WATER_REACH * scale), 2),
     )
+
+
+def _cells_along(edge: NDArray[np.float64]) -> NDArray[np.intp]:
+    """Which of the squares along one map edge each place on it, 0 to 1, falls in."""
+    return np.clip(edge * _CELLS_PER_EDGE, 0, _CELLS_PER_EDGE - 1).astype(np.intp)
 
 
 def _scaled_area(area: int, scale: float) -> int:

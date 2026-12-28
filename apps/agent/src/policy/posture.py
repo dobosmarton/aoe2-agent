@@ -36,6 +36,8 @@ _FORGET_SECONDS = 30.0
 _RAISE_SECONDS = 10.0
 # A better one must hold longer, so a fight's quiet moments don't end it.
 _LOWER_SECONDS = 60.0
+# Harm to the own side, such as villagers that die, counts for this long.
+_HARM_SECONDS = 20.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +81,17 @@ class _Trend:
 @dataclass(slots=True)
 class PostureTracker:
     posture: Posture = "peace"
+    # The moving enemies near the base in the last reading, the largest group of them.
+    intruder: PlayerGroup | None = None
+    # The minimap pixels all of them cover.
+    near_area: int = 0
     _squares: tuple[_Square, ...] = ()
     _trend: _Trend | None = None
+    _harmed_at: float = -math.inf
+
+    def note_harm(self, at: float) -> None:
+        """Note evidence of an attack on the base from outside the minimap."""
+        self._harmed_at = max(self._harmed_at, at)
 
     def observe(
         self, base: MapPlace, enemies: Sequence[PlayerGroup], at: float
@@ -88,12 +99,17 @@ class PostureTracker:
         """Take in one minimap reading. The change it completes, or None."""
         self._squares = _tracked(self._squares, enemies, at)
         moving = _moving(self._squares, enemies, at)
-        self._trend = self._trend_with(_shown(base, moving), at)
+        near = _within(base, moving, _THREAT_DISTANCE)
+        self.intruder = max(near, key=lambda group: group.area, default=None)
+        self.near_area = _total_area(near)
+        harmed = at - self._harmed_at <= _HARM_SECONDS
+        shown = _shown_with_harm(near) if harmed else _shown(base, moving)
+        self._trend = self._trend_with(shown, at)
         if self._trend is None or not self._trend.held_long_enough(at):
             return None
         self.posture = self._trend.supported
         self._trend = None
-        return PostureChange(self.posture, _area_by_color(_within(base, moving, _THREAT_DISTANCE)))
+        return PostureChange(self.posture, _area_by_color(near))
 
     def _trend_with(self, shown: Posture, at: float) -> _Trend | None:
         """The trend once a reading showed `shown`; None when it confirms the posture."""
@@ -137,6 +153,12 @@ def _shown(base: MapPlace, moving: Sequence[PlayerGroup]) -> Posture:
     if _total_area(_within(base, moving, _THREAT_DISTANCE)) >= _MIN_MOVING_AREA:
         return "threat"
     return "peace"
+
+
+def _shown_with_harm(near: Sequence[PlayerGroup]) -> Posture:
+    """The posture while the own side is harmed: any enemy near the base did it. With none
+    in sight it happened elsewhere, or hidden, so it is only a threat."""
+    return "attack" if near else "threat"
 
 
 def _within(base: MapPlace, groups: Sequence[PlayerGroup], distance: float) -> list[PlayerGroup]:

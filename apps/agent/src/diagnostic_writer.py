@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from .background import in_background
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -64,7 +66,7 @@ class DiagnosticWriter:
             while self._pending:
                 job = self._pending.popleft()
                 try:
-                    await asyncio.to_thread(_write_file, job)
+                    await in_background(_write_file, job)
                 except OSError as exc:
                     log.error("diagnostic_write_failed", path=str(job.path), error=repr(exc))
         finally:

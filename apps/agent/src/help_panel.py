@@ -171,9 +171,7 @@ def read_help_panel(frame: np.ndarray) -> ButtonHelp | Unread:
 
 def _panel_region(frame: np.ndarray) -> np.ndarray:
     """The part of the frame the panel can be in."""
-    height, width = cast("tuple[int, int]", frame.shape[:2])
-    area = _PANEL_AREA.on(width, height)
-    return np.ascontiguousarray(frame[int(area.y0) : int(area.y1), int(area.x0) : int(area.x1)])
+    return _PANEL_AREA.cut_from(frame)
 
 
 def _without(icons: Sequence[_Icon], region: np.ndarray) -> np.ndarray:

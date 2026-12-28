@@ -21,10 +21,28 @@ Resource = Literal["food", "wood", "gold", "stone"]
 Cost: TypeAlias = tuple[tuple[Resource, int], ...]
 Age = Literal["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"]
 ActionKind = Literal[
-    "wait", "build", "research", "train", "assign", "reassign", "attack", "handoff"
+    "wait",
+    "build",
+    "research",
+    "train",
+    "trade",
+    "assign",
+    "reassign",
+    "attack",
+    "defend",
+    "gather",
+    "scout",
+    "repair",
+    "finish",
+    "siege",
+    "handoff",
 ]
 # The kinds that buy something from the game, as the planner and each civilization see them.
 PURCHASE_KINDS: frozenset[ActionKind] = frozenset({"build", "train", "research"})
+
+
+# The "go to" key of the Town Center, the one building the game starts with.
+TOWN_CENTER_KEY = "h"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,20 +58,39 @@ class ActionSpec:
     key: str = ""
     goto_key: str = ""
     goto_modifiers: tuple[str, ...] = ()
-    unique: bool = False
+    # A building the agent counts, one at a time: another waits until this one stands.
+    # Farms and houses are not; many of them go up at once.
+    counted: bool = False
     # The research that must be finished first: an upgrade takes over its slot.
     after: str = ""
     # How long it takes: a research once its building starts it, a building with
     # one villager building it (aoe2techtree data).
     seconds: int = 0
 
+    @property
+    def producer(self) -> str:
+        """The building this is bought at; empty for what no building sells."""
+        if self.goto_key == TOWN_CENTER_KEY:
+            return "town_center"
+        return next(iter(self.requires), "") if self.goto_key else ""
+
     def price(self, resource: Resource) -> int:
         return next((amount for kind, amount in self.cost if kind == resource), 0)
 
 
-# Buildings reached with a ctrl "go to building" key, to train or research at.
+# Buildings reached with a ctrl "go to building" key, to train, research or trade at.
 ProductionBuilding = Literal[
-    "barracks", "archery_range", "stable", "blacksmith", "siege_workshop", "university", "castle"
+    "barracks",
+    "archery_range",
+    "stable",
+    "blacksmith",
+    "siege_workshop",
+    "university",
+    "castle",
+    "mill",
+    "lumber_camp",
+    "mining_camp",
+    "market",
 ]
 _GOTO_KEY_BY_BUILDING: Mapping[ProductionBuilding, str] = MappingProxyType(
     {
@@ -64,16 +101,34 @@ _GOTO_KEY_BY_BUILDING: Mapping[ProductionBuilding, str] = MappingProxyType(
         "siege_workshop": "k",
         "university": "u",
         "castle": "v",
+        "mill": "i",
+        "lumber_camp": "z",
+        "mining_camp": "g",
+        "market": "m",
     }
 )
 
 # The game's population limit: villagers and army share it, and houses past it add nothing.
 POPULATION_LIMIT = 200
-# Units one training order queues at most, and the share of the uncommitted bank
-# it may spend: an order must not empty what an age-up or a building is saved for.
+# Units one training order queues, how many from a large bank, and the share of the
+# uncommitted bank it may spend: an order must not empty what an age-up or a building is
+# saved for.
 TRAINING_BATCH_LIMIT = 5
+LARGE_TRAINING_BATCH = 2 * TRAINING_BATCH_LIMIT
 TRAINING_BANK_SHARE = 0.5
 _GATHERED: tuple[Resource, ...] = ("food", "wood", "gold", "stone")
+# The market trades 100 of a resource at a time. What it charges changes with every
+# trade, so the price is the most the agent is ready to pay for one lot.
+TRADE_LOT = 100
+TRADE_GOLD_PRICE = 150
+_SELL_KEYS: Mapping[Resource, str] = MappingProxyType({"food": "d", "wood": "s", "stone": "f"})
+_BUY_KEYS: Mapping[Resource, str] = MappingProxyType({"food": "c", "wood": "x", "stone": "v"})
+DEFEND_BASE = "defend_base"
+GATHER_ARMY = "gather_army"
+SCOUT_DARK_AREA = "scout_dark_area"
+REPAIR_BUILDING = "repair_building"
+FINISH_BUILDING = "finish_building"
+AIM_SIEGE = "aim_siege"
 
 
 def _upgrade(
@@ -125,7 +180,8 @@ def _train(
     """Training `subject` at `building`, in slot `key`: one order queues a batch."""
     return ActionSpec(
         f"train_{subject}",
-        f"{description}; one order queues up to {TRAINING_BATCH_LIMIT} and the cost is for each.",
+        f"{description}; one order queues up to {TRAINING_BATCH_LIMIT}, and up to "
+        f"{LARGE_TRAINING_BATCH} from a large bank. The cost is for each.",
         "train",
         cost,
         age=age,
@@ -135,6 +191,32 @@ def _train(
         goto_key=_GOTO_KEY_BY_BUILDING[building],
         goto_modifiers=("ctrl",),
     )
+
+
+def _trade(
+    action_id: str, description: str, cost: Cost, *, subject: Resource, key: str
+) -> ActionSpec:
+    """A market exchange that brings `subject`, in slot `key` of the game's hotkey file."""
+    return ActionSpec(
+        action_id,
+        description,
+        "trade",
+        cost,
+        age="Feudal Age",
+        requires=frozenset({"market"}),
+        subject=subject,
+        key=key,
+        goto_key=_GOTO_KEY_BY_BUILDING["market"],
+        goto_modifiers=("ctrl",),
+    )
+
+
+def goto_keys(building: str) -> tuple[str, tuple[str, ...]] | None:
+    """The key that selects `building` and shows it, and its modifiers; None without one."""
+    if building == "town_center":
+        return TOWN_CENTER_KEY, ()
+    key = next((key for name, key in _GOTO_KEY_BY_BUILDING.items() if name == building), None)
+    return None if key is None else (key, ("ctrl",))
 
 
 def attack_action(color: EnemyColor) -> str:
@@ -191,7 +273,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="mill",
         menu="q",
         key="w",
-        unique=True,
+        counted=True,
         seconds=35,
     ),
     ActionSpec(
@@ -202,7 +284,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="lumber_camp",
         menu="q",
         key="r",
-        unique=True,
+        counted=True,
         seconds=35,
     ),
     ActionSpec(
@@ -213,7 +295,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="mining_camp",
         menu="q",
         key="e",
-        unique=True,
+        counted=True,
         seconds=35,
     ),
     ActionSpec(
@@ -235,7 +317,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="barracks",
         menu="w",
         key="q",
-        unique=True,
+        counted=True,
         seconds=50,
     ),
     ActionSpec(
@@ -248,7 +330,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="archery_range",
         menu="w",
         key="w",
-        unique=True,
+        counted=True,
         seconds=50,
     ),
     ActionSpec(
@@ -261,7 +343,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="stable",
         menu="w",
         key="e",
-        unique=True,
+        counted=True,
         seconds=50,
     ),
     ActionSpec(
@@ -273,7 +355,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="blacksmith",
         menu="q",
         key="s",
-        unique=True,
+        counted=True,
         seconds=40,
     ),
     ActionSpec(
@@ -287,7 +369,7 @@ SPECS: tuple[ActionSpec, ...] = (
         # Live, "v" opened nothing and 7 of 8 markets were clicked with none on the cursor.
         menu="q",
         key="d",
-        unique=True,
+        counted=True,
         seconds=60,
     ),
     ActionSpec(
@@ -299,7 +381,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="siege_workshop",
         menu="w",
         key="r",
-        unique=True,
+        counted=True,
         seconds=40,
     ),
     ActionSpec(
@@ -311,7 +393,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="monastery",
         menu="q",
         key="f",
-        unique=True,
+        counted=True,
         seconds=40,
     ),
     ActionSpec(
@@ -323,7 +405,7 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="university",
         menu="q",
         key="g",
-        unique=True,
+        counted=True,
         seconds=60,
     ),
     ActionSpec(
@@ -335,8 +417,20 @@ SPECS: tuple[ActionSpec, ...] = (
         subject="castle",
         menu="w",
         key="c",
-        unique=True,
+        counted=True,
         seconds=200,
+    ),
+    ActionSpec(
+        "build_town_center",
+        "Build a Town Center: it trains villagers and takes in every resource.",
+        "build",
+        (("wood", 275), ("stone", 100)),
+        age="Castle Age",
+        subject="town_center",
+        menu="q",
+        key="z",
+        counted=True,
+        seconds=150,
     ),
     ActionSpec(
         "queue_villager",
@@ -505,6 +599,87 @@ SPECS: tuple[ActionSpec, ...] = (
         goto_key="g",
         goto_modifiers=("ctrl",),
         requires=frozenset({"mining_camp"}),
+    ),
+    ActionSpec(
+        "research_hand_cart",
+        "Research Hand Cart at the Town Center: villagers carry more and walk faster.",
+        "research",
+        (("food", 300), ("wood", 200)),
+        age="Castle Age",
+        subject="hand_cart",
+        seconds=55,
+        key="s",
+        goto_key="h",
+        after="wheelbarrow",
+    ),
+    _upgrade(
+        "heavy_plow",
+        "Research Heavy Plow at the mill: new farms hold more food.",
+        (("food", 125), ("wood", 125)),
+        age="Castle Age",
+        building="mill",
+        key="q",
+        seconds=40,
+        after="horse_collar",
+    ),
+    _upgrade(
+        "crop_rotation",
+        "Research Crop Rotation at the mill: new farms hold still more food.",
+        (("food", 250), ("wood", 250)),
+        age="Imperial Age",
+        building="mill",
+        key="q",
+        seconds=70,
+        after="heavy_plow",
+    ),
+    _upgrade(
+        "bow_saw",
+        "Research Bow Saw at the lumber camp: wood comes in 20% faster.",
+        (("food", 150), ("wood", 100)),
+        age="Castle Age",
+        building="lumber_camp",
+        key="q",
+        seconds=50,
+        after="double_bit_axe",
+    ),
+    _upgrade(
+        "two_man_saw",
+        "Research Two-Man Saw at the lumber camp: wood comes in 10% faster.",
+        (("food", 300), ("wood", 200)),
+        age="Imperial Age",
+        building="lumber_camp",
+        key="q",
+        seconds=100,
+        after="bow_saw",
+    ),
+    _upgrade(
+        "gold_shaft_mining",
+        "Research Gold Shaft Mining at the mining camp: gold comes in 15% faster.",
+        (("food", 175), ("wood", 75)),
+        age="Castle Age",
+        building="mining_camp",
+        key="q",
+        seconds=75,
+        after="gold_mining",
+    ),
+    _upgrade(
+        "stone_mining",
+        "Research Stone Mining at the mining camp: stone comes in 15% faster.",
+        (("food", 100), ("wood", 75)),
+        age="Feudal Age",
+        building="mining_camp",
+        key="w",
+        seconds=30,
+    ),
+    _upgrade(
+        "stone_shaft_mining",
+        "Research Stone Shaft Mining at the mining camp: stone comes in 15% faster.",
+        (("food", 175), ("wood", 75)),
+        age="Castle Age",
+        building="mining_camp",
+        key="w",
+        seconds=75,
+        after="stone_mining",
     ),
     _upgrade(
         "man_at_arms",
@@ -993,6 +1168,57 @@ SPECS: tuple[ActionSpec, ...] = (
             subject=color,
         )
         for color in ENEMY_COLORS
+    ),
+    *(
+        _trade(
+            f"sell_{kind}",
+            f"Sell {kind} at the market for gold, 100 at a time.",
+            ((kind, TRADE_LOT),),
+            subject="gold",
+            key=key,
+        )
+        for kind, key in _SELL_KEYS.items()
+    ),
+    *(
+        _trade(
+            f"buy_{kind}",
+            f"Buy {kind} at the market with gold, 100 at a time.",
+            (("gold", TRADE_GOLD_PRICE),),
+            subject=kind,
+            key=key,
+        )
+        for kind, key in _BUY_KEYS.items()
+    ),
+    ActionSpec(
+        DEFEND_BASE,
+        "Send every idle soldier to attack-move to the enemies moving near the base.",
+        "defend",
+    ),
+    ActionSpec(
+        GATHER_ARMY,
+        "Send every idle soldier to the meeting point beside the base, to wait for the others.",
+        "gather",
+    ),
+    ActionSpec(
+        SCOUT_DARK_AREA,
+        "Send one idle soldier to the nearest part of the map nobody has seen, to find a mine.",
+        "scout",
+    ),
+    ActionSpec(
+        REPAIR_BUILDING,
+        "Look at the building most in need of it, and send a villager to repair it if it is damaged.",
+        "repair",
+    ),
+    ActionSpec(
+        FINISH_BUILDING,
+        "Look at a building that was paid for and never seen finished, and send a villager to "
+        "complete it.",
+        "finish",
+    ),
+    ActionSpec(
+        AIM_SIEGE,
+        "Look at the enemy the army was sent to, and order a siege unit there to attack a building.",
+        "siege",
     ),
     ActionSpec(
         "tactical_handoff", "Ask the deliberate controller to use the existing army.", "handoff"

@@ -7,6 +7,7 @@ them here, `world_sim` behind them in plan 5.3, lists behind them in a test.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Protocol, TypeAlias
 import numpy as np
 import structlog
 
+from ..background import in_background
 from ..camera_motion import (
     MOBILE_CLASSES,
     MotionLimits,
@@ -29,7 +31,9 @@ from ..detector_scale import DetectorScale, frame_image, restore, shrunk_jpeg
 from ..entity_snapshot import snapshot_entities
 from ..entity_utils import build_entity_summary
 from ..executor import execute_actions
+from ..game_messages import attack_warned
 from ..game_screen import game_result
+from ..life_bar import life_left
 from ..minimap import read_minimap, read_surroundings
 from ..providers.strategist import read_hud_pixels
 from ..resource_ocr import (
@@ -38,6 +42,7 @@ from ..resource_ocr import (
     role_as_class,
     villager_job,
 )
+from ..score_list import players_out
 from ..screen import NativeCapture, capture_native
 from ..tracking import Tracking, make_tracking
 from ..turn_timing import TickTimings
@@ -59,7 +64,7 @@ if TYPE_CHECKING:
     from ..game_screen import GameResult
     from ..models import Action
     from ..overlay import DetectionOverlay
-    from ..players import PlayerGroup, Surroundings
+    from ..players import EnemyColor, PlayerGroup, Surroundings
     from ..resource_ocr import ResourceReadings
     from ..temporal_entities import PreparedDetection
 
@@ -72,7 +77,9 @@ log = structlog.stdlib.get_logger()
 # per turn; the perceive loop runs far more often, and the write blocks it.
 _SCREENSHOT_SAMPLE = 10
 # A dependent click cannot wait indefinitely for fresh spatial evidence.
-_REFRESH_TIMEOUT = 3.0
+_REFRESH_TIMEOUT = 5.0
+# How often the game's messages are read: each one shows for longer than this.
+_MESSAGES_SECONDS = 5.0
 
 
 def frame_refresh(
@@ -200,7 +207,7 @@ def _prepare_spatial(
 async def _timed_jpeg(pixels: NativeCapture) -> tuple[bytes, float]:
     """The capture's JPEG, and how long encoding it took in milliseconds."""
     started = time.monotonic()
-    jpeg = await asyncio.to_thread(pixels.jpeg)
+    jpeg = await in_background(pixels.jpeg)
     return jpeg, (time.monotonic() - started) * 1000
 
 
@@ -217,6 +224,7 @@ class GameSource:
         writer: DiagnosticWriter | None = None,
     ) -> None:
         self._detector = detector
+        self._messages_read_at = -math.inf
         self._overlay = overlay
         self._screenshots_dir = screenshots_dir
         self._ledger = ledger
@@ -245,7 +253,7 @@ class GameSource:
         async with self._overlay_lock:
             if self._overlay:
                 self._overlay.hide()
-            pixels = await asyncio.to_thread(capture_native, after=after)
+            pixels = await in_background(capture_native, after=after)
         log.debug(
             "native_capture_completed",
             capture_ms=round((time.monotonic() - started_at) * 1000, 1),
@@ -265,10 +273,12 @@ class GameSource:
 
     async def read_stream_hud(self, capture: StreamCapture, tick: int) -> Sighting | None:
         timings = TickTimings()
-        readings, minimap, surroundings, result = await asyncio.gather(
+        readings, minimap, out, surroundings, warned, result = await asyncio.gather(
             self._hud(capture.pixels, tick, timings),
             self._minimap(capture.pixels, timings),
+            self._players_out(capture.pixels, timings),
             self._surroundings(capture.pixels, timings),
+            self._attack_warned(capture.pixels, timings),
             self._result(capture.pixels, timings),
         )
         ledger = self._ledger
@@ -280,6 +290,8 @@ class GameSource:
                 hud_readings=readings,
                 minimap=minimap,
                 surroundings=surroundings,
+                players_out=out,
+                attack_warned=warned,
                 result=result,
                 input_revision=capture.input_revision,
                 camera_revision=capture.camera_revision,
@@ -320,7 +332,7 @@ class GameSource:
                 return None, (await encoding)[0]
             detector_ms = (time.monotonic() - detect_started) * 1000
             screenshot, encode_ms = await encoding
-            analysis, prepared, analysis_ms, appearance_ms = await asyncio.to_thread(
+            analysis, prepared, analysis_ms, appearance_ms = await in_background(
                 _prepare_spatial, pixels, entities, self._tracking
             )
             analyzed_at = time.monotonic()
@@ -463,10 +475,11 @@ class GameSource:
         camera_revision = ledger.camera_revision if ledger is not None else 0
         economic_revision = ledger.economic_revision if ledger is not None else 0
         pixels = await self._screen(timings)
-        screenshot = await asyncio.to_thread(pixels.jpeg)
-        hud_readings, minimap, surroundings, result = await asyncio.gather(
+        screenshot = await in_background(pixels.jpeg)
+        hud_readings, minimap, out, surroundings, result = await asyncio.gather(
             self._hud(pixels, tick, timings),
             self._minimap(pixels, timings),
+            self._players_out(pixels, timings),
             self._surroundings(pixels, timings),
             self._result(pixels, timings),
         )
@@ -481,6 +494,7 @@ class GameSource:
                 hud_readings=hud_readings,
                 minimap=minimap,
                 surroundings=surroundings,
+                players_out=out,
                 result=result,
                 tick=tick,
                 captured_at=pixels.captured_at,
@@ -498,7 +512,7 @@ class GameSource:
         camera_revision = ledger.camera_revision if ledger is not None else 0
         economic_revision = ledger.economic_revision if ledger is not None else 0
         pixels = await self._screen(timings)
-        screenshot = await asyncio.to_thread(pixels.jpeg)
+        screenshot = await in_background(pixels.jpeg)
         hud_readings, minimap, surroundings, entity_result = await asyncio.gather(
             self._hud(pixels, tick, timings),
             self._minimap(pixels, timings),
@@ -544,11 +558,11 @@ class GameSource:
         async def selected() -> str | None:
             if calibration is None:
                 return None
-            return await asyncio.to_thread(read_selection_name_pixels, pixels.pixels(), calibration)
+            return await in_background(read_selection_name_pixels, pixels.pixels(), calibration)
 
         if selection_only:
             hud_readings, selected_name, screenshot = await asyncio.gather(
-                self._hud(pixels, 0, timings), selected(), asyncio.to_thread(pixels.jpeg)
+                self._hud(pixels, 0, timings), selected(), in_background(pixels.jpeg)
             )
             entities: tuple[EntitySnapshot, ...] | None = None
             sighting: Sighting | None = None
@@ -603,6 +617,8 @@ class GameSource:
             hud_readings=hud_readings,
             selected_unit=selected_unit,
             selected_job=villager_job(selected_name),
+            selected_name=selected_name,
+            selected_life=None if selected_name is None else life_left(pixels.pixels()),
             screenshot=screenshot,
             entities=entities,
             sighting=sighting,
@@ -613,7 +629,7 @@ class GameSource:
         with timings.phase("capture"):
             if self._overlay:
                 self._overlay.hide()
-            return await asyncio.to_thread(capture_native)
+            return await in_background(capture_native)
 
     async def _hud(
         self,
@@ -638,17 +654,32 @@ class GameSource:
     ) -> tuple[PlayerGroup, ...]:
         """Find each player's groups on the minimap."""
         with timings.phase("minimap"):
-            return await asyncio.to_thread(read_minimap, pixels.pixels())
+            return await in_background(read_minimap, pixels.pixels())
+
+    async def _players_out(
+        self, pixels: NativeCapture, timings: TickTimings
+    ) -> frozenset[EnemyColor]:
+        """Find the enemies the score list crosses out."""
+        with timings.phase("score_list"):
+            return await in_background(players_out, pixels.pixels())
 
     async def _surroundings(self, pixels: NativeCapture, timings: TickTimings) -> Surroundings:
         """Find the mines and every enemy square on the minimap."""
         with timings.phase("surroundings"):
-            return await asyncio.to_thread(read_surroundings, pixels.pixels())
+            return await in_background(read_surroundings, pixels.pixels())
+
+    async def _attack_warned(self, pixels: NativeCapture, timings: TickTimings) -> bool:
+        """Read the game's attack warning, once every few seconds: it stays that long."""
+        if pixels.captured_at - self._messages_read_at < _MESSAGES_SECONDS:
+            return False
+        self._messages_read_at = pixels.captured_at
+        with timings.phase("messages"):
+            return await in_background(attack_warned, pixels.pixels())
 
     async def _result(self, pixels: NativeCapture, timings: TickTimings) -> GameResult | None:
         """Read the result screen's title, if the game has ended."""
         with timings.phase("result"):
-            return await asyncio.to_thread(game_result, pixels.pixels())
+            return await in_background(game_result, pixels.pixels())
 
     async def _entities(
         self, screenshot: bytes, timings: TickTimings, pixels: np.ndarray
@@ -680,12 +711,12 @@ class GameSource:
             return ()
         scale = self._scale.scale
         if takes_pixels(detector):
-            image = await asyncio.to_thread(frame_image, pixels, scale)
+            image = await in_background(frame_image, pixels, scale)
             entities = await detect_frame(detector, image)
         elif scale == 1.0 and screenshot is not None:
             entities = await detect_frame(detector, screenshot)
         else:
-            request = await asyncio.to_thread(shrunk_jpeg, pixels, scale, config.screenshot_quality)
+            request = await in_background(shrunk_jpeg, pixels, scale, config.screenshot_quality)
             entities = await detect_frame(detector, request)
         if scale != 1.0:
             entities = restore(entities, scale)

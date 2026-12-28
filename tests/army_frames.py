@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 FRAME_SIZE = (3024, 1898)
 _FIXTURES = Path(__file__).parent / "fixtures/army"
+_PANELS = Path(__file__).parent / "fixtures/panels"
 # What the command grid showed in each state.
 GRIDS = (
     "idle_group",  # soldiers selected: Patrol in Q, nothing in G
@@ -35,14 +36,19 @@ def blank() -> np.ndarray:
     return np.zeros((FRAME_SIZE[1], FRAME_SIZE[0], 3), dtype=np.uint8)
 
 
-def paste(pixels: np.ndarray, name: str) -> np.ndarray:
+def paste(pixels: np.ndarray, name: str, folder: Path = _FIXTURES) -> np.ndarray:
     """`pixels` with the crop called `name` put back where it was cut."""
-    path = next(_FIXTURES.glob(f"{name}_*.png"))
+    path = next(folder.glob(f"{name}_*.png"))
     left, top = (int(edge) for edge in path.stem.rsplit("_", 2)[1:])
     crop = np.asarray(Image.open(path).convert("RGB"))
     pasted = pixels.copy()
     pasted[top : top + crop.shape[0], left : left + crop.shape[1]] = crop
     return pasted
+
+
+def panel(name: str) -> np.ndarray:
+    """A frame with one panel of the HUD: a score list, or a selection's life bar."""
+    return paste(blank(), name, _PANELS)
 
 
 def grid(state: str) -> np.ndarray:
@@ -74,7 +80,7 @@ class ArmyGame:
         key = str(action["key"])
         modifiers = action.get("modifiers", [])
         self.keys.append("+".join([*modifiers, key]) if isinstance(modifiers, list) else key)
-        if key == "," and modifiers == ["ctrl"]:
+        if key == ",":
             self.selected, self.armed, self.ordered = self.idle_groups > 0, False, False
         elif key == "r" and self.selected and self.arms_on_r:
             self.armed = True

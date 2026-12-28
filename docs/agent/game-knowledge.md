@@ -19,7 +19,8 @@ Paths are under `apps/agent/src/`.
 | Cost, age, prerequisites and key binding of every action; age-up requirements | `policy/catalog.py` (see [decision loops](decision-loops.md#the-feasible-action-catalog)) |
 | What each civilization lacks, gets free or pays differently | `policy/civilization.py` and `policy/civilizations.json` |
 | The castle's unique unit and its price | Read from the game's help panel (see [actions and execution](actions-and-execution.md#army-attacks-and-readings)) |
-| Building sizes and placement rules | `executor.py` (see [building placement](actions-and-execution.md#building-placement)) |
+| What a building, unit or upgrade is good for | `policy/traits.py`, read by the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Building sizes, and what a building must stand near to | `executor.py` and `placement_rules.py` (see [building placement](actions-and-execution.md#building-placement)) |
 | Hotkeys, build menus, per-age checklists | `prompts/hotkeys.md`, `prompts/ages/*.md` (see [prompts and context](prompts-and-context.md#prompt-files)) |
 | The strategist's objective and game facts | `prompts/strategist.md` |
 

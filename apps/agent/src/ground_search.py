@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeAlias, cast
 
 import numpy as np
 
@@ -29,6 +29,18 @@ if TYPE_CHECKING:
     from .hud_layout import Rect
 
 Point = tuple[int, int]
+# Which points meet a box: from the points, a footprint's half extents and the boxes.
+Meets: TypeAlias = (
+    "Callable[[NDArray[np.int64], float, float, NDArray[np.float64]], NDArray[np.bool_]]"
+)
+# A map tile is half as tall as it is wide.
+_TILE_ASPECT = 0.5
+# How much of two grounds may overlap before they meet: detected boxes are a little wider
+# than the ground they show.
+_LOOSE_BOX = 0.05
+# The middle of a building's ground is this many of its half heights above its box's
+# bottom, as measured on a mill and a Town Center: the box also holds a little below it.
+_GROUND_ABOVE_BOTTOM = 1.2
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,14 +58,17 @@ def free_spots(
     obstacles: Sequence[Box],
     allowed: Callable[[Point], bool],
     anchor: Point,
+    meets: Meets | None = None,
 ) -> list[Point]:
     """Every grid point whose footprint misses all `obstacles` and that `allowed`
-    accepts, nearest `anchor` first. `allowed` runs only on the free points."""
+    accepts, nearest `anchor` first. `allowed` runs only on the free points. `meets` is
+    how a footprint and an obstacle meet: as boxes, unless it says otherwise."""
     points = _grid(ground)
     if not len(points):
         return []
     boxes = np.asarray(obstacles, dtype=np.float64).reshape(-1, 4)
-    free = ~_overlapping(points, ground.half_width, ground.half_height, boxes)
+    judge = meets or boxes_meet
+    free = ~judge(points, ground.half_width, ground.half_height, boxes)
     distance = np.hypot(points[:, 0] - anchor[0], points[:, 1] - anchor[1])
     nearest_first = np.argsort(distance)
     free_points = points[nearest_first][free[nearest_first]]
@@ -87,7 +102,7 @@ def _grid(ground: Ground) -> NDArray[np.int64]:
     return np.stack([grid_x.ravel(), grid_y.ravel()], axis=1)
 
 
-def _overlapping(
+def boxes_meet(
     points: NDArray[np.int64], half_width: float, half_height: float, boxes: NDArray[np.float64]
 ) -> NDArray[np.bool_]:
     """For each point, whether a footprint of these half extents there meets a box."""
@@ -103,3 +118,24 @@ def _overlapping(
     )
     # numpy's stubs allow a scalar here, though an axis was given.
     return cast("NDArray[np.bool_]", meets.any(axis=1))
+
+
+def diamonds_meet(
+    points: NDArray[np.int64], half_width: float, half_height: float, boxes: NDArray[np.float64]
+) -> NDArray[np.bool_]:
+    """For each point, whether a tile-shaped footprint there meets the ground of an object.
+
+    An object's ground is a diamond as wide as its box, at the bottom of it. Two farms
+    side by side are such diamonds: their boxes overlap, and they do not.
+    """
+    if not len(boxes):
+        return np.zeros(len(points), dtype=bool)
+    reach = (boxes[:, 2] - boxes[:, 0]) / 2
+    middle_x = (boxes[:, 0] + boxes[:, 2]) / 2
+    # A flat object fills its box, so its middle is the box's own.
+    raised = boxes[:, 3] - reach * _TILE_ASPECT * _GROUND_ABOVE_BOTTOM
+    middle_y = np.maximum(raised, (boxes[:, 1] + boxes[:, 3]) / 2)
+    apart = np.abs(points[:, 0:1] - middle_x) / (half_width + reach)
+    apart += np.abs(points[:, 1:2] - middle_y) / (half_height + reach * _TILE_ASPECT)
+    # numpy's stubs allow a scalar here, though an axis was given.
+    return cast("NDArray[np.bool_]", (apart < 1 - _LOOSE_BOX).any(axis=1))

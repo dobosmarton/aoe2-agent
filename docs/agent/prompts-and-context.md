@@ -62,7 +62,7 @@ flowchart TB
 | Section | Content |
 |---|---|
 | Header | Window size, centre and valid coordinate ranges |
-| Trigger | `alarm`, `handoff` or `recovery`, plus the last five failures |
+| Trigger | `recovery`, or `alarm` and `handoff` with the [older decider](decision-loops.md#the-older-decider), plus the last five failures |
 | Detected Entities | Up to 20 entities as `id: class [owner] at (x,y) [confidence]` |
 | Villagers by job | Approximate counts, from which resource each villager stands near |
 | Known buildings | Confirmed classes, pending placements, and sightings marked "unverified, NOT owned" |
@@ -84,7 +84,7 @@ The strategist gets one system block, `strategist.md`, with no hotkeys, age file
 
 | Part | Content |
 |---|---|
-| Alarm banner | Only during an alarm |
+| Alarm banner | Only while the base is under attack |
 | Current game state | Resources, population, age, under-attack and enemy-located flags |
 | Entities and known buildings | The same lines the executor sees |
 | Strategist brief | The facts below |
@@ -95,7 +95,9 @@ The brief reports facts and recommends nothing:
 | Section | Content |
 |---|---|
 | Economy | Villagers per resource and idle, population and units in production, natural food in view |
-| Buildings and research | Standing, paid but unfinished, placed but unpaid, and what has been researched |
+| Danger and losses | Whether enemies move near or in the base, buildings lost or damaged, players that are out, enemies that attacks took nothing from, and needs that no action can serve, with the reason |
+| Mines and stock | Each mine on the minimap with its distance and state; resources banked and not used |
+| Buildings and research | Standing (with a count, as in "castle x2"), paid but unfinished, placed but unpaid, and what has been researched |
 | Army | Soldiers, free population slots, units bought this game, whether any soldier is idle |
 | Enemies | Each colour on the minimap: its distance, how much of its peak area is left, and the last attack |
 | Civilization | Its name, and its unique unit once read from the castle |
@@ -107,17 +109,18 @@ The shape of its answer is in [LLM providers](llm-providers.md#strategist-provid
 
 ## Routine policy input
 
-The policy gets a JSON state and the feasible candidates, each with a description and its immediate cost. Unknown values are `null`.
+The policy gets a JSON state and the actions that serve a need, each with a description and its immediate cost. Unknown values are `null`.
 
 | Key | Content |
 |---|---|
-| `game` | Age, resources, population, buildings, research, pending actions, reserved resources, visible classes, villager jobs and targets |
+| `game` | Age, resources, population, buildings that stand or were lost, research, pending actions, reserved resources, danger at the base, visible classes, villager jobs and targets |
 | `game.army`, `game.enemies` | Soldiers, whether any is idle, units bought and the last attack; each enemy's distance and remaining minimap area |
 | `computed_signals` | `food_crisis`, `food_progress_stalled`, `town_center_progress_stalled`, `idle_assignment_pending`, `population_blocked` |
+| `needs` | The most important needs, with the actions that serve them |
 | `active_goals` | Name, metric, target, priority, progress |
 | `recent_failures` | The ledger's last five failures |
 
-How the candidates are chosen is in [decision loops](decision-loops.md#the-feasible-action-catalog).
+How the candidates are chosen is in [decision loops](decision-loops.md#needs-and-the-ways-to-serve-them).
 
 ## Cross-game memory
 

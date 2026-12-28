@@ -76,6 +76,8 @@ class GameState:
     # (build the lumber camp) and gates the age-up press on the two-building
     # requirement (run 6, F-26).
     buildings_seen: frozenset[str] = frozenset()
+    # How many of each building stand, for those that do.
+    building_counts: dict[str, int] = field(default_factory=dict)
     # Technologies and unit upgrades the HUD showed paid for, copied the same way.
     research_paid: frozenset[str] = frozenset()
     # Each enemy the minimap has shown this game, as it shows now, copied the same way.

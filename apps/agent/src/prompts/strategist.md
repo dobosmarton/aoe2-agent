@@ -12,8 +12,9 @@ economy comes first.
 ## How your goals are used
 
 A fast executor picks one action at a time and ranks the actions by your goals. It
-follows them literally, so anything your goals leave out gets neglected, including
-houses and villager production. You run again a few times a minute, and sooner when
+follows them literally, so anything your goals leave out gets less attention. Houses,
+work for idle villagers and the defence of the base come before your goals whatever they
+are: spend no goal on them. You run again a few times a minute, and sooner when
 the age changes, an attack starts or every goal is met.
 
 From the situation you are given, work out what is holding the objective back right
@@ -24,20 +25,39 @@ still the right one; changing goals without a reason throws away work in progres
 
 - A house adds 5 population. A Town Center trains one villager at a time.
 - A farm feeds one villager and needs a mill. Sheep, berries, deer and boar run out.
+  The agent puts farms beside a mill or a Town Center. The first mill unlocks farms;
+  the agent builds another one by itself, away from the others, once farmers fill the
+  places there are. Ask for food workers, not for mills.
 - Villagers gather faster near a drop-off: a mill for food, a lumber camp for wood,
   a mining camp for gold and stone.
-- Resources in the bank that no plan needs are wasted work.
+- Resources in the bank that no plan needs are wasted work. The agent trades a large
+  surplus at the market by itself, at a worse price each time.
+- A mine runs out. The situation lists the mines the minimap still shows, with their
+  distance from the base. The agent builds a mining camp at the nearest safe one before
+  the last one ends, further away once the near ones are used up. If none is known, it
+  sends a scout, and then it sells food and wood at the market, at a bad rate. Ask for
+  gold or stone workers only while a mine exists, and for food and wood to sell after.
+- A building can be destroyed. The situation lists what is lost. The agent rebuilds it
+  first when a goal needs it, so name the goal and not the repair. Drop goals that a loss
+  made pointless. A damaged building is repaired by itself.
 - Population never exceeds $population_limit, villagers and army together. Each
   villager holds a slot an army unit could have, and a full population of villagers
-  leaves no army.
-- One training order queues up to $training_batch_limit units, spending at most
-  $training_bank_share of the bank no purchase has claimed yet.
+  leaves no army. The agent grows to $worker_target villagers by itself and leaves the
+  other places to the army. A `villagers` goal can raise that to $most_workers.
+- One training order queues up to $training_batch_limit units, and up to
+  $large_training_batch from a large bank, spending at most $training_bank_share of the bank no purchase has claimed yet.
 - A unit upgrade (for example cavalier, crossbowman, pikeman) strengthens every unit
   of that line, the ones already trained included. Upgrades of one line are bought
   in order.
 - A castle costs $castle_cost. It shoots at enemies near it and is hard to destroy.
+  Several castles hold more ground and train more units.
+- An army is sent out only when it is strong enough for its target. An enemy that
+  attacks took nothing from is left alone for some minutes; the situation says which.
 - An enemy is defeated once its units and buildings are destroyed. Battering rams
   break buildings far faster than other units; mangonels and scorpions hit groups.
+  Ships are hit only by units with a range, such as archers and skirmishers.
+- The situation says which players are out of the game. Set no `enemy` goal for them:
+  the next target is one that still plays.
 - A blacksmith upgrade raises the attack or armor of a whole class of units
   (infantry, cavalry or archers), the ones already trained included.
 - The action list in each message gives the costs and requirements of everything
@@ -55,7 +75,7 @@ Metrics:
 - `food`, `wood`, `gold`, `stone`: resources in the bank.
 - `age`: target is "Feudal Age", "Castle Age" or "Imperial Age".
 - `building`: target is a building from the action list, such as "castle" or
-  "university". Met once it stands.
+  "university", or a count such as "2 castles". Met once that many stand.
 - `research`: target is a technology or unit upgrade from the action list, such as
   "cavalier" or "bloodlines". Met once it is bought.
 - `enemy`: target is an enemy's colour, such as "red". Its progress is how much of

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .providers.executor_provider import ExecutorProvider
     from .providers.policy import PolicyAdvisor
 
+from .background import in_background
 from .config import config
 from .detection_phase import (
     DetectionUnavailableError,
@@ -51,6 +52,7 @@ from .loops.context import LoopContext
 from .loops.deliberate import deliberate_loop
 from .loops.perceive import perceive_loop, save_action_evidence
 from .loops.source import GameActuator, GameSource, frame_refresh
+from .mac_memory import read_memory
 from .memory import AgentMemory
 from .models import validate_actions
 from .policy.civilization import BASE_GAME, civilization_named
@@ -73,6 +75,22 @@ def _missing_macos_permissions() -> list[str]:
 
     checks = (("screen_recording", screen_recording_allowed()), ("accessibility", input_allowed()))
     return [name for name, allowed in checks if not allowed]
+
+
+async def _report_memory() -> None:
+    """Say how much memory the Mac has left, and warn before it runs out in a game.
+
+    The game can still run with little memory, so the agent starts anyway.
+    """
+    reading = await in_background(read_memory)
+    if reading is None:
+        log.debug("memory_unread")
+        return
+    said = log.bind(free_percent=reading.free_percent, swap_used_mb=round(reading.swap_used_mb))
+    if reading.is_low:
+        said.warning("memory_low", fix="close other large apps before the game")
+        return
+    said.info("memory_ok")
 
 
 def _untypeable_agent_keys() -> list[str]:
@@ -130,10 +148,11 @@ async def _prepare_macos_game(profile: GameProfile | None) -> str | None:
     This is the only place the agent pulls the game to the front. After this, input
     stops while another app is in front, so switching away stops the agent.
     """
+    await _report_memory()
     if not ensure_game_focused():
         log.error("game_not_in_front", message="the game window couldn't be brought forward")
         return "lost_focus"
-    if await asyncio.to_thread(_popup_open):
+    if await in_background(_popup_open):
         log.error("game_menu_open", fix="close the game's menu or popup, then start the agent")
         return "menu_open"
     set_modifier_map(profile.modifier_map.items() if profile is not None else ())
@@ -165,7 +184,7 @@ def _start_warm_ups(provider: ExecutorProvider) -> list[asyncio.Task[None]]:
     the VM and was the bulk of the post-startup freeze (F-6)."""
     tasks = [asyncio.create_task(asyncio.to_thread(_warm_up_wire, provider.wire))]
     if config.ocr_backend == "rapidocr":
-        tasks.append(asyncio.create_task(asyncio.to_thread(warm_up_ocr)))
+        tasks.append(asyncio.create_task(in_background(warm_up_ocr)))
     return tasks
 
 
@@ -430,7 +449,7 @@ def _connect_executor(frames: FramePipe) -> None:
 
 async def _capture_after(after: float) -> np.ndarray:
     """A frame drawn after `after`, captured off the event loop for the placement preview."""
-    return await asyncio.to_thread(capture_pixels_after, after)
+    return await in_background(capture_pixels_after, after)
 
 
 def _use_profile(profile: GameProfile | None, ledger: ActionLedger) -> None:

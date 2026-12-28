@@ -8,6 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .policy.civilization import CIVILIZATION_NAMES
 
+# The players a game can have.
+_FEWEST_PLAYERS = 2
+_MOST_PLAYERS = 8
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -88,18 +92,19 @@ class GameProfile(BaseModel):
 
     @model_validator(mode="after")
     def validate_roster(self) -> GameProfile:
-        if len(self.players) != 8:
-            raise ValueError("the 4v4 roster must contain exactly eight player slots")
-        if {player.number for player in self.players} != set(range(1, 9)):
+        if not _FEWEST_PLAYERS <= len(self.players) <= _MOST_PLAYERS:
+            raise ValueError(
+                f"the roster must contain {_FEWEST_PLAYERS} to {_MOST_PLAYERS} player slots"
+            )
+        if {player.number for player in self.players} != set(range(1, len(self.players) + 1)):
             raise ValueError("the roster must record each player number once")
-        if len({player.color for player in self.players}) != 8:
+        if len({player.color for player in self.players}) != len(self.players):
             raise ValueError("the roster must record each color once")
-        if [player.relationship for player in self.players].count("own") != 1:
+        relationships = [player.relationship for player in self.players]
+        if relationships.count("own") != 1:
             raise ValueError("the roster must identify exactly one controlled player")
-        if [player.relationship for player in self.players].count("ally") != 3:
-            raise ValueError("the roster must identify three allies")
-        if [player.relationship for player in self.players].count("enemy") != 4:
-            raise ValueError("the roster must identify four enemies")
+        if "enemy" not in relationships:
+            raise ValueError("the roster must identify at least one enemy")
         own = next(player for player in self.players if player.relationship == "own")
         if own.number != 1 or own.color != "blue":
             raise ValueError("the controlled first-profile player must be blue player 1")

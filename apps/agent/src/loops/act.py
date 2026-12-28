@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass
 from operator import itemgetter
@@ -11,23 +12,29 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..config import config
-from ..executor import ActionOutcome
+from ..executor import REST_LIMIT_SECONDS, ActionOutcome
 from ..models import validate_actions
+from ..policy.aims import building_targets
 from ..policy.allocation import focused
-from ..policy.candidates import feasible_candidates, find_candidate
+from ..policy.candidates import candidate_for, feasible_candidates, find_candidate
+from ..policy.catalog import BY_ID
 from ..policy.fallback import select_fallback
+from ..policy.needs import plan_for
+from ..policy.plan import Rank
 from ..policy.reading import due_reading
-from ..policy.request import policy_request, state_for_frame
+from ..policy.request import open_goals, policy_request, state_for_frame
 from ..providers.policy import PolicyAdvisorError
 from ..turn_timing import ACT_LOOP
 from .perceive import save_action_evidence
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from ..executor import ActionLedger, ActionResult
     from ..policy.advice import PolicyAdvice, PolicyRequest
+    from ..policy.arbiter import Choice
     from ..policy.candidates import ActionCandidate
+    from ..policy.plan import Option, Plan
     from ..policy.state import PolicyState
     from ..providers.policy import PolicyAdvisor
     from .context import LoopContext
@@ -37,6 +44,13 @@ log = structlog.stdlib.get_logger()
 _STOP_POLL = 0.5
 _POLICY_START_INTERVAL = 0.5
 _POLICY_PREEMPT_POLL = 0.1
+# How long to wait for a frame that shows the last input's result.
+_NEWER_FRAME_SECONDS = 1.0
+# Below this confidence Jev's answer adds nothing to the scores.
+_LEAST_CONFIDENCE = 0.3
+# An urgent need often has one way only, and the game stands still without it: on
+# 2026-12-27 a house rested for 4 minutes at 10/10 population.
+_LONGEST_URGENT_HOLD_SECONDS = 15.0
 
 
 async def act_loop(ctx: LoopContext, advisor: PolicyAdvisor) -> None:
@@ -82,122 +96,214 @@ async def act_once(
 
     request = policy_request(ctx, frame)
     started_at = time.monotonic()
-    advice: PolicyAdvice | None = None
-    failure: str | None = None
-    if ctx.controller.overdue(request.state, request.candidates, ctx.goal_manager.allocation):
-        failure = "obligation_overdue"
-    elif due_reading(request.state) is not None:
-        failure = "reading_due"
     with ctx.latency.tick(ACT_LOOP, tick) as timings:
         with timings.phase("policy"):
-            if failure is None:
-                advice, failure = await _await_advice(ctx, advisor, request, frame)
+            advice, failure = await _ask(ctx, advisor, request, frame)
 
+        turn = _Turn(frame, request, started_at, advice, failure)
         if failure == "shutdown":
-            latest = ctx.frames.latest() or frame
-            _log_outcome(frame, latest, started_at, "superseded", "shutdown")
-            return latest.publication_version
+            return _drop(turn, ctx.frames.latest() or frame, "shutdown")
 
+        if request.plan is not None:
+            await _frame_after_last_input(ctx)
         if ctx.input_lock.locked():
-            latest = ctx.frames.latest() or frame
-            _log_outcome(frame, latest, started_at, "superseded", "input_locked")
-            return latest.publication_version
+            return _drop(turn, ctx.frames.latest() or frame, "input_locked")
 
         with timings.phase("execute"):
             async with ctx.input_lock:
-                latest = ctx.frames.latest() or frame
-                if latest.alarm:
-                    _log_outcome(frame, latest, started_at, "superseded", "alarm")
-                    return latest.publication_version
-                if (not latest.spatial_valid and not latest.hud_only) or (
-                    ctx.ledger is not None and latest.input_revision != ctx.ledger.input_revision
-                ):
-                    _log_outcome(
-                        frame, latest, started_at, "superseded", "observation_crossed_input"
-                    )
-                    return latest.publication_version
+                return await _act_on_latest(ctx, turn)
 
-                current_state = state_for_frame(ctx, latest)
-                candidates = feasible_candidates(current_state)
-                selected, status, reason = _choose_action(
-                    ctx, request, advice, failure, latest, candidates
-                )
-                _log_outcome(
-                    frame,
-                    latest,
-                    started_at,
-                    status,
-                    reason,
-                    action=selected.id,
-                    model=advice.model if advice is not None else None,
-                    **_advice_details(advice),
-                )
-                if selected.id == "tactical_handoff":
-                    ctx.tactical_requested.set()
-                    return latest.publication_version
-                commands = selected.render()
-                if not commands:
-                    return latest.publication_version
-                actions = validate_actions(commands)
-                if len(actions) != len(commands):
-                    log.error("catalog_render_invalid", action=selected.id)
-                    if ctx.ledger is not None:
-                        ctx.ledger.record_outcome(
-                            ActionOutcome(
-                                ctx.ledger.new_operation_id(),
-                                selected.id,
-                                "failed",
-                                "invalid catalog render",
-                            )
-                        )
-                        ctx.ledger.hold_after_failure(selected.id)
-                        save_action_evidence(ctx, ctx.frames.evidence_screenshot())
-                    return latest.publication_version
 
-                log.info(
-                    "act_decided",
-                    action=selected.id,
-                    source_tick=frame.tick,
-                    execution_tick=latest.tick,
-                    source_input_revision=request.source_input_revision,
-                    state_age_ms=round(latest.age_ms),
-                    reservations=ctx.ledger.reservations() if ctx.ledger is not None else {},
-                )
-                operation_before = ctx.ledger.next_operation_id if ctx.ledger is not None else 0
-                results = await ctx.actuator.execute(actions)
-                ctx.controller.record_attempt(selected.id)
-                ctx.memory.record_action_results(
-                    sum(result.success for result in results), len(results)
-                )
-                succeeded = bool(results) and all(result.success for result in results)
-                if ctx.ledger is not None:
-                    _settle_attempt(ctx.ledger, selected.id, results, operation_before)
-                    save_action_evidence(ctx, ctx.frames.evidence_screenshot())
-                log.info(
-                    "act_execution_outcome",
-                    action=selected.id,
-                    source_tick=frame.tick,
-                    execution_tick=latest.tick,
-                    success=succeeded,
-                    outcome_pending=(
-                        ctx.ledger is not None and ctx.ledger.has_pending_since(operation_before)
-                    ),
-                    details=[result.detail for result in results],
-                )
-                return latest.publication_version
+@dataclass(frozen=True, slots=True)
+class _Turn:
+    """One question to Jev, about one frame, and what came of it."""
+
+    source: Perception
+    request: PolicyRequest
+    started_at: float
+    advice: PolicyAdvice | None
+    # Why there is no answer, if there is none.
+    failure: str | None
+
+
+async def _ask(
+    ctx: LoopContext, advisor: PolicyAdvisor, request: PolicyRequest, frame: Perception
+) -> tuple[PolicyAdvice | None, str | None]:
+    """Jev's answer, or the reason there is none."""
+    reason = _reason_not_to_ask(ctx, request)
+    if reason is not None:
+        return None, reason
+    return await _await_advice(ctx, advisor, request, frame)
+
+
+def _drop(turn: _Turn, latest: Perception, reason: str) -> int:
+    """End a turn without an action. The version of the frame it consumed."""
+    _log_outcome(turn.source, latest, turn.started_at, "superseded", reason)
+    return latest.publication_version
+
+
+async def _act_on_latest(ctx: LoopContext, turn: _Turn) -> int:
+    """Decide on the newest frame and act. The version of the frame it consumed."""
+    latest = ctx.frames.latest() or turn.source
+    if latest.alarm:
+        return _drop(turn, latest, "alarm")
+    if _crossed_input(ctx, latest):
+        return _drop(turn, latest, "observation_crossed_input")
+
+    state = state_for_frame(ctx, latest)
+    decision = _choose_action(
+        ctx, _Evidence(turn.request, turn.advice, turn.failure, latest, state)
+    )
+    _log_outcome(
+        turn.source,
+        latest,
+        turn.started_at,
+        decision.status,
+        decision.reason,
+        action=decision.candidate.id,
+        other_decider=decision.other_decider,
+        model=turn.advice.model if turn.advice is not None else None,
+        **_advice_details(turn.advice),
+    )
+    await _carry_out(ctx, turn, latest, decision)
+    return latest.publication_version
+
+
+def _crossed_input(ctx: LoopContext, latest: Perception) -> bool:
+    """Whether `latest` shows the screen from before the last input, or no usable screen."""
+    if not latest.spatial_valid and not latest.hud_only:
+        return True
+    return ctx.ledger is not None and latest.input_revision != ctx.ledger.input_revision
+
+
+async def _carry_out(
+    ctx: LoopContext, turn: _Turn, latest: Perception, decision: _Decision
+) -> None:
+    """Send the input of the chosen action, or call the LLM executor for a handoff."""
+    action = decision.candidate.id
+    if action == "tactical_handoff":
+        ctx.tactical_requested.set()
+        return
+    commands = decision.candidate.render()
+    if not commands:
+        return
+    actions = validate_actions(commands)
+    if len(actions) != len(commands):
+        _refuse_render(ctx, action)
+        return
+
+    log.info(
+        "act_decided",
+        action=action,
+        source_tick=turn.source.tick,
+        execution_tick=latest.tick,
+        source_input_revision=turn.request.source_input_revision,
+        state_age_ms=round(latest.age_ms),
+        reservations=ctx.ledger.reservations() if ctx.ledger is not None else {},
+    )
+    operation_before = ctx.ledger.next_operation_id if ctx.ledger is not None else 0
+    results = await ctx.actuator.execute(actions)
+    _record_attempt(ctx, decision, results, operation_before)
+    log.info(
+        "act_execution_outcome",
+        action=action,
+        source_tick=turn.source.tick,
+        execution_tick=latest.tick,
+        success=_all_succeeded(results),
+        outcome_pending=(ctx.ledger is not None and ctx.ledger.has_pending_since(operation_before)),
+        details=[result.detail for result in results],
+    )
+
+
+def _refuse_render(ctx: LoopContext, action: str) -> None:
+    """Record an action whose own catalog entry gives input the executor doesn't accept."""
+    log.error("catalog_render_invalid", action=action)
+    if ctx.ledger is None:
+        return
+    ctx.ledger.record_outcome(
+        ActionOutcome(ctx.ledger.new_operation_id(), action, "failed", "invalid catalog render")
+    )
+    ctx.ledger.hold_after_failure(action)
+    save_action_evidence(ctx, ctx.frames.evidence_screenshot())
+
+
+def _record_attempt(
+    ctx: LoopContext, decision: _Decision, results: Sequence[ActionResult], operation_before: int
+) -> None:
+    """Tell everyone who keeps count of attempts what this one came to."""
+    action = decision.candidate.id
+    ctx.controller.record_attempt(action)
+    if decision.option is not None:
+        ctx.arbiter.record_attempt(decision.option, time.monotonic())
+    ctx.memory.record_action_results(sum(result.success for result in results), len(results))
+    if ctx.ledger is not None:
+        _settle_attempt(
+            ctx.ledger, action, results, operation_before, _longest_hold(decision.option)
+        )
+        save_action_evidence(ctx, ctx.frames.evidence_screenshot())
+
+
+def _all_succeeded(results: Sequence[ActionResult]) -> bool:
+    return bool(results) and all(result.success for result in results)
+
+
+def _reason_not_to_ask(ctx: LoopContext, request: PolicyRequest) -> str | None:
+    """Why Jev isn't asked about this frame, or None to ask."""
+    if request.plan is None and ctx.controller.overdue(
+        request.state, request.candidates, ctx.goal_manager.allocation
+    ):
+        return "obligation_overdue"
+    if due_reading(request.state) is not None:
+        return "reading_due"
+    if request.plan is not None and _one_urgent_way(request.plan):
+        return "one_urgent_way"
+    return None
+
+
+def _one_urgent_way(plan: Plan) -> bool:
+    """Whether the most important class is not Jev's to decline and leaves no choice."""
+    first = min((option.rank for option in plan.options), default=Rank.SPEND)
+    return first <= Rank.UNBLOCK and sum(option.rank == first for option in plan.options) == 1
+
+
+async def _frame_after_last_input(ctx: LoopContext) -> None:
+    """Wait shortly for a frame taken after the last input.
+
+    A decision on an older frame is dropped: 387 were on 2026-12-27.
+    """
+    deadline = time.monotonic() + _NEWER_FRAME_SECONDS
+    while ctx.ledger is not None and not ctx.stopping:
+        latest = ctx.frames.latest()
+        remaining = deadline - time.monotonic()
+        if latest is None or latest.input_revision == ctx.ledger.input_revision or remaining <= 0:
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                ctx.frames.after_version(latest.publication_version), timeout=remaining
+            )
+
+
+def _longest_hold(option: Option | None) -> float:
+    """How long the way to a need can be held back after it failed."""
+    urgent = option is not None and option.rank <= Rank.UNBLOCK
+    return _LONGEST_URGENT_HOLD_SECONDS if urgent else REST_LIMIT_SECONDS
 
 
 def _settle_attempt(
-    ledger: ActionLedger, action: str, results: Sequence[ActionResult], operation_before: int
+    ledger: ActionLedger,
+    action: str,
+    results: Sequence[ActionResult],
+    operation_before: int,
+    longest_hold: float,
 ) -> None:
     """Hold a failed attempt's action back, recording the failure if its handler didn't."""
-    if results and all(result.success for result in results):
+    if _all_succeeded(results):
         ledger.forget_failures(action)
         return
     if not any(outcome.operation_id >= operation_before for outcome in ledger.outcomes):
         detail = next((result.detail for result in results if not result.success), "no result")
         ledger.record_outcome(ActionOutcome(ledger.new_operation_id(), action, "failed", detail))
-    ledger.hold_after_failure(action)
+    ledger.hold_after_failure(action, longest_hold)
 
 
 async def _await_advice(
@@ -234,7 +340,9 @@ async def _await_advice(
                     return None, "intervening_execution"
                 state = state_for_frame(ctx, latest)
                 candidates = feasible_candidates(state)
-                if ctx.controller.overdue(state, candidates, ctx.goal_manager.allocation):
+                if request.plan is None and ctx.controller.overdue(
+                    state, candidates, ctx.goal_manager.allocation
+                ):
                     return None, "obligation_overdue"
                 if advice_task in done:
                     try:
@@ -268,14 +376,103 @@ class _Judgment:
         return self.choice if self.confident else None
 
 
-def _choose_action(
-    ctx: LoopContext,
-    request: PolicyRequest,
-    advice: PolicyAdvice | None,
-    failure: str | None,
-    latest: Perception,
-    candidates: tuple[ActionCandidate, ...],
-) -> tuple[ActionCandidate, str, str]:
+@dataclass(frozen=True, slots=True)
+class _Decision:
+    """The action to run, and why."""
+
+    candidate: ActionCandidate
+    status: str
+    reason: str
+    # The need it serves; None when no need chose it.
+    option: Option | None = None
+    # What the decider not in charge would do, to compare the two in the log.
+    other_decider: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Evidence:
+    """What a decision is made from: the question, Jev's answer, and the latest frame."""
+
+    request: PolicyRequest
+    advice: PolicyAdvice | None
+    # Why there is no answer, if there is none.
+    failure: str | None
+    latest: Perception
+    # The state of the latest frame.
+    state: PolicyState
+
+    def unusable_reason(self, goal_revision: int) -> str | None:
+        """Why Jev's answer can't be used as it is, or None if it can."""
+        return self.failure or _stale_reason(
+            self.request, self.advice, self.latest, self.state, goal_revision
+        )
+
+
+def _choose_action(ctx: LoopContext, evidence: _Evidence) -> _Decision:
+    """The decider in charge picks; the other one's pick is only logged."""
+    if config.decider == "needs":
+        return _choose_by_need(ctx, evidence)
+    return _choose_by_ladder(ctx, evidence)
+
+
+def _choose_by_need(ctx: LoopContext, evidence: _Evidence) -> _Decision:
+    """A due reading, then the arbiter's choice among the ways to every need.
+
+    Jev's probabilities are a part of each score. They stay valid after another input:
+    the options are taken from the latest frame.
+    """
+    state = evidence.state
+    if reading := due_reading(state):
+        return _Decision(reading, "reading", "reading_due")
+    unusable = evidence.unusable_reason(ctx.goal_manager.revision)
+    advice = evidence.advice if unusable in (None, "input_revision_changed") else None
+    if advice is not None:
+        _follow_allocation_focus(ctx, state, advice)
+    goals = open_goals(ctx)
+    plan = plan_for(state, goals)
+    choice = ctx.arbiter.choose(plan, state, time.monotonic(), _probabilities(advice))
+    if ctx.ledger is not None:
+        ctx.ledger.saved_resources = choice.saved
+        ctx.ledger.building_targets = building_targets(goals)
+    _log_need(choice, plan)
+    ladder = select_fallback(feasible_candidates(state), state, ctx.goal_manager.allocation, goals)
+    return _Decision(
+        candidate_for(BY_ID[choice.action], state),
+        "applied" if advice is not None else "unadvised",
+        "waiting" if choice.option is None else choice.option.need,
+        option=choice.option,
+        other_decider=ladder.id,
+    )
+
+
+def _probabilities(advice: PolicyAdvice | None) -> Mapping[str, float]:
+    """What Jev's answer adds to the scores: nothing when it wasn't sure."""
+    if advice is None or advice.action_confidence < _LEAST_CONFIDENCE:
+        return {}
+    return advice.action_probabilities
+
+
+def _log_need(choice: Choice, plan: Plan) -> None:
+    option, saving = choice.option, choice.saving
+    log.info(
+        "need_chosen",
+        action=choice.action,
+        need=None if option is None else option.need,
+        rank=None if option is None else option.rank.name,
+        path=[] if option is None else list(option.path),
+        score=round(choice.score, 2),
+        options=len(plan.options),
+        saving_for=None if saving is None else saving.action,
+        stuck=list(plan.stuck),
+    )
+
+
+def _follow_allocation_focus(ctx: LoopContext, state: PolicyState, advice: PolicyAdvice) -> None:
+    if advice.allocation_confidence >= config.policy_min_confidence:
+        ctx.goal_manager.set_allocation(focused(state.age, advice.allocation_focus))
+
+
+def _choose_by_ladder(ctx: LoopContext, evidence: _Evidence) -> _Decision:
     """An overdue obligation runs first; then a due reading (the castle's unique
     unit, or whether soldiers are idle); then Jev's confident pick; then the
     fallback list.
@@ -284,26 +481,29 @@ def _choose_action(
     overdue villager, and it did so for 18 s at 74-84 food with 12 villagers,
     against the strategist's own goal to keep the Town Center producing.
     """
-    state = state_for_frame(ctx, latest)
+    request, advice, state = evidence.request, evidence.advice, evidence.state
+    candidates = feasible_candidates(state)
     if overdue := ctx.controller.overdue(state, candidates, ctx.goal_manager.allocation):
-        return overdue, "fallback", "obligation_overdue"
+        return _Decision(overdue, "fallback", "obligation_overdue")
     if reading := due_reading(state):
-        return reading, "reading", "reading_due"
-    stale = _stale_reason(request, advice, latest, state, ctx.goal_manager.revision)
-    usable_advice = advice if failure is None and stale is None else None
-    if (
-        usable_advice is not None
-        and usable_advice.allocation_confidence >= config.policy_min_confidence
-    ):
-        ctx.goal_manager.set_allocation(focused(state.age, usable_advice.allocation_focus))
-    judgment = _judge(advice, failure or stale, candidates)
+        return _Decision(reading, "reading", "reading_due")
+    unusable = evidence.unusable_reason(ctx.goal_manager.revision)
+    if advice is not None and unusable is None:
+        _follow_allocation_focus(ctx, state, advice)
+    plan = plan_for(state, request.goals)
+    by_need = ctx.arbiter.choose(plan, state, time.monotonic()).action
+    judgment = _judge(advice, unusable, candidates)
     if judgment.confident_choice is not None:
-        return judgment.confident_choice, "applied", judgment.reason
+        return _Decision(
+            judgment.confident_choice, "applied", judgment.reason, other_decider=by_need
+        )
     fallback = select_fallback(candidates, state, ctx.goal_manager.allocation, request.goals)
     if fallback.id == "wait" and judgment.choice is not None and judgment.choice.id != "wait":
         # The list had nothing to do; Jev's best guess beats doing nothing.
-        return judgment.choice, "applied", "fallback_had_nothing"
-    return fallback, _fallback_status(failure, advice), judgment.reason
+        return _Decision(judgment.choice, "applied", "fallback_had_nothing", other_decider=by_need)
+    return _Decision(
+        fallback, _fallback_status(evidence.failure, advice), judgment.reason, other_decider=by_need
+    )
 
 
 def _stale_reason(

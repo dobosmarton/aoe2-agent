@@ -102,3 +102,28 @@ def test_one_quiet_reading_after_a_threat_does_not_bring_peace() -> None:
     _watch(tracker, 0.25, 15, 59)
     _watch(tracker, None, 74, 3)
     assert tracker.posture == "threat"
+
+
+def _watch_harmed(tracker: PostureTracker, distance: float | None, seconds: int) -> None:
+    for at in range(seconds):
+        tracker.note_harm(float(at))
+        _watch(tracker, distance, at, 1)
+
+
+def test_harm_with_an_enemy_near_the_base_is_an_attack() -> None:
+    tracker = PostureTracker()
+    _watch_harmed(tracker, 0.25, 15)
+    assert tracker.posture == "attack"
+
+
+def test_harm_with_no_enemy_in_sight_is_a_threat() -> None:
+    tracker = PostureTracker()
+    _watch_harmed(tracker, None, 15)
+    assert tracker.posture == "threat"
+
+
+def test_harm_long_ago_does_not_count() -> None:
+    tracker = PostureTracker()
+    tracker.note_harm(0.0)
+    _watch(tracker, None, 30, 30)
+    assert tracker.posture == "peace"

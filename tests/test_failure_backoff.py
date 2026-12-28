@@ -19,16 +19,32 @@ def test_a_failed_action_is_held_back(ledger: ex.ActionLedger) -> None:
     assert _held_for(ledger) == 5.0
 
 
-def test_each_failure_in_a_row_doubles_the_hold(ledger: ex.ActionLedger) -> None:
+def test_the_second_failure_in_a_row_doubles_the_hold(ledger: ex.ActionLedger) -> None:
+    for _ in range(2):
+        _fail(ledger)
+    assert _held_for(ledger) == 10.0
+
+
+def test_the_third_failure_in_a_row_makes_the_action_rest(ledger: ex.ActionLedger) -> None:
     for _ in range(3):
         _fail(ledger)
-    assert _held_for(ledger) == 20.0
-
-
-def test_the_hold_stops_growing_at_a_minute(ledger: ex.ActionLedger) -> None:
-    for _ in range(10):
-        _fail(ledger)
     assert _held_for(ledger) == 60.0
+    assert ex.ledger_policy_state(ledger).resting_actions == {"assign_gold"}
+
+
+def test_the_rest_doubles_up_to_4_minutes(ledger: ex.ActionLedger) -> None:
+    for _ in range(4):
+        _fail(ledger)
+    assert _held_for(ledger) == 120.0
+    for _ in range(6):
+        _fail(ledger)
+    assert _held_for(ledger) == 240.0
+
+
+def test_a_hold_is_never_longer_than_the_limit_given(ledger: ex.ActionLedger) -> None:
+    for _ in range(5):
+        ledger.hold_after_failure("build_house", 15.0)
+    assert _held_for(ledger, "build_house") == 15.0
 
 
 def test_a_success_starts_the_count_again(ledger: ex.ActionLedger, clock: list[float]) -> None:

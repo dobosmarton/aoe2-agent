@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 
@@ -27,6 +28,14 @@ _FOOD_CRISIS_THRESHOLD = 60
 # or the farm economy that ENDS the famine becomes unreachable (F-21).
 _FARM_AFFORDABLE_WOOD = 80
 _CASTLE_GOLD_COST = 200
+# A resource keeps its full share of the villagers up to the first amount in the bank, and
+# the smallest share from the second one on. On 2026-12-28 14 villagers cut wood and 3
+# worked on farms, with 15,700 wood in the bank.
+_BANK_IS_ENOUGH: Final = 1500
+_BANK_IS_FULL: Final = 3000
+_SMALLEST_SHARE: Final = 0.2
+# Targets are whole numbers: this keeps the parts of a share.
+_PARTS: Final = 10
 # How far both ends of a move must be from their target share, in villagers. At one,
 # a move never overshoots, so the next move never takes the villager back.
 _MOVE_GAP = 1.0
@@ -114,7 +123,25 @@ def for_state(
         base = _with_extra(base, "wood")
     if state.age == "Feudal Age" and state.gold < _CASTLE_GOLD_COST:
         base = _with_extra(base, "gold")
-    return base
+    return _less_of_the_banked(base, state)
+
+
+def _less_of_the_banked(base: Allocation, state: PolicyState) -> Allocation:
+    """`base` with a smaller share for each resource the bank has much of."""
+    shares = {kind: _share_kept(state.banked(kind)) for kind in base.targets}
+    if all(share == 1.0 for share in shares.values()):
+        return base
+    return Allocation(
+        targets={
+            kind: math.ceil(count * _PARTS * shares[kind]) for kind, count in base.targets.items()
+        }
+    )
+
+
+def _share_kept(banked: int) -> float:
+    """The part of its share a resource keeps with this much of it in the bank."""
+    unused = (banked - _BANK_IS_ENOUGH) / (_BANK_IS_FULL - _BANK_IS_ENOUGH)
+    return max(1.0 - max(unused, 0.0), _SMALLEST_SHARE)
 
 
 def _with_extra(base: Allocation, kind: ResourceKind) -> Allocation:
@@ -172,6 +199,15 @@ def move_source(
     if not over:
         return None
     return max(over, key=lambda kind: (excess(kind), -RESOURCE_KINDS.index(kind)))
+
+
+def misplaced_share(allocation: Allocation, jobs: Mapping[str, int]) -> float:
+    """The part of the working villagers that other resources should have."""
+    staffed = sum(jobs.get(kind, 0) for kind in RESOURCE_KINDS)
+    if staffed == 0:
+        return 0.0
+    over = (jobs.get(kind, 0) - allocation.share(kind) * staffed for kind in RESOURCE_KINDS)
+    return sum(max(villagers, 0.0) for villagers in over) / staffed
 
 
 def with_one_more(jobs: Mapping[str, int], kind: ResourceKind) -> dict[str, int]:

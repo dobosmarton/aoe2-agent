@@ -33,9 +33,10 @@ If one is missing, the agent exits with `missing_api_key`.
 | `AOE2_STRATEGIST_MODEL` | `gpt-6.1-terra` | Strategist model; the default follows the wire |
 | `AOE2_MEMORY_MODEL` | `gpt-6-luna` | Memory extraction and prompt mutation; the default follows the wire |
 | `AOE2_TYPESAFE_MODEL` | `jev-1.14.0` | Policy model |
+| `AOE2_DECIDER` | `needs` | `needs`, or `ladder` for the [older decider](./decision-loops.md#the-older-decider); any other value stops the start |
 | `AOE2_STRATEGIST_PERIOD` | `25` | Seconds between strategist runs |
 | `AOE2_POLICY_TIMEOUT` | `2.0` | Seconds the act loop waits for the policy |
-| `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Below this, the [fallback](./decision-loops.md#the-deterministic-fallback) normally chooses |
+| `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Below this, the policy's allocation focus is not used. With `AOE2_DECIDER=ladder`, the [fallback](./decision-loops.md#the-deterministic-fallback) then chooses the action as well |
 | `AOE2_EXECUTOR_EFFORT` | `low` | `low`, `medium` or `high`; see [LLM providers](./llm-providers.md) |
 | `AOE2_TEMPERATURE` | unset | Unset means the field is not sent |
 | `AOE2_SEED` | unset | Parsed, but no agent module reads it |
@@ -79,7 +80,7 @@ On the `anthropic` wire the executor and memory models default to `claude-haiku-
 A game profile is a JSON file that describes the lobby and the setup:
 
 - **Civilization:** sets which actions exist and what some of them cost.
-- **Roster:** the eight players of a locked-team 4v4, with the agent as blue player 1.
+- **Roster:** the two to eight players of a game with locked teams, with the agent as blue player 1. Allies are optional; at least one player is an enemy.
 - **Capture size and platform:** a profile for the wrong platform stops the run.
 - **Three verification flags**, for the roster, the hotkeys and the ownership colours. A recorded experiment counts only when all three are set.
 - **On macOS:** the mouse button that gives orders, the zoom and the modifier keys, because the Mac game can bind them differently.
@@ -95,8 +96,10 @@ The schema is `GameProfile` in `apps/agent/src/game_profile.py`, and examples ar
 2. On macOS it checks the Screen Recording and Accessibility permissions, and that the keyboard layout can type every key the agent uses.
 3. It loads the game profile and checks it against the platform.
 4. It builds the detector, the tracker and the default goals.
-5. On macOS it brings the game to the front, refuses to start behind an open menu, and sets the zoom.
+5. On macOS it warns with `memory_low` when less than 30% of the memory is free or more than 4 GB are swapped out. A game grows to about 8 GB, and a full memory stopped the Mac once. It then brings the game to the front, refuses to start behind an open menu, and sets the zoom.
 6. It sends the scout exploring and starts the loops. On Windows it scrolls to zoom in first.
+
+Captures, detection and text recognition run on the agent's own threads (`background.py`). The default threads of asyncio also look up host names, and lookups that hung once held up every capture for a minute.
 
 The first loop to return ends the game, and so does the optional time budget. The agent then marks unsettled actions as uncertain and logs `game_metrics_final`.
 
@@ -137,7 +140,7 @@ The recorded game runner (`just experiment`) also appends a row to `experiments/
 | `screentrack` | Uses the Python tracker | `tracker_native_unavailable` |
 | ScreenCaptureKit stream | Uses Quartz window capture for the rest of the run | `capture_fell_back` |
 | HUD calibration for this size | Finds the resource bar itself; if that fails, HUD readings stay empty | `ocr_autodetect` |
-| Policy answer | The fallback picks the action | `policy_advice_outcome` |
+| Policy answer | The arbiter picks the action without it | `policy_advice_outcome` |
 | Strategist answer | Keeps the current goals, or the three default Dark Age goals before the first success; retries after 5 s | `strategist_error` |
 | Debug overlay | Runs without it | `overlay_init_failed` |
 

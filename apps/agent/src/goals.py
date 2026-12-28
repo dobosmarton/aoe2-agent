@@ -10,7 +10,7 @@ import structlog
 from .entity_utils import extract_attrs
 from .memory import AGE_SCORES, AgentMemory, GameState
 from .players import enemy_named, sighting_of
-from .policy.army import unit_goal
+from .policy.army import building_goal, unit_goal
 from .policy.state import military_count
 
 if TYPE_CHECKING:
@@ -84,6 +84,16 @@ def _unit_progress(state: GameState, target: str) -> float:
     if goal is None:
         return 0.0
     return _share(state.units_bought.get(goal.unit, 0), goal.count)
+
+
+def _building_progress(state: GameState, target: str) -> float:
+    """The share standing of the buildings a goal asks for; none for a target it can't
+    read."""
+    goal = building_goal(target)
+    if goal is None:
+        return 0.0
+    standing = int(goal.building in state.buildings_seen)
+    return _share(state.building_counts.get(goal.building, standing), goal.count)
 
 
 def _share(count: float, target: int | float | str) -> float:
@@ -205,7 +215,7 @@ class GoalManager:
             return 0.0
 
         if metric == "building":
-            return float(target in state.buildings_seen)
+            return _building_progress(state, str(target))
 
         if metric == "research":
             return float(target in state.research_paid)

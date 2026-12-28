@@ -19,7 +19,7 @@ from .entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, ResourceKind,
 from .hud_layout import Rect
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from .entity_snapshot import Box, EntitySnapshot
     from .hud_layout import HudLayout
@@ -38,7 +38,7 @@ _GATHER_CLASSES: frozenset[str] = frozenset().union(*GATHER_CLASSES_BY_KIND.valu
 _CENTRE_AIM = 0.5
 _BODY_AIM: Mapping[str, float] = MappingProxyType({"villager": 0.35})
 # Detections less sure than this don't authorize a right-click order.
-_MIN_GATHER_CONFIDENCE = 0.45
+_MIN_TARGET_CONFIDENCE = 0.45
 # Points tried across a box when its aim point is covered, per side, within the
 # inner half of the box: a box's corners are often bare ground.
 _SAMPLES_PER_SIDE = 5
@@ -124,24 +124,50 @@ def gather_target(
     origin: tuple[float, float],
     layout: HudLayout,
 ) -> ClickTarget | None:
-    """The nearest object of `kind` to `origin` that a right-click order reaches cleanly.
+    """The nearest thing to gather `kind` from that a right-click order reaches cleanly."""
+    return nearest_target(entities, GATHER_CLASSES_BY_KIND[kind], origin, layout)
+
+
+def nearest_target(
+    entities: Sequence[object],
+    classes: frozenset[str],
+    origin: tuple[float, float],
+    layout: HudLayout,
+) -> ClickTarget | None:
+    """The nearest object of `classes` to `origin` that a click reaches cleanly.
 
     A label without a sure, current box can't authorize a physical right-click,
     and a point another object overlaps could order the villager there instead.
     """
     scene = snapshot_entities(list(entities))
-    classes = GATHER_CLASSES_BY_KIND[kind]
-    candidates = sorted(
-        (
-            entity
-            for entity in scene
-            if entity.class_name in classes
-            and (entity.raw_class_name is None or entity.raw_class_name in classes)
-            and entity.confidence >= _MIN_GATHER_CONFIDENCE
-        ),
-        key=lambda entity: dist(entity.center, origin),
-    )
-    for candidate in candidates:
+    candidates = [
+        entity
+        for entity in scene
+        if entity.class_name in classes
+        and (entity.raw_class_name is None or entity.raw_class_name in classes)
+        and entity.confidence >= _MIN_TARGET_CONFIDENCE
+    ]
+    return _nearest_clear(candidates, scene, origin, layout)
+
+
+def nearest_of(
+    entities: Sequence[object],
+    ids: Collection[str],
+    origin: tuple[float, float],
+    layout: HudLayout,
+) -> ClickTarget | None:
+    """The nearest object among `ids` to `origin` that a click reaches cleanly."""
+    scene = snapshot_entities(list(entities))
+    return _nearest_clear([entity for entity in scene if entity.id in ids], scene, origin, layout)
+
+
+def _nearest_clear(
+    candidates: Iterable[EntitySnapshot],
+    scene: Sequence[EntitySnapshot],
+    origin: tuple[float, float],
+    layout: HudLayout,
+) -> ClickTarget | None:
+    for candidate in sorted(candidates, key=lambda entity: dist(entity.center, origin)):
         found = click_point(candidate, scene, layout)
         if found is not None and found.clear:
             return ClickTarget(candidate.id, candidate.class_name, candidate.center, found.point)

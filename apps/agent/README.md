@@ -9,6 +9,7 @@ just agent                      # play until stopped
 just agent --iterations 50      # stop after 50 perception frames
 just eval-all                   # offline: replay every production scenario
 just eval apps/agent/src/scenarios/production/castle_imperial_army.yaml
+just game-report logs/runs/<game>.jsonl   # what went wrong in a game, from its log
 ```
 
 A real game needs `AOE2_LLM_API_KEY`, `TYPESAFE_API_KEY` and detector weights or a detection server. First-time setup is in the [deployment runbook](../../docs/runbooks/deployment.md).
@@ -37,15 +38,18 @@ Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
 |---|---|
 | `main.py`, `game_loop.py` | The `aoe2-agent` entry point; per-game setup and shutdown |
 | `loops/` | The perceive, act and deliberate loops, and the frame they share |
-| `policy/` | Action catalog, eligibility, civilizations, fallback, villager allocation |
+| `policy/` | Action catalog, eligibility, needs, the arbiter, civilizations, villager allocation |
 | `providers/` | LLM vendor adapters, strategist, executor, TypeSafe client, pricing |
-| `executor.py`, `targeting.py`, `placement_preview.py` | Carrying out actions, the action ledger, where to click |
-| `resource_ocr.py`, `help_panel.py`, `minimap.py` | Reading the HUD, the help panel and the minimap |
+| `executor.py`, `targeting.py` | Carrying out actions, the action ledger, where to click |
+| `ground_search.py`, `placement_rules.py`, `placement_preview.py` | Where a building can go |
+| `resource_ocr.py`, `help_panel.py`, `life_bar.py`, `game_messages.py`, `score_list.py`, `minimap.py` | Reading the HUD, its panels and messages, and the minimap |
+| `base_watch.py`, `worksites.py`, `farms.py` | The mines and the danger at the base; unfinished buildings; free farms |
 | `detection_phase.py`, `tracking.py`, `temporal_entities.py` | Detection, ownership and tracking |
 | `capture.py`, `screen*.py`, `window*.py`, `keyboard_macos.py` | Capture, window and input per platform |
 | `goals.py`, `memory.py`, `memory_chain.py` | Goals and alarms, in-game memory, cross-game memory |
 | `prompts/` | `core.md`, `hotkeys.md`, `strategist.md` and one file per age |
 | `scenario_runner.py`, `scenarios/production/` | Offline replays |
+| `game_report.py` | The report on a game |
 | `synth_game_loop.py` | The loop the synthetic arena uses instead of `game_loop.py` |
 
 ## Limits

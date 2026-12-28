@@ -66,9 +66,9 @@ def test_a_crowded_ring_falls_back_to_clear_ground_elsewhere_in_view() -> None:
     width, height = ex._window_size()
     crowded = _box("farm", (0.0, 0.0, width * 0.75, float(height)))  # Every ring point.
     _with_town_center(crowded)
-    point = ex.default_build_placement("a")
+    point = ex.default_build_placement("q")
     assert point is not None
-    assert not ex._footprint_blocked(point, ex._footprint("farm"))
+    assert not ex._footprint_blocked(point, ex._footprint("house"))
 
 
 def test_no_clear_ground_in_view_means_no_placement() -> None:
@@ -89,7 +89,7 @@ def test_ring_candidates_keep_the_footprint_above_the_bottom_panel() -> None:
     _width, height = ex._window_size()
     candidates = ex._open_ground_candidates((1500, height - 500), footprint=farm)
     assert candidates
-    assert all(ex._footprint_on_map(point, farm) for point in candidates)
+    assert all(ex._footprint_on_map(point, farm, ex._layout()) for point in candidates)
 
 
 def test_a_footprint_reaching_under_a_panel_is_not_on_the_map(
@@ -97,8 +97,23 @@ def test_a_footprint_reaching_under_a_panel_is_not_on_the_map(
 ) -> None:
     monkeypatch.setattr(ex, "_window_size", lambda: (3024, 1898))
     # Centred on the map just above the selection panel, which starts at y 1594.
-    assert not ex._footprint_on_map((700, 1560), ex._Footprint(100, 50))
+    assert not ex._footprint_on_map((700, 1560), ex._Footprint(100, 50), ex._layout())
 
 
 def test_the_cursor_rests_on_a_panel_where_no_preview_is_drawn() -> None:
     assert not ex._layout().on_map(ex._layout().selection_panel_point)
+
+
+def test_a_search_for_free_ground_asks_for_the_window_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Asked for each of 800 points, it stopped the agent for 11 s per building."""
+    asked: list[int] = []
+
+    def window_size() -> tuple[int, int]:
+        asked.append(1)
+        return (3024, 1898)
+
+    monkeypatch.setattr(ex, "_window_size", window_size)
+    ex._free_ground((1500, 900), ex._Footprint(110, 75))
+    assert len(asked) == 1

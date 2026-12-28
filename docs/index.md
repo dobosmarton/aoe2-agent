@@ -45,7 +45,7 @@ The agent and the arena run separately. The agent plays the real game; the arena
 | [Overview](agent/overview.md) | Roles, the three loops, where it runs, repository layout |
 | [Perception](agent/perception.md) | Window capture, detection, HUD reading, unit ownership, the published frame |
 | [Tracking](agent/tracking.md) | Stable object IDs across frames, camera motion, the Rust tracker |
-| [Decision loops](agent/decision-loops.md) | Who decides what and when: the action catalog, readings, fallback, goals, alarms, recovery |
+| [Decision loops](agent/decision-loops.md) | Who decides what and when: the action catalog, needs, the arbiter, goals, recovery |
 | [Actions and execution](agent/actions-and-execution.md) | From a decision to a verified result: spend checks, building placement, attacks, input, the action ledger, offline replays |
 | [LLM providers](agent/llm-providers.md) | Choosing a vendor and models, the TypeSafe client, cost accounting |
 | [Prompts and context](agent/prompts-and-context.md) | What each role reads per turn, prompt files, cross-game memories |

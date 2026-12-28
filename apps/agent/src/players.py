@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, TypeAlias, get_args
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from .game_profile import PlayerColor
 
@@ -27,6 +27,8 @@ OWN_COLOR: Final[PlayerColor] = "blue"
 # the game the colours were measured in.
 EnemyColor = Literal["red", "green", "yellow", "cyan"]
 ENEMY_COLORS: Final[tuple[EnemyColor, ...]] = get_args(EnemyColor)
+# Map widths from the base's centre to the army's meeting point: at the base's edge.
+_MEETING_DISTANCE = 0.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +42,8 @@ class PlayerGroup:
     area: int
     # The centre on the map itself.
     place: MapPlace
+    # Whether water lies around it: ships, which only units with a range reach.
+    afloat: bool = False
 
     @property
     def is_enemy(self) -> bool:
@@ -70,6 +74,17 @@ class MineSquare:
     # Its centre in frame pixels, and on the map itself.
     point: tuple[int, int]
     place: MapPlace
+    # How many minimap pixels it covers: fewer as the villagers use it up.
+    area: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class DarkPlace:
+    """The middle of a part of the map that nobody has seen yet."""
+
+    # Where a minimap click sends units to it.
+    point: tuple[int, int]
+    place: MapPlace
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +97,11 @@ class Surroundings:
 
     enemies: tuple[PlayerGroup, ...] = ()
     mines: tuple[MineSquare, ...] = ()
+    dark: tuple[DarkPlace, ...] = ()
+
+    def without(self, out: Collection[PlayerColor]) -> Surroundings:
+        """These surroundings without the squares of the players in `out`."""
+        return replace(self, enemies=without_players(self.enemies, out))
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +134,13 @@ class AttackOrder:
         return round(now - self.at)
 
 
+def without_players(
+    groups: tuple[PlayerGroup, ...], out: Collection[PlayerColor]
+) -> tuple[PlayerGroup, ...]:
+    """`groups` without those of the players in `out`."""
+    return tuple(group for group in groups if group.color not in out)
+
+
 def largest_group(groups: tuple[PlayerGroup, ...], color: PlayerColor) -> PlayerGroup | None:
     """The largest group of one player's colour, if it shows."""
     return max((group for group in groups if group.color == color), key=_group_area, default=None)
@@ -122,6 +149,24 @@ def largest_group(groups: tuple[PlayerGroup, ...], color: PlayerColor) -> Player
 def own_base(groups: tuple[PlayerGroup, ...]) -> PlayerGroup | None:
     """The largest group of the player's own colour."""
     return largest_group(groups, OWN_COLOR)
+
+
+def meeting_point(groups: tuple[PlayerGroup, ...]) -> tuple[int, int] | None:
+    """Where the army gathers: beside the own base, on the side of the nearest enemy.
+
+    A minimap point; None while the base or every enemy is out of sight.
+    """
+    base = own_base(groups)
+    enemies = [group for group in groups if group.is_enemy]
+    if base is None or not enemies:
+        return None
+    nearest = min(enemies, key=base.distance_to)
+    # Never more than half the way, where the enemy stands close.
+    part_of_way = _MEETING_DISTANCE / max(base.distance_to(nearest), 2 * _MEETING_DISTANCE)
+    return (
+        round(base.point[0] + (nearest.point[0] - base.point[0]) * part_of_way),
+        round(base.point[1] + (nearest.point[1] - base.point[1]) * part_of_way),
+    )
 
 
 def raised_peaks(

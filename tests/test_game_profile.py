@@ -1,4 +1,4 @@
-"""The 4v4 profile cannot infer team identity from player color alone."""
+"""The profile cannot infer team identity from player color alone."""
 
 import json
 from pathlib import Path
@@ -67,8 +67,8 @@ def test_profile_rejects_unknown_civilization_or_player_count() -> None:
     with pytest.raises(ValidationError, match="unknown civilization"):
         GameProfile.model_validate(data)
     data["civilization"] = "Magyars"
-    data["players"] = data["players"][:-1]
-    with pytest.raises(ValidationError, match="eight player slots"):
+    data["players"] = data["players"][:1]
+    with pytest.raises(ValidationError, match="2 to 8 player slots"):
         GameProfile.model_validate(data)
 
 
@@ -102,6 +102,23 @@ def test_preflight_reads_calibrated_hud_but_does_not_self_certify_window(monkeyp
     assert not checks["hotkeys"].passed
     assert not checks["ownership_colors"].passed
     assert "map" not in checks
+
+
+def test_the_mac_example_has_no_allies() -> None:
+    assert [player.relationship for player in load_profile(_MAC).players] == ["own"] + ["enemy"] * 7
+
+
+def test_a_smaller_game_is_a_valid_roster() -> None:
+    data = load_profile(_MAC).model_dump()
+    data["players"] = data["players"][:5]
+    assert len(GameProfile.model_validate(data).players) == 5
+
+
+def test_a_roster_without_an_enemy_is_rejected() -> None:
+    data = load_profile(_EXAMPLE).model_dump()
+    data["players"] = data["players"][:4]
+    with pytest.raises(ValidationError, match="at least one enemy"):
+        GameProfile.model_validate(data)
 
 
 def test_the_mac_example_is_the_full_screen_game_area() -> None:

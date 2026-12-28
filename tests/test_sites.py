@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
+import pytest
 from gameplay_agent.minimap import read_surroundings
 from gameplay_agent.players import MineSquare, PlayerGroup
 from gameplay_agent.policy.sites import SiteBook
@@ -81,3 +83,72 @@ def test_a_real_minimap_shows_mines_and_small_enemy_groups() -> None:
     assert {mine.kind for mine in attacked.mines} == {"gold", "stone"}
     assert any(group.color == "cyan" and group.area < 20 for group in attacked.enemies)
     assert all(group.is_enemy for group in attacked.enemies)
+
+
+# ---------------------------------------------------------------------------
+# Mines that end
+# ---------------------------------------------------------------------------
+
+_CAMP = (_GOLD.place,)
+
+
+def _known(book: SiteBook, now: float) -> list[tuple[float, float]]:
+    return [mine.place for mine in book.known(_BASE, _CAMP, (), now)]
+
+
+def _shrinking(areas: list[int]) -> SiteBook:
+    """The gold mine read each 10 s, with these areas."""
+    book = SiteBook()
+    for index, area in enumerate(areas):
+        book.observe([replace(_GOLD, area=area)], index * 10.0)
+    return book
+
+
+@pytest.mark.parametrize(
+    ("areas", "low"),
+    [
+        ([29] * 5 + [10] * 8, True),
+        ([29] * 5 + [10] * 3, False),
+        ([29] * 5 + [10] * 4 + [28] + [10] * 4, False),
+        ([12] * 5 + [8] * 10, False),
+    ],
+    ids=["small for a minute", "small for a moment", "covered for a while", "slightly smaller"],
+)
+def test_a_mine_that_stays_much_smaller_runs_low(areas: list[int], low: bool) -> None:
+    (mine,) = _shrinking(areas).known(_BASE, _CAMP, (), len(areas) * 10.0)
+    assert mine.running_low is low
+
+
+def test_the_lost_game_s_near_gold_ran_low_before_it_was_gone() -> None:
+    book = SiteBook()
+    low_at = None
+    for reading in readings("standard_ai_loss"):
+        book.observe(reading.surroundings.mines, reading.seconds)
+        near = book.known(reading.base, (), (), reading.seconds)
+        if low_at is None and any(m.kind == "gold" and m.running_low for m in near[:3]):
+            low_at = reading.seconds / 60
+    assert low_at is not None and low_at < 14
+
+
+def test_a_mine_where_two_looks_found_nothing_is_empty() -> None:
+    book = _seen(_GOLD, 5)
+    book.note_fruitless_look(_GOLD.place, 41.0)
+    book.note_fruitless_look(_GOLD.place, 65.0)
+    assert _known(book, 66.0) == []
+
+
+@pytest.mark.parametrize("second", [None, 45.0], ids=["one look", "two looks at once"])
+def test_one_look_that_found_nothing_proves_nothing(second: float | None) -> None:
+    book = _seen(_GOLD, 5)
+    book.note_fruitless_look(_GOLD.place, 41.0)
+    if second is not None:
+        book.note_fruitless_look(_GOLD.place, second)
+    assert _known(book, 66.0) == [_GOLD.place]
+
+
+def test_a_look_that_finds_the_mine_starts_the_count_anew() -> None:
+    book = _seen(_GOLD, 5)
+    book.note_fruitless_look(_GOLD.place, 41.0)
+    book.note_find(_GOLD.place)
+    book.note_fruitless_look(_GOLD.place, 65.0)
+    assert _known(book, 66.0) == [_GOLD.place]

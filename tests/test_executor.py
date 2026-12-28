@@ -1012,7 +1012,7 @@ def test_cost_gate_rejects_when_resources_unknown(fake_pyautogui: _FakePyautogui
 def test_record_confirmed_buildings_ignores_non_gate_classes(
     fake_pyautogui: _FakePyautogui,
 ) -> None:
-    ex.record_confirmed_buildings(["sheep", "villager", "town_center"])
+    ex.record_confirmed_buildings(["sheep", "villager", "wonder"])
     assert ex._build_gates.buildings_confirmed == set()
 
 
@@ -1020,10 +1020,9 @@ def test_unique_buildings_not_rebuilt(fake_pyautogui: _FakePyautogui) -> None:
     """One mill / lumber camp is enough — the Feudal prep re-emits its build
     every turn and relies on this gate to stop once one stands."""
     ex.record_confirmed_buildings(["mill"])
-    reason = ex.build_rejection("w")
-    assert reason is not None and "already built" in reason
-    # Farms are NOT unique — many are the whole point.
     ex.observe_hud(10, 15, {"wood": 500})
+    assert ex.build_rejection("w") is not None
+    # Farms are NOT counted — many are the whole point.
     assert ex.build_rejection("a") is None
 
 
@@ -1510,13 +1509,14 @@ def test_queue_villager_reserves_then_confirms_order(fake_pyautogui: _FakePyauto
     ex.set_rescan_fn(_refresh_known_hud)
     result = _run(ex.execute_action({"type": "queue_villager", "intent": "grow"}))
     assert result.success
-    assert ex.villagers_ordered() == 4
-    assert ex.ledger_policy_state().pending_villagers == 1
-    assert ex._build_gates.reservations()["food"] == 50
-    ex.observe_hud(10, 15, {"wood": 200, "food": 150}, villagers=3)
-    assert ex.villagers_ordered() == 4
+    # Half of 200 food pays for 2.
+    assert ex.villagers_ordered() == 5
+    assert ex.ledger_policy_state().pending_villagers == 2
+    assert ex._build_gates.reservations()["food"] == 100
+    ex.observe_hud(10, 15, {"wood": 200, "food": 100}, villagers=3)
+    assert ex.villagers_ordered() == 5
     press_keys = [c[1][0] for c in fake_pyautogui.calls if c[0] == "press"]
-    assert press_keys == ["h", "q"]
+    assert press_keys == ["h", "q", "q"]
 
 
 def test_villager_order_target_is_not_an_executor_cap(fake_pyautogui: _FakePyautogui) -> None:
@@ -1526,7 +1526,7 @@ def test_villager_order_target_is_not_an_executor_cap(fake_pyautogui: _FakePyaut
     ex._build_gates.villagers_ordered = 30
     result = _run(ex.execute_action({"type": "queue_villager", "intent": "grow"}))
     assert result.success
-    assert [call[1][0] for call in fake_pyautogui.calls if call[0] == "press"] == ["h", "q"]
+    assert [call[1][0] for call in fake_pyautogui.calls if call[0] == "press"] == ["h", "q", "q"]
 
 
 def test_villager_order_is_allowed_past_feudal_preference(fake_pyautogui: _FakePyautogui) -> None:
@@ -1537,7 +1537,7 @@ def test_villager_order_is_allowed_past_feudal_preference(fake_pyautogui: _FakeP
     ex._build_gates.villagers_ordered = 30
     result = _run(ex.execute_action({"type": "queue_villager", "intent": "grow"}))
     assert result.success
-    ex.observe_hud(31, 45, {"wood": 200, "food": 150}, villagers=31)
+    ex.observe_hud(32, 45, {"wood": 200, "food": 100}, villagers=32)
     ex._build_gates.villagers_ordered = 35
     result = _run(ex.execute_action({"type": "queue_villager", "intent": "grow"}))
     assert result.success
@@ -1683,7 +1683,7 @@ def test_no_idle_build_rejects_low_confidence_worker_without_clicking(
     ex.set_rescan_full_fn(refresh)
     result = _run(ex.execute_action({"type": "build", "building_key": "q", "intent": "house"}))
     assert not result.success
-    assert not fake_pyautogui.calls
+    assert fake_pyautogui.calls == [("press", ("h",), {})]  # A look at the base, no click.
 
 
 def test_build_presses_dot_when_a_villager_is_idle(fake_pyautogui: _FakePyautogui) -> None:
@@ -1963,7 +1963,15 @@ def test_every_placeable_building_can_become_gate_evidence(cls: str) -> None:
 
 def test_a_building_the_agent_cannot_place_is_still_filtered() -> None:
     """The set is evidence the agent generated itself, not anything detected."""
-    assert "town_center" not in ex.GATE_BUILDING_CLASSES
+    assert "wonder" not in ex.GATE_BUILDING_CLASSES
+
+
+def test_the_first_town_center_is_no_unverified_sighting(
+    fake_pyautogui: _FakePyautogui,
+) -> None:
+    for _ in range(5):
+        ex.record_building_sightings(["town_center"])
+    assert ex.sighted_buildings() == frozenset()
 
 
 # ---------------------------------------------------------------------------

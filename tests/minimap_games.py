@@ -1,7 +1,8 @@
 """The minimap of 2 whole games, one lost to the Standard AI and one won.
 
 `standard_ai_loss.json` and `easy_ai_win.json` hold what the reader found on each
-saved screenshot: the own base, every enemy square and every mine. The crops are the
+saved screenshot: the own base, every enemy square and every mine, with its area in the
+lost game. The crops are the
 minimap alone, cut from a 3024x1898 frame and named as in `army_frames`.
 """
 
@@ -39,7 +40,7 @@ def readings(game: str) -> Iterator[Reading]:
         enemies = tuple(
             PlayerGroup(color, (0, 0), area, (x, y)) for color, area, x, y in row["enemies"]
         )
-        mines = tuple(MineSquare(kind, (0, 0), (x, y)) for kind, x, y in row["mines"])
+        mines = tuple(MineSquare(kind, (0, 0), (x, y), *area) for kind, x, y, *area in row["mines"])
         yield Reading(row["t"], tuple(row["base"]), Surroundings(enemies, mines))
 
 

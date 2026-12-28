@@ -27,7 +27,9 @@ _BUILD_CALL = re.compile(
 _MENU_SECTION = re.compile(
     r"### Villager Build — \w+ \(select villager, press (?P<menu>\w)\)\n(?P<rows>(?:- .+\n)+)"
 )
-_MENU_ROW = re.compile(r"- (?P<key>\w): (?P<name>[A-Z][A-Za-z ]+?) \((?P<cost>\d+) (?P<kind>\w+)")
+_MENU_ROW = re.compile(
+    r"- (?P<key>\w): (?P<name>[A-Z][A-Za-z ]+?) \((?P<cost>\d+ \w+(?: \+ \d+ \w+)*)"
+)
 # A raw key sequence such as "Villager → V → C" bypasses the catalog's checks.
 _RAW_BUILD = re.compile(r"Villager → \w → \w")
 _TECH_CALL = re.compile(r"`tech=\"(\w+)\"`")
@@ -40,7 +42,7 @@ def test_the_hotkey_reference_lists_every_catalog_building() -> None:
     taught = {
         (section["menu"].lower(), row["key"].lower()): (
             row["name"].lower().replace(" ", "_"),
-            ((row["kind"], int(row["cost"])),),
+            tuple((price.split()[1], int(price.split()[0])) for price in row["cost"].split(" + ")),
         )
         for section in _MENU_SECTION.finditer(_HOTKEYS)
         for row in _MENU_ROW.finditer(section["rows"])

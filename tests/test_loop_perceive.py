@@ -794,9 +794,21 @@ def test_no_entities_means_no_alarm(tmp_path, gates) -> None:
     assert frame is not None and frame.alarm is False
 
 
-def test_the_alarm_rides_on_the_frame(tmp_path, gates) -> None:
+def test_an_attack_on_the_base_does_not_stop_the_needs(tmp_path, gates) -> None:
+    """The frame's alarm hands the game to the LLM executor; the needs defend themselves."""
+    ledger = ex.current_ledger()
+    ledger.base_watch.posture.posture = "attack"
+    ctx = dataclasses.replace(_context(tmp_path, FakeSource([Perception()])), ledger=ledger)
+    _run(perceive.perceive_once(ctx, tick=1))
+    frame = ctx.frames.latest()
+    assert frame is not None
+    assert (frame.alarm, ctx.memory.game_state.under_attack) == (False, True)
+
+
+def test_the_alarm_rides_on_the_frame(tmp_path, gates, monkeypatch) -> None:
     """Act reads the alarm off the frame, so it must be stamped there, not on
     a variable only the old single tick could see."""
+    monkeypatch.setattr(perceive.config, "decider", "ladder")
     # 3 is the alarm floor: one stray spearman once rang the town bell and
     # garrisoned the whole economy (exp_0013, turn 14).
     threats = tuple(_ent("knight_line", (100.0, 100.0), f"knight_{i}") for i in range(3))

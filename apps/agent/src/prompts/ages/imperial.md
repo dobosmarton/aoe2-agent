@@ -4,13 +4,13 @@ Every unit and technology is open. Use the army to destroy the enemies.
 
 ## Check first
 
-Stone is 650 or more and no castle is confirmed: build it (`build` `menu="w"` `building_key="c"`) before you train anything. It costs only stone. One is all you can have: `build` refuses a second.
+Stone is 650 or more and no castle is confirmed: build it (`build` `menu="w"` `building_key="c"`) before you train anything. It costs only stone. Build another one when the stone is there again: each castle defends more ground and trains more units.
 
 ## Economy
 
 - Under 130 population, keep replacing lost villagers. Above that, spend on the army and its upgrades.
 - Aim for 20 or more villagers on food, 12-15 on wood, 8-10 on gold and 4-6 on stone.
-- When gold runs out, train units that cost none: `spearman`, `skirmisher` and `scout_cavalry`, with their upgrades.
+- When the gold in view runs out, build a mining camp at the nearest other mine (`build` `menu="q"` `building_key="e"`). When no mine is safe, train units that cost none: `spearman`, `skirmisher` and `scout_cavalry`, with their upgrades.
 
 ## Priorities
 

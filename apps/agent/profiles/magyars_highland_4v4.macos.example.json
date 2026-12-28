@@ -19,12 +19,12 @@
   "ownership_verified": false,
   "players": [
     {"number": 1, "name": "RECORD_PLAYER_1", "color": "blue", "team": 1, "relationship": "own"},
-    {"number": 2, "name": "RECORD_PLAYER_2", "color": "red", "team": 1, "relationship": "ally"},
-    {"number": 3, "name": "RECORD_PLAYER_3", "color": "green", "team": 1, "relationship": "ally"},
-    {"number": 4, "name": "RECORD_PLAYER_4", "color": "yellow", "team": 1, "relationship": "ally"},
-    {"number": 5, "name": "RECORD_PLAYER_5", "color": "cyan", "team": 2, "relationship": "enemy"},
-    {"number": 6, "name": "RECORD_PLAYER_6", "color": "purple", "team": 2, "relationship": "enemy"},
-    {"number": 7, "name": "RECORD_PLAYER_7", "color": "gray", "team": 2, "relationship": "enemy"},
-    {"number": 8, "name": "RECORD_PLAYER_8", "color": "orange", "team": 2, "relationship": "enemy"}
+    {"number": 2, "name": "RECORD_PLAYER_2", "color": "red", "team": 2, "relationship": "enemy"},
+    {"number": 3, "name": "RECORD_PLAYER_3", "color": "green", "team": 3, "relationship": "enemy"},
+    {"number": 4, "name": "RECORD_PLAYER_4", "color": "yellow", "team": 4, "relationship": "enemy"},
+    {"number": 5, "name": "RECORD_PLAYER_5", "color": "cyan", "team": 5, "relationship": "enemy"},
+    {"number": 6, "name": "RECORD_PLAYER_6", "color": "purple", "team": 6, "relationship": "enemy"},
+    {"number": 7, "name": "RECORD_PLAYER_7", "color": "gray", "team": 7, "relationship": "enemy"},
+    {"number": 8, "name": "RECORD_PLAYER_8", "color": "orange", "team": 8, "relationship": "enemy"}
   ]
 }

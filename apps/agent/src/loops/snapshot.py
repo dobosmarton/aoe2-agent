@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ..entity_snapshot import EntitySnapshot
     from ..entity_utils import ResourceKind
     from ..game_screen import GameResult
-    from ..players import PlayerGroup, Surroundings
+    from ..players import EnemyColor, PlayerGroup, Surroundings
     from ..policy.state import PolicyState
     from .source import Sighting
 
@@ -54,6 +54,10 @@ class Perception:
     minimap: tuple[PlayerGroup, ...] | None = None
     # The mines and the enemy squares of every size, from the same minimap.
     surroundings: Surroundings | None = None
+    # The enemies the score list shows as out of the game.
+    players_out: frozenset[EnemyColor] = frozenset()
+    # Whether the game's warning of an attack was read on it; it is read now and then.
+    attack_warned: bool = False
     # How the game ended, once its result screen shows.
     result: GameResult | None = None
     world: PolicyState | None = None
@@ -104,6 +108,10 @@ class SpatialRefresh:
     selected_unit: str | None = None
     # The resource the selected villager's role names ("lumberjack": wood).
     selected_job: ResourceKind | None = None
+    # The name the panel gives the selection, a villager's role included, and the share
+    # of its life it has left.
+    selected_name: str | None = None
+    selected_life: float | None = None
     screenshot: bytes = b""
     entities: tuple[EntitySnapshot, ...] | None = None
     sighting: Sighting | None = None

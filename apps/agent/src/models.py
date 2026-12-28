@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from .players import EnemyColor
+from .policy.catalog import TRAINING_BATCH_LIMIT
 
 # Screen-coordinate and wait ceilings. These are enforced by field_validators
 # (below) rather than Field(ge=, le=) ON PURPOSE: a bounded integer in a
@@ -302,8 +303,13 @@ class BuildAction(BaseModel):
     )
     building_key: str = Field(
         description="Key within the menu. q: q=House w=Mill e=Mining Camp r=Lumber Camp "
-        "a=Farm s=Blacksmith d=Market f=Monastery g=University. "
+        "a=Farm s=Blacksmith d=Market f=Monastery g=University z=Town Center. "
         "w: q=Barracks w=Archery Range e=Stable r=Siege Workshop c=Castle",
+    )
+    mine_kind: Literal["gold", "stone"] | None = Field(
+        default=None,
+        description="For a Mining Camp: build it at the nearest free mine of this kind the "
+        "minimap shows, in view or not",
     )
     intent: str = ""
 
@@ -409,6 +415,64 @@ class AttackArmyAction(BaseModel):
     intent: str = ""
 
 
+class DefendBaseAction(BaseModel):
+    """Select the idle soldiers and attack-move them to the enemies near the base."""
+
+    type: Literal["defend_base"]
+    intent: str = ""
+
+
+class GatherArmyAction(BaseModel):
+    """Select the idle soldiers and attack-move them to the meeting point by the base."""
+
+    type: Literal["gather_army"]
+    intent: str = ""
+
+
+class ScoutAction(BaseModel):
+    """Send one idle soldier to the nearest part of the map nobody has seen."""
+
+    type: Literal["scout"]
+    intent: str = ""
+
+
+class RepairAction(BaseModel):
+    """Look at the building most in need of it, and send a villager if it is damaged."""
+
+    type: Literal["repair"]
+    intent: str = ""
+
+
+class FinishBuildingAction(BaseModel):
+    """Look at a building that should stand by now, and send a villager if it doesn't."""
+
+    type: Literal["finish_building"]
+    intent: str = ""
+
+
+class AimSiegeAction(BaseModel):
+    """Order a siege unit at the enemy the army was sent to to attack a building there."""
+
+    type: Literal["aim_siege"]
+    intent: str = ""
+
+
+class TradeAction(BaseModel):
+    """Sell or buy at the market, 100 of a resource for each lot."""
+
+    type: Literal["trade"]
+    trade: Literal["sell_food", "sell_wood", "sell_stone", "buy_food", "buy_wood", "buy_stone"]
+    lots: int = 1
+    intent: str = ""
+
+    @field_validator("lots")
+    @classmethod
+    def _check_lots(cls, v: int) -> int:
+        if not 1 <= v <= TRAINING_BATCH_LIMIT:
+            raise ValueError(f"lots must be in [1, {TRAINING_BATCH_LIMIT}]")
+        return v
+
+
 # A PLAIN union, not Discriminator("type"): a discriminator renders as `oneOf`,
 # which OpenAI strict mode rejects — 98 of 98 executor calls 400'd in run
 # 2026_08_21_1. Plain, pydantic emits the supported `anyOf`, and `type` stays a
@@ -424,6 +488,13 @@ Action = (
     | AssignIdleAction
     | ReassignAction
     | AttackArmyAction
+    | DefendBaseAction
+    | GatherArmyAction
+    | ScoutAction
+    | RepairAction
+    | FinishBuildingAction
+    | AimSiegeAction
+    | TradeAction
     | ReadUniqueUnitAction
     | ReadArmyAction
     | DragAction
@@ -458,6 +529,13 @@ _ACTION_TYPE_MAP: dict[str, type[Action]] = {
     "assign_idle": AssignIdleAction,
     "reassign": ReassignAction,
     "attack_army": AttackArmyAction,
+    "defend_base": DefendBaseAction,
+    "gather_army": GatherArmyAction,
+    "scout": ScoutAction,
+    "repair": RepairAction,
+    "finish_building": FinishBuildingAction,
+    "aim_siege": AimSiegeAction,
+    "trade": TradeAction,
     "read_unique_unit": ReadUniqueUnitAction,
     "read_army": ReadArmyAction,
     "drag": DragAction,

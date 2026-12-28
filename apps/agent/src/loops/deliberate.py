@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Literal
 
 import structlog
 
-from ..policy.request import state_for_frame
+from ..policy.needs import plan_for
+from ..policy.request import open_goals, state_for_frame
 from ..providers.executor_provider import ToolExecutionGate
 from ..strategist_brief import strategist_brief
 from ..strategist_phase import StrategistView, maybe_launch_strategist
@@ -57,12 +58,13 @@ class RecoveryBudget:
 
 def _strategist_view(ctx: LoopContext, frame: Perception) -> StrategistView:
     recent_failures = tuple(ctx.ledger.recent_failures) if ctx.ledger is not None else ()
+    state = state_for_frame(ctx, frame)
     return StrategistView(
-        alarm=frame.alarm,
+        alarm=frame.alarm or state.base_in_danger,
         entity_summary=frame.entity_summary,
         hud_readings=frame.hud_readings,
         known_buildings=known_buildings_line(list(frame.entities)),
-        brief=strategist_brief(state_for_frame(ctx, frame), recent_failures),
+        brief=strategist_brief(state, recent_failures, plan_for(state, open_goals(ctx)).stuck),
     )
 
 

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from ..policy.advice import PolicyRequest
     from ..policy.allocation import AllocationFocus
     from ..policy.candidates import ActionCandidate, CandidateId
+    from ..policy.plan import Plan
     from ..policy.state import PolicyState
 
 _ACTION_QUESTION = "gameplay_action"
@@ -130,7 +131,8 @@ def _questions(request: PolicyRequest) -> dict[str, Question]:
             instructions=(
                 "Choose the single available named action that best advances `active_goals` "
                 "from the current `game` state. Every option is executable now. Choose `wait` "
-                "when spending now would delay a more important goal. Consider age progression, "
+                "when spending now would delay a more important goal. `needs`, when given, says "
+                "what each option is for, the most important first. Consider age progression, "
                 "the army in `game.army` (the units bought, whether soldiers are idle, the last "
                 "attack) and its upgrades, the enemies in `game.enemies`, and recent failed "
                 "actions."
@@ -177,6 +179,8 @@ def _request_state(request: PolicyRequest) -> JSONContent:
                 None if state.allocation is None else dict(state.allocation.targets)
             ),
             "idle_villagers_present": state.idle_present,
+            "lost_buildings": sorted(state.lost_buildings),
+            "danger_at_the_base": state.posture,
             "enemies": [_enemy_facts(enemy) for enemy in state.enemies],
             "army": _army_facts(state),
         },
@@ -201,9 +205,33 @@ def _request_state(request: PolicyRequest) -> JSONContent:
         ],
         "recent_failures": list(request.recent_failures),
     }
+    if request.plan is not None:
+        payload["needs"] = _need_facts(request.plan)
     # Every nested value above is JSON-compatible; the cast bridges the SDK's
     # recursive JSON alias without weakening internal types to Any.
     return cast("JSONContent", payload)
+
+
+class _NeedFacts(TypedDict):
+    need: str
+    importance: str
+    actions: list[str]
+
+
+def _need_facts(plan: Plan) -> list[_NeedFacts]:
+    """What each action offered is for, the most important needs first."""
+    ranked = sorted(plan.options, key=lambda option: (option.rank, -option.weight))
+    needs = dict.fromkeys((option.need, option.rank) for option in ranked)
+    return [
+        {
+            "need": need,
+            "importance": rank.name.lower(),
+            "actions": [
+                option.action for option in ranked if (option.need, option.rank) == (need, rank)
+            ],
+        }
+        for need, rank in needs
+    ]
 
 
 class _EnemyFacts(TypedDict):

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from ..policy.arbiter import Arbiter
 from ..policy.controller import AgentController
 from ..turn_timing import LatencyRecorder
 from .snapshot import FramePipe
@@ -39,6 +40,7 @@ class LoopContext:
     ledger: ActionLedger | None = None
     writer: DiagnosticWriter | None = None
     controller: AgentController = field(default_factory=AgentController)
+    arbiter: Arbiter = field(default_factory=Arbiter)
 
     # Perceive publishes; act and deliberate read. See `FramePipe`.
     frames: FramePipe = field(default_factory=FramePipe)

@@ -90,6 +90,11 @@ CAMP_CLASS_BY_KIND: dict[ResourceKind, frozenset[str]] = {
 }
 
 
+def resource_kind(name: str) -> ResourceKind | None:
+    """The resource `name` is, or None if it is none."""
+    return next((kind for kind in RESOURCE_KINDS if kind == name), None)
+
+
 def dist(a: tuple[float, float], b: tuple[float, float]) -> float:
     """Euclidean distance between two screen points — THE distance helper for the
     agent app (entity counts are tiny; clarity beats squared-distance tricks)."""

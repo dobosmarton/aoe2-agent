@@ -4,43 +4,112 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeAlias, cast
+from typing import TYPE_CHECKING, Literal, TypeAlias, cast
 
 from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
-from ..players import ENEMY_COLORS, sighting_of
+from ..players import ENEMY_COLORS, MINE_KINDS, meeting_point, sighting_of
 from .allocation import gatherable_kinds, move_source
 from .catalog import (
     AGE_UPS,
     BY_ID,
     ELITE_UNIQUE_UNIT,
+    LARGE_TRAINING_BATCH,
     POPULATION_LIMIT,
     RESEARCH,
     SPECS,
+    TRAINING_BANK_SHARE,
+    TRAINING_BATCH_LIMIT,
     UNIQUE_UNIT,
+    UNITS,
     ActionSpec,
     age_reached,
 )
+from .sites import MINE_REACH
+from .traits import DEFENSIVE_BUILDINGS, NEEDS_TARGET, SOLDIERS, TRAIN_WORKER, WORKER_HOME
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
-    from ..players import EnemyColor, EnemySighting
+    from ..players import EnemyColor, EnemySighting, MineKind
+    from .catalog import ActionKind
+    from .sites import KnownMine
     from .state import PolicyState
 
 CandidateId: TypeAlias = str
-_HOUSE_HEADROOM = 2
-# Villagers ordered but not yet delivered. With one, the Town Center idled between
-# a villager's arrival and the next order: 2-3 s of every 16 s cycle live.
+# Population the workers' home, and each building that trains soldiers, can add while
+# a house goes up, and the most room worth keeping free.
+_ROOM_PER_WORKER_HOME = 2
+_ROOM_PER_BARRACKS = 3
+_MOST_ROOM = 15
+# Villagers ordered but not yet delivered, for each Town Center. With one, the Town
+# Center idled between a villager's arrival and the next order: 2-3 s of every 16 s
+# cycle live.
 _VILLAGER_QUEUE_DEPTH = 2
+# As many as this where no research has to wait behind them: an age-up queues at the Town
+# Center too.
+_DEEP_VILLAGER_QUEUE = 5
+# Below this share of the most villagers there were, the lost ones are replaced first.
+_WORKERS_LOST_SHARE = 0.75
+# Villagers one drop-off serves before the walk to it gets long.
+_WORKERS_PER_CAMP = 12
+# Farms that fit around one place that takes in food, and how many each place has before
+# the ground there can count as full.
+_FARMS_PER_DROP_OFF = 8
+_FEWEST_FARMS_PER_DROP_OFF = 3
+# A bank is large when the share an order can spend pays for this many of that order: a
+# larger order then still leaves half of the share.
+_ORDERS_A_LARGE_BANK_PAYS = 2
+# Another building of a kind that trains units pays once the bank could keep it busy for
+# this many units, and this many of one kind are enough.
+_UNITS_TO_EXPAND = 3 * TRAINING_BATCH_LIMIT
+_MOST_OF_A_KIND = 5
+# Soldiers an attack needs: a few against anyone, more for each part of the minimap the
+# enemy covers, and never more than this. Groups of 5 to 10 sent one after another were
+# lost one after another in the game against the Standard AI (2026-12-27).
+_SMALLEST_ATTACK = 20
+_AREA_PER_SOLDIER = 15
+_LARGEST_ATTACK = 40
+# How long the army stays with the enemy it was sent against before it turns to another.
+_ATTACK_FOCUS_SECONDS = 240.0
+# Soldiers trained since the army was last ordered, before they are sent to join it.
+_SOLDIERS_TO_GATHER = 5
+_MINING_CAMP = "mining_camp"
+_LUMBER_CAMP = "lumber_camp"
+_MILL = "mill"
+_FARM = "build_farm"
+_FARM_WORK = "assign_food"
+# Units that need a target of their own, bought before one is known to get it.
+_UNPROVEN_SIEGE = 2
+# How long the soldiers get at the enemies near the base before they are sent there
+# again. In no danger, the army has other work meanwhile.
+_DEFENCE_SECONDS = 90.0
+
+BlockKind: TypeAlias = Literal[
+    "unavailable",  # the civilization lacks it, or it was bought
+    "pending",  # already under way
+    "held",  # held back after a failure
+    "unread",  # a fact it depends on is not known
+    "age",
+    "building",  # `subject` doesn't stand
+    "age_buildings",  # the age-up's buildings don't stand
+    "research",  # `subject` comes first
+    "stock",  # not enough of `subject`
+    "room",
+    "worker",
+    "source",  # nothing to gather, or to build a drop-off at
+    "enough",  # no more are needed
+    "not_due",
+    "target",  # no army to send, or nobody to send it to
+    "strength",  # too few soldiers for this target
+]
 
 
-def housing_needed(state: PolicyState) -> bool:
-    """One TC needs a house when committed population leaves little room."""
-    return (
-        state.population_known
-        and 0 < state.population_cap < POPULATION_LIMIT
-        and state.population_cap - state.population - state.pending_population <= _HOUSE_HEADROOM
-    )
+@dataclass(frozen=True, slots=True)
+class Block:
+    """Why an action isn't possible now, and what it lacks."""
+
+    kind: BlockKind
+    subject: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,79 +125,335 @@ class ActionCandidate:
         return [dict(action) for action in self.actions]
 
 
+def housing_needed(state: PolicyState) -> bool:
+    """Whether what the buildings can train would fill the room left before a house
+    started now stands."""
+    return (
+        state.population_known
+        and 0 < state.population_cap < POPULATION_LIMIT
+        and state.population_cap - state.population - state.pending_population
+        <= _room_wanted(state)
+    )
+
+
+def _room_wanted(state: PolicyState) -> int:
+    trained = sum(state.count_of(building) for building in _SOLDIER_BUILDINGS)
+    wanted = _ROOM_PER_WORKER_HOME * state.count_of(WORKER_HOME) + _ROOM_PER_BARRACKS * trained
+    return min(max(wanted, _ROOM_PER_WORKER_HOME), _MOST_ROOM)
+
+
 def eligible(spec: ActionSpec, state: PolicyState) -> bool:
     """Game feasibility only. Goals and preferred timing belong to the selector."""
-    if spec.id == "wait":
-        return True
-    if spec.id in state.pending_actions or spec.id in state.suppressed_actions:
-        return False
-    if not state.civilization.offers(spec):
-        return False
-    if not state.age_known and (spec.kind == "research" or spec.age != "Dark Age"):
-        return False
-    if not age_reached(state.age, spec.age):
-        return False
-    if not spec.requires.issubset(state.buildings_seen):
-        return False
-    if any(
-        kind not in state.known_resources or state.uncommitted(kind) < price
-        for kind, price in state.civilization.cost_of(spec)
-    ):
-        return False
+    return blocked_by(spec, state) is None
 
-    if spec.kind == "build":
-        if not state.spatial_valid or spec.subject in state.pending_buildings:
-            return False
-        if state.idle_present is not True and "villager" not in state.visible_classes:
-            return False
-        if spec.unique and spec.subject in state.buildings_seen:
-            return False
-        if spec.subject == "house" and not housing_needed(state):
-            return False
-        if spec.subject == "lumber_camp" and "tree" not in state.visible_classes:
-            return False
-        if (
-            spec.subject == "mining_camp"
-            and not {"gold_mine", "stone_mine"} & state.visible_classes
-        ):
-            return False
-    if spec.kind == "research":
-        if (
-            spec.subject in state.researched
-            or spec.subject in state.pending_research
-            or spec.subject in state.research_purchases
-        ):
-            return False
-        if spec.id in _AGE_UP_IDS and not _age_up_ready(spec.id, state):
-            return False
-        if spec.after and not _line_reached(spec.after, state):
-            return False
-    if spec.kind == "train" and (
-        not state.population_known
-        or state.population_cap <= 0
-        or state.population + state.pending_population >= state.population_cap
+
+def blocked_by(spec: ActionSpec, state: PolicyState) -> Block | None:
+    """The first thing that keeps `spec` from being done now, or None if nothing does.
+
+    The price comes after everything that says it isn't wanted or possible yet, so
+    nobody saves for it too early, and before what changes with each view.
+    """
+    if spec.id == "wait":
+        return None
+    return (
+        _common_block(spec, state)
+        or _kind_block(spec, state)
+        or _stock_block(spec, state)
+        or (_builder_block(state) if spec.kind == "build" else None)
+    )
+
+
+def _common_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    """What can keep any action back: its state, its age and its building."""
+    if spec.id in state.pending_actions:
+        return Block("pending")
+    if spec.id in state.suppressed_actions:
+        return Block("held")
+    if not state.civilization.offers(spec):
+        return Block("unavailable")
+    if not state.age_known and (spec.kind == "research" or spec.age != "Dark Age"):
+        return Block("unread", "age")
+    if not age_reached(state.age, spec.age):
+        return Block("age", spec.age)
+    if spec.producer in state.lost_buildings:
+        return Block("building", spec.producer)
+    if missing := spec.requires - state.buildings_seen:
+        return Block("building", min(missing))
+    return None
+
+
+def _stock_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    for kind, price in state.civilization.cost_of(spec):
+        if kind not in state.known_resources:
+            return Block("unread", kind)
+        if state.uncommitted(kind) < price:
+            return Block("stock", kind)
+    return None
+
+
+def _kind_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    """What can keep back only an action of this kind."""
+    match spec.kind:
+        case "build":
+            return _build_block(spec, state)
+        case "research":
+            return _research_block(spec, state)
+        case "train":
+            return _training_block(spec, state)
+        case "assign":
+            return _assignment_block(cast("ResourceKind", spec.subject), state)
+        case "reassign":
+            return _move_block(cast("ResourceKind", spec.subject), state)
+        case "attack":
+            return _attack_block(spec.subject, state)
+        case "defend":
+            return _defence_block(state)
+        case "gather":
+            return _gather_block(state)
+        case "scout":
+            return _scout_block(state)
+        case "repair":
+            return Block("not_due") if state.base_in_danger or state.repair is None else None
+        case "finish":
+            return Block("not_due") if state.base_in_danger or not state.unfinished else None
+        case "siege":
+            return Block("not_due") if state.base_in_danger or not state.siege_to_aim else None
+        case "handoff":
+            return None if state.own_army_present else Block("target")
+        case "wait" | "trade":
+            return None
+
+
+def _build_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    if spec.subject in state.pending_buildings:
+        return Block("pending")
+    if spec.subject == "house" and not housing_needed(state):
+        return Block("enough")
+    if spec.subject == _MINING_CAMP:
+        return _mining_camp_block(state)
+    if spec.id == _FARM and state.free_farms and _FARM_WORK not in state.resting_actions:
+        return Block("enough")
+    if spec.counted and state.count_of(spec.subject) >= wanted_count(spec, state):
+        return Block("enough")
+    if spec.subject == _LUMBER_CAMP and "tree" not in state.visible_classes:
+        return Block("source", "wood")
+    return None
+
+
+def _builder_block(state: PolicyState) -> Block | None:
+    """Whether a villager can be picked to build: an idle one, or one in view."""
+    if not state.spatial_valid:
+        return Block("unread", "view")
+    if state.idle_present is not True and "villager" not in state.visible_classes:
+        return Block("worker")
+    return None
+
+
+def _mining_camp_block(state: PolicyState) -> Block | None:
+    """A first camp takes any mine in view; each later one needs its own mine."""
+    if mine_for_camp(state) is not None:
+        return None
+    if state.count_of(_MINING_CAMP) > 0:
+        return Block("enough")
+    in_view = {"gold_mine", "stone_mine"} & state.visible_classes
+    return None if in_view else Block("source", "gold")
+
+
+def mine_for_camp(state: PolicyState) -> KnownMine | None:
+    """The mine the next camp belongs at: the nearest safe one without a camp, of the
+    kind the villagers are furthest short of, once the camps of that kind are full."""
+    found = (new_mine(kind, state) for kind in _mine_kinds_by_need(state))
+    return next((mine for mine in found if mine is not None), None)
+
+
+def new_mine(kind: ResourceKind, state: PolicyState) -> KnownMine | None:
+    """The nearest safe mine of `kind` without a camp, once the camps of `kind` are full.
+
+    A camp at a mine that is nearly used up doesn't count: the next one goes up before
+    the mine ends.
+    """
+    camps = sum(mine.has_camp and not mine.running_low for mine in state.mines if mine.kind == kind)
+    if camps and state.villager_jobs.get(kind, 0) < _WORKERS_PER_CAMP * camps:
+        return None
+    return next((mine for mine in _workable(kind, state) if not mine.has_camp), None)
+
+
+def mine_to_work(kind: ResourceKind, state: PolicyState) -> KnownMine | None:
+    """The nearest safe mine of `kind` with a camp, one that lasts before one that ends:
+    where a villager is sent when none is in view."""
+    with_camp = [mine for mine in _workable(kind, state) if mine.has_camp]
+    return min(with_camp, key=lambda mine: mine.running_low, default=None)
+
+
+def lasting_mine_known(kind: ResourceKind, state: PolicyState) -> bool:
+    """Whether a safe mine of `kind` is known that isn't nearly used up."""
+    return any(not mine.running_low for mine in _workable(kind, state))
+
+
+def _workable(kind: ResourceKind, state: PolicyState) -> Iterator[KnownMine]:
+    """The safe mines of `kind`, nearest first: those near the base while one of them
+    lasts, and then those further away too."""
+    safe = [mine for mine in state.mines if mine.kind == kind and mine.safe]
+    near = [mine for mine in safe if mine.distance <= MINE_REACH]
+    return iter(near if any(not mine.running_low for mine in near) else safe)
+
+
+def _mine_kinds_by_need(state: PolicyState) -> list[MineKind]:
+    """The mine kinds, the one furthest below its share of the villagers first."""
+    if state.allocation is None:
+        return list(MINE_KINDS)
+    allocation = state.allocation
+    staffed = sum(state.villager_jobs.get(kind, 0) for kind in RESOURCE_KINDS)
+    return sorted(
+        MINE_KINDS,
+        key=lambda kind: state.villager_jobs.get(kind, 0) - allocation.share(kind) * staffed,
+    )
+
+
+def wanted_count(spec: ActionSpec, state: PolicyState) -> int:
+    """How many of a counted building to have: one, and one more for each time what
+    stands is too little for the workers or the bank."""
+    standing = state.count_of(spec.subject)
+    if standing == 0:
+        return 1
+    if spec.subject == _LUMBER_CAMP:
+        return 1 + state.villager_jobs.get("wood", 0) // _WORKERS_PER_CAMP
+    if spec.subject == _MILL:
+        return _mills_wanted(standing, state)
+    if standing < state.building_targets.get(spec.subject, 0):
+        return standing + 1
+    if standing < _MOST_OF_A_KIND and (
+        spec.subject in DEFENSIVE_BUILDINGS or _outgrown(spec, state)
     ):
-        return False
-    if spec.id == "queue_villager" and state.pending_villagers >= _VILLAGER_QUEUE_DEPTH:
-        return False
-    if spec.kind == "assign":
-        if not state.spatial_valid or not state.idle_present or state.assignment_pending:
-            return False
-        if spec.subject not in RESOURCE_KINDS:
-            return False
-        if spec.subject not in gatherable_kinds(state.age):
-            return False
-        if not GATHER_CLASSES_BY_KIND[cast("ResourceKind", spec.subject)] & state.visible_classes:
-            return False
-    if spec.kind == "reassign" and (
-        not state.spatial_valid
-        or state.assignment_pending
-        or _reassignment_source(cast("ResourceKind", spec.subject), state) is None
-    ):
-        return False
-    if spec.kind == "attack" and not _can_attack(spec.subject, state):
-        return False
-    return spec.kind != "handoff" or state.own_army_present
+        return standing + 1
+    return standing
+
+
+def _mills_wanted(standing: int, state: PolicyState) -> int:
+    """The first mill lets farms be built. Each later one is a new place for farms, once
+    the farmers fill the places there are.
+
+    Where no farm finds room any more, that comes sooner, but not before each place has
+    some farmers: on 2026-12-28 the agent had 6 mills for 4 farmers.
+    """
+    farmers = state.villager_jobs.get("food", 0)
+    homes = state.count_of(WORKER_HOME)
+    wanted = 1 + max(farmers - _FARMS_PER_DROP_OFF * homes, 0) // _FARMS_PER_DROP_OFF
+    no_room = _FARM in state.resting_actions
+    places_used = farmers >= _FEWEST_FARMS_PER_DROP_OFF * (homes + standing)
+    return max(wanted, standing + 1) if no_room and places_used else wanted
+
+
+def _outgrown(spec: ActionSpec, state: PolicyState) -> bool:
+    """Whether the bank, after paying for another `spec`, could keep it busy training."""
+    price = dict(state.civilization.cost_of(spec))
+    return any(
+        all(
+            state.uncommitted(kind) - price.get(kind, 0) >= amount * _UNITS_TO_EXPAND
+            for kind, amount in state.civilization.cost_of(unit)
+        )
+        for unit in UNITS.values()
+        if unit.producer == spec.subject
+        and state.civilization.offers(unit)
+        and age_reached(state.age, unit.age)
+    )
+
+
+def _research_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    if spec.subject in state.researched | state.research_purchases:
+        return Block("unavailable")
+    if spec.subject in state.pending_research:
+        return Block("pending")
+    if spec.id in _AGE_UP_IDS:
+        return _age_up_block(spec.id, state)
+    if spec.after and not _line_reached(spec.after, state):
+        return Block("research", spec.after)
+    return None
+
+
+def _age_up_block(action_id: str, state: PolicyState) -> Block | None:
+    """What keeps an age-up back: another age, or its buildings."""
+    age_up = AGE_UPS.get(state.age)
+    if age_up is None or age_up.action_id != action_id:
+        return Block("unavailable")
+    standing = len(state.buildings_seen & age_up.buildings)
+    return None if standing >= age_up.buildings_needed else Block("age_buildings")
+
+
+def _training_block(spec: ActionSpec, state: PolicyState) -> Block | None:
+    if not state.population_known or state.population_cap <= 0:
+        return Block("unread", "population")
+    if state.population + state.pending_population >= state.population_cap:
+        return Block("room")
+    bought = state.units_bought.get(spec.subject, 0)
+    if spec.subject in NEEDS_TARGET and not state.siege_aimed and bought >= _UNPROVEN_SIEGE:
+        return Block("enough")
+    if spec.id == TRAIN_WORKER and state.pending_villagers >= _villager_queue(state):
+        return Block("pending")
+    return None
+
+
+def workers_lost(state: PolicyState) -> bool:
+    """Whether many of the villagers there once were are gone."""
+    villagers = state.villagers
+    return villagers is not None and villagers < state.most_villagers * _WORKERS_LOST_SHARE
+
+
+def _villager_queue(state: PolicyState) -> int:
+    """How many villagers can be on order at one time."""
+    waits_behind_them = state.age in AGE_UPS and not workers_lost(state)
+    depth = _VILLAGER_QUEUE_DEPTH if waits_behind_them else _DEEP_VILLAGER_QUEUE
+    return depth * max(state.count_of(WORKER_HOME), 1)
+
+
+def training_batch(spec: ActionSpec, state: PolicyState) -> int:
+    """How many units one order queues: what a share of the uncommitted bank buys, more
+    of them from a large bank, and never more than there is room for.
+
+    Game 12 queued one unit per order and trained 41 military units in 89 minutes,
+    ending with 46,000 food banked.
+    """
+    affordable = min(
+        int(state.spare(kind) * TRAINING_BANK_SHARE) // price
+        for kind, price in state.civilization.cost_of(spec)
+    )
+    room = state.population_cap - state.population - state.pending_population
+    return max(1, min(_largest_batch(spec, state, affordable), affordable, room))
+
+
+def _largest_batch(spec: ActionSpec, state: PolicyState, affordable: int) -> int:
+    """How many units one order can queue: villagers up to the depth of their queue, and
+    soldiers more than usual from a large bank."""
+    if spec.id == TRAIN_WORKER:
+        return min(_villager_queue(state) - state.pending_villagers, TRAINING_BATCH_LIMIT)
+    from_the_bank = affordable // _ORDERS_A_LARGE_BANK_PAYS
+    return min(max(from_the_bank, TRAINING_BATCH_LIMIT), LARGE_TRAINING_BATCH)
+
+
+def _assignment_block(kind: ResourceKind, state: PolicyState) -> Block | None:
+    if state.assignment_pending:
+        return Block("pending")
+    if not state.spatial_valid:
+        return Block("unread", "view")
+    if kind not in gatherable_kinds(state.age) or not source_known(kind, state):
+        return Block("source", kind)
+    return None if state.idle_present else Block("worker")
+
+
+def source_known(kind: ResourceKind, state: PolicyState) -> bool:
+    """Whether `kind` can be gathered: in view, on a free farm, or at a mine with a camp."""
+    if kind == "food" and state.free_farms:
+        return True
+    in_view = GATHER_CLASSES_BY_KIND[kind] & state.visible_classes
+    return bool(in_view) or mine_to_work(kind, state) is not None
+
+
+def _move_block(target: ResourceKind, state: PolicyState) -> Block | None:
+    if state.assignment_pending:
+        return Block("pending")
+    if not state.spatial_valid:
+        return Block("unread", "view")
+    return None if _reassignment_source(target, state) is not None else Block("not_due")
 
 
 def _line_reached(earlier: str, state: PolicyState) -> bool:
@@ -137,16 +462,76 @@ def _line_reached(earlier: str, state: PolicyState) -> bool:
     return earlier in state.research_time_elapsed or RESEARCH[earlier].id in state.civilization.free
 
 
-def _can_attack(color: str, state: PolicyState) -> bool:
-    """Whether there are soldiers to send, none known to be busy, and an enemy group of
-    `color` to send them to."""
+def _attack_block(color: str, state: PolicyState) -> Block | None:
+    """What keeps the army from a `color` attack: nobody to send it to, no soldier known
+    to be free, another enemy it fights now, or too few soldiers."""
     army_busy = state.army is not None and not state.army.idle
+    if (
+        color not in ENEMY_COLORS
+        or not state.military
+        or army_busy
+        or color in state.fruitless_targets
+        or state.largest_group(color) is None
+    ):
+        return Block("target")
+    if _fights_another(color, state):
+        return Block("not_due")
+    return None if strong_enough(color, state) else Block("strength")
+
+
+def _fights_another(color: str, state: PolicyState) -> bool:
+    """Whether the army was lately sent against another enemy that is still there."""
+    order = state.last_attack
     return (
-        bool(state.military)
-        and not army_busy
-        and color in ENEMY_COLORS
-        and state.largest_group(color) is not None
+        order is not None
+        and order.color != color
+        and order.color not in state.fruitless_targets
+        and state.largest_group(order.color) is not None
+        and order.seconds_ago(state.captured_at) < _ATTACK_FOCUS_SECONDS
     )
+
+
+def strong_enough(color: EnemyColor, state: PolicyState) -> bool:
+    """Whether the army can take on what the minimap shows of `color`, and what moves near
+    the base besides: every idle soldier goes with an attack.
+
+    A full population can't make it any stronger, so it goes then as it is.
+    """
+    sighting = sighting_of(color, state.enemies)
+    if state.military is None:
+        return False
+    if state.population >= POPULATION_LIMIT - TRAINING_BATCH_LIMIT:
+        return True
+    area = 0 if sighting is None else sighting.area
+    needed = min(_SMALLEST_ATTACK + area // _AREA_PER_SOLDIER, _LARGEST_ATTACK)
+    at_home = 0.0 if state.posture == "peace" else state.guard_needed
+    return state.military >= needed + at_home
+
+
+def _defence_block(state: PolicyState) -> Block | None:
+    """What keeps the army from the enemies near the base: none move there, no soldier may
+    be free, or a large army was sent there a moment ago."""
+    army_busy = state.army is not None and not state.army.idle
+    if not state.military or army_busy or state.intruder is None:
+        return Block("target")
+    sent_lately = state.seconds_since_defence < _DEFENCE_SECONDS
+    return Block("not_due") if sent_lately and not state.base_in_danger else None
+
+
+def _gather_block(state: PolicyState) -> Block | None:
+    """What keeps the soldiers from gathering: an attack on the base, too few new ones, or
+    no place to gather at."""
+    if state.base_in_danger or state.new_soldiers < _SOLDIERS_TO_GATHER:
+        return Block("not_due")
+    return Block("target") if meeting_point(state.minimap_groups) is None else None
+
+
+def _scout_block(state: PolicyState) -> Block | None:
+    """What keeps a scout at home: an attack on the base, no place to look at, or no
+    soldier but the last one."""
+    if state.base_in_danger or not state.dark_places:
+        return Block("not_due")
+    return None if (state.military or 0) > 1 else Block("target")
 
 
 def _attack_texts(color: EnemyColor, state: PolicyState) -> tuple[str, ...]:
@@ -186,7 +571,7 @@ def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKi
         or target not in kinds
         or any(kind not in state.villager_jobs for kind in kinds)
         or "villager" not in state.visible_classes
-        or not GATHER_CLASSES_BY_KIND[target] & state.visible_classes
+        or not source_known(target, state)
     ):
         return None
     in_view: list[ResourceKind] = [
@@ -196,16 +581,21 @@ def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKi
 
 
 _AGE_UP_IDS = frozenset(age_up.action_id for age_up in AGE_UPS.values())
+# The buildings that train soldiers.
+_SOLDIER_BUILDINGS = frozenset(UNITS[unit].producer for unit in SOLDIERS)
 
 
-def _age_up_ready(action_id: str, state: PolicyState) -> bool:
-    """Whether this is the current age's age-up and its buildings stand."""
-    age_up = AGE_UPS.get(state.age)
-    return (
-        age_up is not None
-        and age_up.action_id == action_id
-        and len(state.buildings_seen & age_up.buildings) >= age_up.buildings_needed
-    )
+# The executor's order for each kind of action that needs no more said.
+_PLAIN_ORDERS: Mapping[ActionKind, str] = MappingProxyType(
+    {
+        "defend": "defend_base",
+        "gather": "gather_army",
+        "scout": "scout",
+        "repair": "repair",
+        "finish": "finish_building",
+        "siege": "aim_siege",
+    }
+)
 
 
 def feasible_candidates(state: PolicyState) -> tuple[ActionCandidate, ...]:
@@ -219,49 +609,89 @@ def find_candidate(
 
 
 def candidate_for(spec: ActionSpec, state: PolicyState) -> ActionCandidate:
-    commands: tuple[dict[str, object], ...]
-    description = state.civilization.description_of(spec)
-    if spec.kind == "build":
-        commands = (
-            {
-                "type": "build",
-                "menu": spec.menu,
-                "building_key": spec.key,
-                "intent": f"Build {spec.subject.replace('_', ' ')} (TypeSafe)",
-            },
-        )
-    elif spec.kind == "research":
-        if spec.id == ELITE_UNIQUE_UNIT.id:
-            bought = state.units_bought.get(UNIQUE_UNIT.subject, 0)
-            description = f"{description} Unique units bought so far this game: {bought}."
-        commands = ({"type": "research", "tech": spec.subject, "intent": spec.id},)
-    elif spec.kind == "train" and spec.subject == "villager":
-        commands = ({"type": "queue_villager", "intent": spec.id},)
-    elif spec.kind == "train":
-        bought = state.units_bought.get(spec.subject, 0)
-        description = f"{description} Bought so far this game: {bought}."
-        commands = ({"type": "train_unit", "unit": spec.subject, "intent": spec.id},)
-    elif spec.kind == "assign":
-        commands = ({"type": "assign_idle", "resource": spec.subject, "intent": spec.id},)
-    elif spec.kind == "reassign":
-        source = _reassignment_source(cast("ResourceKind", spec.subject), state)
-        if source is None:
-            raise ValueError(f"{spec.id} offered with no villager due to move")
-        description = f"{description} Now that is {source}."
-        commands = (
-            {"type": "reassign", "source": source, "resource": spec.subject, "intent": spec.id},
-        )
-    elif spec.kind == "attack" and spec.subject in ENEMY_COLORS:
-        description = " ".join((description, *_attack_texts(spec.subject, state)))
-        commands = ({"type": "attack_army", "color": spec.subject, "intent": spec.id},)
-    else:
-        commands = ()
+    order = _order_for(spec, state)
+    description = (state.civilization.description_of(spec), *_facts_for(spec, state))
     return ActionCandidate(
         id=spec.id,
-        description=description,
+        description=" ".join(description),
         cost=MappingProxyType(dict(state.civilization.cost_of(spec))),
-        actions=tuple(MappingProxyType(dict(command)) for command in commands),
+        actions=() if order is None else (MappingProxyType(order),),
     )
+
+
+def _order_for(spec: ActionSpec, state: PolicyState) -> dict[str, object] | None:
+    """What the executor is told to do, or None for an action that gives no order."""
+    match spec.kind:
+        case "build":
+            return _build_order(spec, state)
+        case "research":
+            return {"type": "research", "tech": spec.subject, "intent": spec.id}
+        case "train" if spec.id == TRAIN_WORKER:
+            return {"type": "queue_villager", "intent": spec.id}
+        case "train":
+            return {"type": "train_unit", "unit": spec.subject, "intent": spec.id}
+        case "assign":
+            return {"type": "assign_idle", "resource": spec.subject, "intent": spec.id}
+        case "reassign":
+            source = _due_source(spec, state)
+            return {
+                "type": "reassign",
+                "source": source,
+                "resource": spec.subject,
+                "intent": spec.id,
+            }
+        case "attack" if spec.subject in ENEMY_COLORS:
+            return {"type": "attack_army", "color": spec.subject, "intent": spec.id}
+        case "trade":
+            lots = _lots(spec, state)
+            return {"type": "trade", "trade": spec.id, "lots": lots, "intent": spec.id}
+        case _:
+            order = _PLAIN_ORDERS.get(spec.kind)
+            return None if order is None else {"type": order, "intent": spec.id}
+
+
+def _build_order(spec: ActionSpec, state: PolicyState) -> dict[str, object]:
+    mine = mine_for_camp(state) if spec.subject == _MINING_CAMP else None
+    return {
+        "type": "build",
+        "menu": spec.menu,
+        "building_key": spec.key,
+        "mine_kind": None if mine is None else mine.kind,
+        "intent": f"Build {spec.subject.replace('_', ' ')} (TypeSafe)",
+    }
+
+
+def _facts_for(spec: ActionSpec, state: PolicyState) -> tuple[str, ...]:
+    """What this game adds to the description in the catalog."""
+    match spec.kind:
+        case "research" if spec.id == ELITE_UNIQUE_UNIT.id:
+            bought = state.units_bought.get(UNIQUE_UNIT.subject, 0)
+            return (f"Unique units bought so far this game: {bought}.",)
+        case "train" if spec.id != TRAIN_WORKER:
+            bought = state.units_bought.get(spec.subject, 0)
+            return (f"Bought so far this game: {bought}.",)
+        case "reassign":
+            return (f"Now that is {_due_source(spec, state)}.",)
+        case "attack" if spec.subject in ENEMY_COLORS:
+            return _attack_texts(spec.subject, state)
+        case _:
+            return ()
+
+
+def _due_source(spec: ActionSpec, state: PolicyState) -> ResourceKind:
+    """The resource the villager of an eligible move comes from."""
+    source = _reassignment_source(cast("ResourceKind", spec.subject), state)
+    if source is None:
+        raise ValueError(f"{spec.id} offered with no villager due to move")
+    return source
+
+
+def _lots(spec: ActionSpec, state: PolicyState) -> int:
+    """How many lots one visit to the market trades: at most half of what is spare."""
+    affordable = min(
+        int(state.spare(kind) * TRAINING_BANK_SHARE) // price for kind, price in spec.cost
+    )
+    return max(1, min(affordable, TRAINING_BATCH_LIMIT))
 
 
 def candidate_by_id(candidate_id: str, state: PolicyState) -> ActionCandidate | None:
@@ -273,10 +703,22 @@ def candidate_by_id(candidate_id: str, state: PolicyState) -> ActionCandidate | 
 
 __all__ = [
     "ActionCandidate",
+    "Block",
+    "BlockKind",
     "CandidateId",
+    "blocked_by",
     "candidate_by_id",
     "eligible",
     "feasible_candidates",
     "find_candidate",
     "housing_needed",
+    "lasting_mine_known",
+    "mine_for_camp",
+    "mine_to_work",
+    "new_mine",
+    "source_known",
+    "strong_enough",
+    "training_batch",
+    "wanted_count",
+    "workers_lost",
 ]

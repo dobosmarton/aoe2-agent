@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     Detector: TypeAlias = EntityDetector | RemoteDetector
 
+from .background import in_background
 from .config import config
 from .entity_snapshot import EntitySnapshot, snapshot_entities
 from .entity_utils import build_entity_summary
@@ -72,7 +73,7 @@ async def _invoke_detector(
     try:
         if asyncio.iscoroutinefunction(fn):
             return cast("list[DetectedEntity]", await fn(*args, **kwargs))
-        return cast("list[DetectedEntity]", await asyncio.to_thread(fn, *args, **kwargs))
+        return cast("list[DetectedEntity]", await in_background(fn, *args, **kwargs))
     except _REMOTE_BUSY_ERROR as exc:
         raise DetectionBusyError(str(exc)) from exc
     except _REMOTE_DETECTION_ERROR as exc:
@@ -209,7 +210,7 @@ async def summarize_frame(
             else None
         )
         if rgb_pixels is None:
-            ownership_results = await asyncio.to_thread(
+            ownership_results = await in_background(
                 classify_ownership,
                 screenshot,
                 list(detected_entities),
@@ -217,7 +218,7 @@ async def summarize_frame(
                 color_owners,
             )
         else:
-            ownership_results = await asyncio.to_thread(
+            ownership_results = await in_background(
                 classify_entities_pixels,
                 rgb_pixels,
                 list(detected_entities),
