@@ -52,7 +52,7 @@ export const SECTIONS: Section[] = [
       {
         slug: "decision-loops",
         title: "Decision loops",
-        blurb: "Who decides what and when: the action catalog, readings, fallback, goals, alarms, recovery.",
+        blurb: "Who decides what and when: the action catalog, needs, the arbiter, goals, recovery.",
       },
       {
         slug: "actions-and-execution",

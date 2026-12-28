@@ -71,7 +71,8 @@ export const ACTION_INPUT: readonly InputStep[] = [
 /**
  * The policy's real answer for this frame: jev-1.14.0, asked once on 2026-12-26 through
  * the agent's own request builder, with the frame's readings and the two illustrative
- * strategist goals. `limit` is AOE2_POLICY_MIN_CONFIDENCE.
+ * strategist goals. `limit` is AOE2_POLICY_MIN_CONFIDENCE and `catalogSize` the catalog,
+ * both as they were on that day.
  */
 export const POLICY_ANSWER = { confidence: 0.94, limit: 0.65, possible: 11, catalogSize: 98 };
 
@@ -112,7 +113,7 @@ export const CHAPTERS: Chapter[] = [
     id: "decide",
     name: "Decide",
     title: "Pick one action",
-    body: `Population is at its cap and no villager is idle, so <code>queue_villager</code> and the <code>assign_*</code> actions drop out of the ${POLICY_ANSWER.catalogSize}-action catalog. The TypeSafe policy scores the ${POLICY_ANSWER.possible} that are left and picks <code>build_house</code>; below ${POLICY_ANSWER.limit} confidence, a fixed rule normally chooses. The strategist only sets goals, and with no alarm the executor LLM sleeps.`,
+    body: `Population is at its cap and no villager is idle, so <code>queue_villager</code> and the <code>assign_*</code> actions drop out of the ${POLICY_ANSWER.catalogSize}-action catalog. The TypeSafe policy scores the ${POLICY_ANSWER.possible} that are left and picks <code>build_house</code>; when it is late or unsure, the agent's own needs decide. The strategist only sets goals, and the executor LLM sleeps until the agent is stuck.`,
     doc: { slug: "agent/decision-loops", label: "Decision loops" },
     length: 2.5,
   },

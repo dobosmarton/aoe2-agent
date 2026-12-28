@@ -31,7 +31,7 @@ const HIGHLIGHTS: Highlight[] = [
   },
   {
     title: "Slow models never stall the game",
-    body: "Perceiving, acting and deliberating run as separate loops. If the policy takes longer than 2 s, fixed rules pick the action instead.",
+    body: "Perceiving, acting and deliberating run as separate loops. If the policy takes longer than 2 s, the agent picks the action by its own needs.",
     href: "/docs/agent/decision-loops",
     link: "Decision loops",
   },
@@ -180,10 +180,10 @@ const accentLink =
 
   <section id="progress" class={`${section} reveal`}>
     <SectionLabel aside="December 2026">Current state</SectionLabel>
-    <h2 class={sectionTitle}>The agent won its first game</h2>
+    <h2 class={sectionTitle}>The agent won against the Standard AI</h2>
     <p class={sectionIntro}>
-      In spring the agent rarely left the Dark Age. In December it reached the Imperial Age and won: alone against four
-      easy computer players, which it defeated one after another.
+      In spring the agent rarely left the Dark Age. In December it reached the Imperial Age and beat four easy computer
+      players. Four days later it beat four on Standard, the next level up. It played alone both times.
     </p>
     <dl class={`${cellClass} mt-8 grid gap-px bg-foreground/10 sm:grid-cols-3`}>
       {
@@ -201,7 +201,7 @@ const accentLink =
         milestones={MILESTONES}
         next={NEXT_MILESTONE}
         title="How far the agent has come"
-        caption="The day the agent first reached each age in a real game, and its first win."
+        caption="The day the agent first reached each age in a real game, and its first win at each level."
       />
     </div>
   </section>
