@@ -1,0 +1,28 @@
+name: lost_building
+about: >-
+  2026-12-27, first game: the stable was destroyed at minute 38 and never built again,
+  while the goals asked for knights until the end.
+minutes: 18
+town:
+  age: Castle Age
+  bank: {food: [1200, 2500], wood: [1000, 2500], gold: [900, 2000], stone: [100, 400]}
+  workers: {food: 24, wood: 20, gold: 14}
+  idle: 0
+  soldiers: {knight: 12}
+  buildings: {town_center: 1, house: 18, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 24
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+  - {kind: gold, distance: [0.15, 0.25]}
+enemies: [{color: red}]
+goals:
+  - {metric: unit, target: 120 knight, priority: 8}
+  - {metric: villagers, target: "80", priority: 6}
+events: [{minute: [2, 5], lose: stable}]
+checks:
+  - {measure: minutes_missing, of: stable, at_most: 5}
+  - {measure: trained, of: knight, at_least: 12}

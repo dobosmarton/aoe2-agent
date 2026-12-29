@@ -1,0 +1,253 @@
+"""An army at an enemy's town doesn't guard the base, comes home for a large raid, and
+doesn't stay where its fight is over. An enemy nobody sees is looked for."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from gameplay_agent.players import AttackOrder, DarkPlace, PlayerGroup
+from gameplay_agent.policy.army import ArmyReading, ArmyTravel
+from gameplay_agent.policy.candidates import blocked_by, candidate_by_id
+from gameplay_agent.policy.catalog import BY_ID
+from gameplay_agent.policy.frontline import GuardPost
+from gameplay_agent.policy.needs import plan_for
+from gameplay_agent.policy.reading import army_reading_due
+
+from tests.needs_town import BASE, RAIDERS, RED, choose, town
+
+if TYPE_CHECKING:
+    from gameplay_agent.policy.state import PolicyState
+
+_BUSY = ArmyReading(idle=False, at=1000.0)
+_LARGE_RAID = 130
+_SMALL_RAID = 12
+
+
+def _raid(area: int, **changes: object) -> PolicyState:
+    """A raid while 90 soldiers are at red's town and none is left at home."""
+    known: dict[str, object] = {
+        "population": 170,
+        "population_cap": 200,
+        "posture": "attack",
+        "intruder": RAIDERS,
+        "intruders_area": area,
+        "raiders": (RAIDERS,),
+        "minimap_groups": (BASE, RED, RAIDERS),
+        "enemy_peaks": {"red": 300, "cyan": 200},
+        "soldiers_since_departure": 0,
+        "army": _BUSY,
+        "seconds_since_defence": 1000.0,
+    }
+    return town(**{**known, **changes})
+
+
+def _actions(state: PolicyState) -> set[str]:
+    return {option.action for option in plan_for(state, ()).options}
+
+
+# ---------------------------------------------------------------------------
+# Who is at home
+# ---------------------------------------------------------------------------
+
+
+def test_an_army_that_never_left_is_at_home() -> None:
+    assert ArmyTravel().bought_since_departure(40, 0.0) is None
+
+
+def test_soldiers_bought_after_it_left_are_at_home() -> None:
+    travel = ArmyTravel()
+    travel.note_departure(40)
+    assert travel.bought_since_departure(46, 100.0) == 6
+
+
+@pytest.mark.parametrize(("seconds", "bought"), [(30.0, 0), (60.0, None)])
+def test_an_army_called_home_is_there_after_its_way(seconds: float, bought: int | None) -> None:
+    travel = ArmyTravel()
+    travel.note_departure(40)
+    travel.note_call_home(0.0)
+    assert travel.bought_since_departure(40, seconds) == bought
+
+
+def test_a_second_call_does_not_restart_the_way() -> None:
+    travel = ArmyTravel()
+    travel.note_departure(40)
+    travel.note_call_home(0.0)
+    travel.note_call_home(50.0)
+    assert travel.bought_since_departure(40, 60.0) is None
+
+
+# ---------------------------------------------------------------------------
+# A raid while the army is away
+# ---------------------------------------------------------------------------
+
+
+def test_an_army_away_does_not_make_the_base_safe() -> None:
+    assert _raid(_LARGE_RAID).base_in_danger
+
+
+def test_the_same_army_at_home_does() -> None:
+    assert not _raid(_LARGE_RAID, soldiers_since_departure=None).base_in_danger
+
+
+def test_a_large_raid_calls_a_busy_army_home() -> None:
+    assert blocked_by(BY_ID["defend_base"], _raid(_LARGE_RAID)) is None
+
+
+def test_the_call_is_not_repeated_at_once() -> None:
+    state = _raid(_LARGE_RAID, seconds_since_defence=10.0)
+    assert blocked_by(BY_ID["defend_base"], state) is not None
+
+
+def test_a_small_raid_does_not() -> None:
+    assert blocked_by(BY_ID["defend_base"], _raid(_SMALL_RAID)) is not None
+
+
+@pytest.mark.parametrize("area", [_SMALL_RAID, _LARGE_RAID])
+def test_soldiers_are_trained_at_once_against_any_raid(area: int) -> None:
+    assert "train_knight" in _actions(_raid(area))
+
+
+def test_nobody_leaves_for_an_attack_during_a_large_raid() -> None:
+    idle = ArmyReading(idle=True, at=1000.0, soldiers=60)
+    assert "attack_red" not in _actions(_raid(_LARGE_RAID, army=idle))
+
+
+def test_an_attack_goes_on_during_a_small_one() -> None:
+    idle = ArmyReading(idle=True, at=1000.0, soldiers=60)
+    assert "attack_red" in _actions(_raid(_SMALL_RAID, army=idle))
+
+
+def test_raiders_are_not_taken_for_their_town() -> None:
+    assert _raid(_LARGE_RAID).town_of("cyan") is None
+
+
+def test_the_buildings_of_an_enemy_without_a_large_group_are() -> None:
+    hut = PlayerGroup("cyan", (2500, 1800), 6, (0.1, 0.7))
+    assert _raid(_LARGE_RAID, enemy_buildings=(hut,)).town_of("cyan") == hut
+
+
+# ---------------------------------------------------------------------------
+# After the fight
+# ---------------------------------------------------------------------------
+
+
+def _resting(soldiers: int) -> PolicyState:
+    """90 soldiers away, `soldiers` of them idle, and no enemy left to attack."""
+    return town(
+        population=170,
+        minimap_groups=(BASE, RAIDERS),
+        soldiers_since_departure=0,
+        army=ArmyReading(idle=True, at=1000.0, soldiers=soldiers),
+    )
+
+
+def test_an_army_with_nothing_left_to_fight_comes_home() -> None:
+    assert blocked_by(BY_ID["gather_army"], _resting(50)) is None
+
+
+def test_an_army_that_still_fights_stays() -> None:
+    assert blocked_by(BY_ID["gather_army"], _resting(5)) is not None
+
+
+def test_an_army_away_is_looked_at_again() -> None:
+    late = ArmyReading(idle=False, at=900.0)
+    assert army_reading_due(town(population=170, soldiers_since_departure=0, army=late))
+
+
+# ---------------------------------------------------------------------------
+# An enemy nobody sees
+# ---------------------------------------------------------------------------
+
+_UNSEEN = DarkPlace((2450, 1750), (0.1, 0.6))
+
+
+def _hidden(**changes: object) -> PolicyState:
+    known: dict[str, object] = {
+        "population": 120,
+        "minimap_groups": (BASE,),
+        "search_places": (_UNSEEN,),
+        "new_soldiers": 3,
+    }
+    return town(**{**known, **changes})
+
+
+def test_a_hidden_enemy_is_looked_for() -> None:
+    assert "search_enemy" in _actions(_hidden())
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"minimap_groups": (BASE, RED), "enemy_peaks": {"red": 200}},
+        {"population": 85},
+        {"army": _BUSY, "new_soldiers": 0},
+        {"search_places": ()},
+    ],
+    ids=["its town shows", "too few soldiers", "all of them fight", "nothing is dark"],
+)
+def test_nobody_is_sent_when(changes: dict[str, object]) -> None:
+    assert "search_enemy" not in _actions(_hidden(**changes))
+
+
+def test_with_every_known_enemy_out_another_one_must_hide() -> None:
+    state = _hidden(
+        minimap_groups=(BASE, RED), enemy_peaks={"red": 200}, players_out=frozenset({"red"})
+    )
+    assert state.hidden_enemy
+
+
+# ---------------------------------------------------------------------------
+# Siege units, guards and idle villagers
+# ---------------------------------------------------------------------------
+
+
+def test_siege_units_are_not_trained_without_a_town_to_break() -> None:
+    workshop = town().buildings_seen | {"siege_workshop"}
+    rich = _hidden(buildings_seen=workshop, wood=9000, gold=9000)
+    assert not {"train_battering_ram", "train_mangonel", "train_scorpion"} & _actions(rich)
+
+
+@pytest.mark.parametrize(
+    ("groups", "waits"),
+    [((BASE, RED), False), ((BASE,), True)],
+    ids=["the town shows", "it does not"],
+)
+def test_a_siege_unit_gets_its_order_where_a_town_shows(
+    groups: tuple[PlayerGroup, ...], waits: bool
+) -> None:
+    order = AttackOrder("red", 900.0, 200)
+    state = town(minimap_groups=groups, last_attack=order, siege_to_aim=True)
+    assert (blocked_by(BY_ID["aim_siege"], state) is not None) is waits
+
+
+def test_an_attacked_side_gets_a_building_that_shoots() -> None:
+    post = GuardPost((2740, 1720), (0.7, 0.4))
+    assert {"build_castle", "build_tower"} <= _actions(town(guard_post=post))
+
+
+def test_without_an_attacked_side_no_tower_is_built() -> None:
+    assert blocked_by(BY_ID["build_tower"], town()) is not None
+
+
+def test_no_villager_is_trained_while_many_are_idle() -> None:
+    state = town(villagers=30, population=40, idle_present=True, idle_count=12)
+    assert "queue_villager" not in _actions(state)
+
+
+def test_a_crowd_gets_work_with_one_order() -> None:
+    state = town(idle_present=True, idle_count=40)
+    candidate = candidate_by_id("assign_wood", state)
+    assert candidate is not None and candidate.render()[0]["villagers"] == "all"
+
+
+def test_a_crowd_goes_where_there_is_room_for_it() -> None:
+    hungry = {"food": 0, "wood": 30, "gold": 20, "stone": 10}
+    state = town(idle_present=True, idle_count=40, villager_jobs=hungry)
+    assert choose(state).action == "assign_wood"
+
+
+def test_a_few_go_to_what_is_short() -> None:
+    hungry = {"food": 0, "wood": 30, "gold": 20, "stone": 10}
+    state = town(idle_present=True, idle_count=2, villager_jobs=hungry, free_farms=3)
+    assert choose(state).action == "assign_food"

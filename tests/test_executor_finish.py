@@ -149,6 +149,32 @@ def test_another_building_at_the_place_proves_nothing(
     assert (result.success, base.orders[-1]) == (False, ("click", _PLACE))
 
 
+@pytest.mark.parametrize(
+    ("town_centers", "looks"), [(1, 1), (3, 3)], ids=["one Town Center", "three"]
+)
+def test_a_building_out_of_place_is_looked_for_at_each_town_center(
+    monkeypatch: pytest.MonkeyPatch,
+    ledger: ex.ActionLedger,
+    clock: list[float],
+    town_centers: int,
+    looks: int,
+) -> None:
+    ledger.building_counts["town_center"] = town_centers
+    _buy(ex.MILITARY_MENU, _BARRACKS_KEY)
+    _wait_for_the_building(clock)
+    _, base = _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    assert base.orders.count(("press", "h")) == looks
+
+
+def test_a_foundation_nobody_worked_on_gets_a_villager(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    _buy(ex.MILITARY_MENU, _BARRACKS_KEY)
+    _wait_for_the_building(clock)
+    result, base = _finish(monkeypatch, ledger, life=0.0)
+    assert (result.success, base.orders[-1]) == (True, ("right_click", _PLACE))
+
+
 def test_the_order_passes_the_check_of_actions() -> None:
     assert isinstance(validate_action({"type": "finish_building"}), FinishBuildingAction)
 
@@ -168,6 +194,18 @@ def test_the_next_mill_keeps_away_from_an_earlier_one_out_of_sight(
     beside_it = (_PLACE[0] + 100, _PLACE[1])
     assert rule is not None and seen is not None
     assert (seen.allows(beside_it), rule.allows(beside_it)) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("building", "resting"), [("mill", False), ("house", True)], ids=["a mill", "a house"]
+)
+def test_farms_that_found_no_ground_are_tried_again_at_a_new_mill(
+    ledger: ex.ActionLedger, building: str, resting: bool
+) -> None:
+    for _ in range(3):
+        ledger.hold_after_failure("build_farm")
+    ledger.count_building(building)
+    assert ("build_farm" in ex.ledger_policy_state().resting_actions) is resting
 
 
 @pytest.mark.parametrize(

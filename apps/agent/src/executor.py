@@ -22,6 +22,7 @@ import structlog
 from PIL import Image
 from pydantic import BaseModel
 
+from .army_panel import SelectedArmy, read_selected_army
 from .background import in_background
 from .base_watch import BaseWatch
 from .camera_motion import MOBILE_CLASSES
@@ -40,25 +41,31 @@ from .entity_utils import (
     GATHER_CLASSES_BY_KIND,
     RESOURCE_KINDS,
     ResourceKind,
+    iter_attrs,
     nearest_center_of_classes,
 )
 from .farms import free_farms
+from .ground_look import Plot, smooth_ground_first
 from .ground_search import Ground, Meets, boxes_meet, diamonds_meet, free_spots, spread
 from .help_panel import NO_PANEL, ButtonHelp, Unread, button_point, read_help_panel
 from .hud_layout import REFERENCE_HEIGHT, HudLayout, Rect, hud_layout_for
 from .models import Action, validate_action
 from .placement_preview import PreviewKind, PreviewRegion, read_preview
 from .placement_rules import (
+    CAMP_GROUND_TILES,
     PlacementRule,
+    builds_beside,
     farm_ground_last,
     keeps_apart,
     needs_neighbour,
     placement_rule,
+    tiles_between,
 )
 from .players import (
     ENEMY_COLORS,
     MINE_KINDS,
     AttackOrder,
+    DarkPlace,
     EnemyColor,
     EnemySighting,
     MapPlace,
@@ -73,7 +80,7 @@ from .players import (
     sighting_of,
     without_players,
 )
-from .policy.army import ArmyReading
+from .policy.army import ArmyReading, ArmyTravel
 from .policy.beliefs import Belief, Beliefs
 from .policy.candidates import eligible, mine_for_camp, mine_to_work, new_mine, training_batch
 from .policy.catalog import (
@@ -83,22 +90,26 @@ from .policy.catalog import (
     ELITE_UNIQUE_UNIT,
     FEUDAL_BUILDINGS,
     RESEARCH,
+    TOWN_CENTER_KEY,
     UNIQUE_UNIT,
     UNITS,
     ActionSpec,
     Cost,
     Resource,
     attack_action,
+    buildings_with_a_key,
     goto_keys,
 )
 from .policy.civilization import BASE_GAME, Civilization, UniqueUnit
+from .policy.frontline import GuardPost
 from .policy.losses import VillagerWatch
 from .policy.reading import READ_ARMY, READ_UNIQUE_UNIT, elite_upgrade_unread
+from .policy.shelter import Shelter
 from .policy.siege import SiegeWatch
 from .policy.sites import KnownMine
 from .policy.state import PolicyState
 from .policy.targets import TargetBook
-from .policy.traits import NEEDS_TARGET, WORKER_HOME
+from .policy.traits import DEFENSIVE_BUILDINGS, NEEDS_TARGET, WORKER_HOME, is_siege_name
 from .policy.upkeep import WORTH_REPAIR, RepairJob, UpkeepBook
 from .spend_evidence import ResourceReading, ResourceTrace
 from .targeting import ClickTarget, click_point, gather_target, nearest_of, nearest_target
@@ -118,10 +129,19 @@ from .worksites import Worksite, Worksites
 log = structlog.stdlib.get_logger()
 
 
+_clock: Callable[[], float] = time.monotonic
+
+
+def set_clock(clock: Callable[[], float]) -> None:
+    """Take the time from `clock`: the town simulator plays an hour in a second."""
+    global _clock
+    _clock = clock
+
+
 def _now() -> float:
     """Monotonic seconds; one seam, so a test can advance the clock. Build-gate
     deadlines are wall clock because perception has its own cadence (Phase 3)."""
-    return time.monotonic()
+    return _clock()
 
 
 # Configure pyautogui for better game compatibility
@@ -574,7 +594,7 @@ class _PendingPlacement:
     # What it costs besides `resource`: owed until it settles, but not judged on.
     other_costs: Cost = ()
     # The mine a drop-off was placed at, on the map.
-    mine_place: MapPlace | None = None
+    map_place: MapPlace | None = None
 
     @property
     def is_house(self) -> bool:
@@ -647,7 +667,8 @@ class ActionLedger:
     building_targets: dict[str, int] = field(default_factory=dict)
     # Where each mining camp stands, as the place of its mine.
     camps: list[MapPlace] = field(default_factory=list)
-    # The mine the build under way puts its camp at.
+    # The place on the map the build under way is for: the mine of a camp, or the side of
+    # the base that a building that shoots guards.
     building_at: MapPlace | None = None
     # The enemies the score list crosses out, once enough readings in a row agree.
     players_out: frozenset[EnemyColor] = frozenset()
@@ -656,7 +677,13 @@ class ActionLedger:
     upkeep: UpkeepBook = field(default_factory=UpkeepBook)
     # When the idle soldiers were last sent to the enemies near the base.
     defended_at: float = -math.inf
+    # Whether the army is at an enemy's town, or at home.
+    travel: ArmyTravel = field(default_factory=ArmyTravel)
+    # Whether a click on the selection panel failed to take a kind of unit out of it.
+    panel_clicks_fail: bool = False
     siege: SiegeWatch = field(default_factory=SiegeWatch)
+    # When the villagers hid from an attack, and whether they were called back.
+    shelter: Shelter = field(default_factory=Shelter)
     # The enemies attacks took nothing from.
     targets: TargetBook = field(default_factory=TargetBook)
     # What the last choice left in the bank for a purchase that matters more.
@@ -688,8 +715,8 @@ class ActionLedger:
     foundations: list[_PendingPlacement] = field(default_factory=list)
     # Paid buildings that can be checked once they should stand.
     worksites: Worksites = field(default_factory=Worksites)
-    # Where the buildings that keep apart from their kind stand, from the Town Center.
-    apart_places: list[tuple[int, int]] = field(default_factory=list)
+    # The buildings that keep apart from their kind, and where they stand from the Town Center.
+    apart_places: list[tuple[str, tuple[int, int]]] = field(default_factory=list)
     # How many of each building the last view of the base showed.
     seen_together: Counter[str] = field(default_factory=Counter)
     # Ground the game refused a building on, by a refused click or a red preview:
@@ -940,14 +967,15 @@ class ActionLedger:
 
     def next_repair(self, now: float) -> RepairJob | None:
         """The building to repair next, or to look at for damage."""
-        return self.upkeep.next_job(self._standing_with_key(), now)
+        counts = {name: self.building_counts.get(name, 1) for name in self._standing_with_key()}
+        return self.upkeep.next_job(counts, now)
 
     def observe_surroundings(self, surroundings: Surroundings, captured_at: float) -> None:
         """Pass on what lies around the base; without the own base in the last
         minimap reading, nothing is near or far."""
         base = own_base(self.minimap.groups) if self.minimap is not None else None
         if base is not None:
-            self.base_watch.observe(base.place, surroundings.without(self.players_out), captured_at)
+            self.base_watch.observe(base, surroundings.without(self.players_out), captured_at)
         if self.base_watch.posture.posture == "attack":
             self.upkeep.note_danger(captured_at)
 
@@ -988,6 +1016,7 @@ class ActionLedger:
         """
         self.buildings_confirmed.discard(building)
         self.building_counts.pop(building, None)
+        self.base_watch.frontline.forget_guards(building)
         if building == _MINING_CAMP:
             self.camps.clear()
 
@@ -1005,6 +1034,17 @@ class ActionLedger:
         lost = building in self.beliefs.named("lost")
         standing = 0 if lost else self.building_counts.get(building, int(assumed))
         self.building_counts[building] = standing + 1
+        for beside in builds_beside(building):
+            self._retry(f"build_{beside}")
+
+    def _retry(self, action: str) -> None:
+        """Give an action that failed for want of ground another try: there is new ground.
+
+        On 2026-12-28 farms rested after 3 failures when a new mill stood. Nobody tried
+        one there, so 2 more mills went up for the same farms.
+        """
+        self.forget_failures(action)
+        self.retry_after.pop(action, None)
 
     def raise_counts(self, in_view: Counter[str]) -> None:
         """Count at least as many of a building as 2 views of the base in a row show.
@@ -1228,14 +1268,24 @@ def ledger_policy_state(
         posture=ledger.base_watch.posture.posture,
         intruder=ledger.base_watch.posture.intruder,
         intruders_area=ledger.base_watch.posture.near_area,
+        raiders=ledger.base_watch.posture.raiders,
+        enemy_buildings=ledger.base_watch.posture.buildings,
+        guard_post=ledger.base_watch.guard_post(),
         seconds_since_defence=now - ledger.defended_at,
+        villagers_dying=ledger.villager_watch.dying(now),
+        villagers_inside=ledger.shelter.villagers_inside,
+        seconds_since_bell=now - ledger.shelter.rang_at,
         repair=ledger.next_repair(now),
         siege_to_aim=ledger.siege.order_due(ledger.units_bought, ledger.last_attack, now),
         siege_aimed=ledger.siege.worked,
         unfinished=ledger.worksites.due_building(now),
         free_farms=len(_free_farms()),
         dark_places=ledger.base_watch.dark_places(),
+        search_places=ledger.base_watch.search_places(),
         new_soldiers=ledger.units_bought.total() - ledger.soldiers_ordered,
+        soldiers_since_departure=ledger.travel.bought_since_departure(
+            ledger.units_bought.total(), now
+        ),
         players_out=ledger.players_out,
         fruitless_targets=ledger.targets.fruitless(
             {enemy.color: enemy.area for enemy in _sightings(ledger)}, now
@@ -1607,7 +1657,7 @@ def _note_pending_placement(
         preexisting_entity_ids=_ids_in_view(cls),
         spend_revision=ledger.input_revision + 1,
         other_costs=tuple(other_costs),
-        mine_place=ledger.building_at if cls == _MINING_CAMP else None,
+        map_place=ledger.building_at,
     )
     ledger.pending_placements.append(placement)
     ledger.record_outcome(placement.outcome("pending", "awaiting HUD settlement"))
@@ -1727,8 +1777,7 @@ def _note_paid_placement(pending: _PendingPlacement) -> None:
     """Remember a building that is paid for and goes up now."""
     ledger = current_ledger()
     _note_foundation(pending)
-    if pending.mine_place is not None:
-        ledger.camps.append(pending.mine_place)
+    _note_place(pending)
     if _missed_when_unfinished(pending):
         # Unique prerequisites stay unavailable until construction is seen. Repeatable
         # farms only need purchase settlement; another farm can be started while the
@@ -1739,14 +1788,31 @@ def _note_paid_placement(pending: _PendingPlacement) -> None:
     _clear_missing_streak(pending.building_class)
 
 
+def _note_place(pending: _PendingPlacement) -> None:
+    """Remember where a new building stands, for those that keep apart from it and for the
+    mine or the side of the base it is for.
+
+    Every building that goes up is noted, however it was seen: on 2026-12-28 eleven camps
+    went up at one mine, because the bank was too large to show what each had cost.
+    """
+    ledger = current_ledger()
+    building = pending.building_class
+    if keeps_apart(building) and pending.home_offset is not None:
+        ledger.apart_places.append((building, pending.home_offset))
+    if pending.map_place is None:
+        return
+    if building == _MINING_CAMP:
+        ledger.camps.append(pending.map_place)
+    if building in DEFENSIVE_BUILDINGS:
+        ledger.base_watch.frontline.note_guard(building, pending.map_place)
+
+
 def _note_foundation(pending: _PendingPlacement) -> None:
     """Remember a paid placement: its builder stays, and somebody looks whether it stands."""
     ledger = current_ledger()
     ledger.foundations.append(pending)
     if pending.home_offset is None:
         return
-    if keeps_apart(pending.building_class):
-        ledger.apart_places.append(pending.home_offset)
     if _missed_when_unfinished(pending):
         ledger.worksites.add(
             Worksite(
@@ -2515,6 +2581,7 @@ def _confirm_placement(pending: _PendingPlacement) -> None:
     if pending.building_class in ledger.buildings_confirmed:
         ledger.count_building(pending.building_class)
     record_confirmed_buildings([pending.building_class])
+    _note_place(pending)
     ledger.record_outcome(pending.outcome("confirmed", "new building entity observed"))
 
 
@@ -3055,10 +3122,16 @@ async def _previewed_placement(
     key = str(action_dict.get("building_key", ""))
     menu = str(action_dict.get("menu") or ECON_MENU)
     name = building_class(menu, key) or key
-    candidates = placement_candidates(key, menu=menu)[:_PREVIEW_HOVER_LIMIT]
-    if not candidates:
+    ground = placement_ground(key, menu=menu)
+    if not ground.points:
         return (f"no visible resource or ground for the {name}", None)
-    hover = await _hover_candidates(candidates, _footprint(name), capture)
+    # The game draws no preview with the cursor over the selection panel.
+    without = await _capture_hovering(_layout().selection_panel_point, capture)
+    smooth = smooth_ground_first(without, ground.points, _plot(name))
+    candidates = spread(smooth, ground.spacing, _PREVIEW_HOVER_LIMIT)
+    if not candidates:
+        return (f"only water in view for the {name}", None)
+    hover = await _hover_candidates(candidates, _footprint(name), without, capture)
     _remember_red_previews(hover.red)
     if hover.accepted is not None:
         log.info(
@@ -3087,16 +3160,18 @@ class _Hover:
 
 
 async def _hover_candidates(
-    candidates: Sequence[tuple[int, int]], footprint: "_Footprint", capture: PreviewCapture
+    candidates: Sequence[tuple[int, int]],
+    footprint: "_Footprint",
+    without: np.ndarray,
+    capture: PreviewCapture,
 ) -> _Hover:
     """Hover each candidate in turn until the game draws an accepting preview.
 
-    The comparison frame is taken with the cursor over the selection panel, where
-    the game draws no preview. A spot counts only where a preview appeared: with
-    nothing on the cursor no spot is ever red, so "not red" alone proves nothing.
+    `without` is the frame to compare with, which shows no preview. A spot counts only
+    where a preview appeared: with nothing on the cursor no spot is ever red, so "not
+    red" alone proves nothing.
     """
     size = _window_size()
-    without = await _capture_hovering(_layout().selection_panel_point, capture)
     any_drawn = False
     red: list[tuple[int, int]] = []
     for tried, point in enumerate(candidates, start=1):
@@ -3422,6 +3497,7 @@ _FOOTPRINT_TILES: dict[str, int] = {
     "university": 4,
     "siege_workshop": 4,
     "castle": 4,
+    "tower": 1,
 }
 _DEFAULT_FOOTPRINT_TILES = 3
 # Buildings whose placement preview is only their footprint's outline.
@@ -3717,6 +3793,11 @@ def _footprint(building: str | None) -> _Footprint:
     return _Footprint(width / 2, width / 2 * _TILE_ASPECT, preview)
 
 
+def _plot(building: str) -> Plot:
+    """The ground `building` takes, in tiles."""
+    return Plot(_FOOTPRINT_TILES.get(building, _DEFAULT_FOOTPRINT_TILES), _tile_width())
+
+
 def _tile_width() -> float:
     """How wide a map tile is on the screen."""
     return _town_center_width() / _TOWN_CENTER_TILES
@@ -3778,25 +3859,45 @@ def _box_of(entity: Mapping[str, object]) -> tuple[float, float, float, float] |
 
 def _home_anchor() -> tuple[int, int]:
     """The base's screen point: the detected town centre, else the view centre."""
-    tc = _resolve_target_class("town_center")
-    if tc is not None:
-        return tc
+    return _resolve_target_class("town_center") or _middle_of_view()
+
+
+def _middle_of_view() -> tuple[int, int]:
     width, height = _window_size()
     return (width // 2, height // 2)
+
+
+def _anchor_of(building: str | None) -> tuple[int, int]:
+    """What a building goes up near: the base, or the middle of the view when that shows
+    the side of the base it is to guard."""
+    guards_a_side = building in DEFENSIVE_BUILDINGS and current_ledger().building_at is not None
+    return _middle_of_view() if guards_a_side else _home_anchor()
 
 
 def _resource_anchor(building_key: str) -> tuple[int, int] | None:
     """Center of the resource a drop-off camp should hug, or None if none is visible.
 
     Nearest to the town centre rather than to the camera, so a camp lands at the
-    home forest instead of whichever tree the view happens to show.
+    home forest instead of whichever tree the view happens to show. What another camp of
+    the kind already serves is left out.
     """
     classes = _BUILD_ANCHOR_CLASSES.get(building_key)
     if classes is None:
         return None
-    entities: list[object] = list(_detected_entities)
+    rule = _rule_in_view(building_class(ECON_MENU, building_key))
+    entities: list[object] = [
+        entity for entity in _detected_entities if rule is None or _allowed(entity, rule)
+    ]
     center = nearest_center_of_classes(entities, classes, _home_anchor())
     return None if center is None else (int(center[0]), int(center[1]))
+
+
+def _allowed(entity: Mapping[str, object], rule: PlacementRule) -> bool:
+    """Whether `rule` lets a building stand at a detected thing."""
+    center = entity.get("center")
+    if not isinstance(center, (list, tuple)) or len(center) != 2:
+        return False
+    return rule.allows((int(center[0]), int(center[1])))
 
 
 def default_build_placement(building_key: str, *, menu: str = ECON_MENU) -> tuple[int, int] | None:
@@ -3829,27 +3930,43 @@ def default_build_placement(building_key: str, *, menu: str = ECON_MENU) -> tupl
     return next((point for point in candidates if _clear_ground(point, footprint, home)), None)
 
 
+@dataclass(frozen=True, slots=True)
+class _PlacementGround:
+    """The spots a building could go to, best first, and how far apart to try them."""
+
+    points: list[tuple[int, int]]
+    spacing: float = 0.0
+
+
 def placement_candidates(building_key: str, *, menu: str = ECON_MENU) -> list[tuple[int, int]]:
+    """The few spots to try first, as the detections alone rank them."""
+    ground = placement_ground(building_key, menu=menu)
+    if not ground.spacing:
+        return ground.points
+    return spread(ground.points, ground.spacing, _PREVIEW_HOVER_LIMIT)
+
+
+def placement_ground(building_key: str, *, menu: str = ECON_MENU) -> _PlacementGround:
     """Spots worth hovering, best first, for the game's preview to judge.
 
-    A drop-off camp hugs its resource. Anything else takes a spread of the free
-    ground in view, so each hover tests a different place: the detections miss
-    bushes, snow-covered trees and the edges of what they box, so the preview has
-    the last word. Without free ground, the ring around the Town Center is tried.
+    A drop-off camp hugs its resource. Anything else takes the free ground in view, to
+    be tried in places apart from each other: the detections miss bushes, snow-covered
+    trees and the edges of what they box, so the preview has the last word. Without free
+    ground, the ring around the Town Center is tried.
     """
     resource = _resource_anchor(building_key) if menu == ECON_MENU else None
     if resource is not None:
-        return _open_ground_candidates(resource, RESOURCE_RING_RADII)
+        return _PlacementGround(_open_ground_candidates(resource, RESOURCE_RING_RADII))
     if menu == ECON_MENU and building_key in _RESOURCE_REQUIRED_KEYS:
-        return []
-    anchor = _home_anchor()
+        return _PlacementGround([])
     building = building_class(menu, building_key)
+    anchor = _anchor_of(building)
     footprint = _footprint(building)
     rule = _rule_in_view(building)
     suited = _suited(_free_ground(anchor, footprint), rule)
     if suited or rule is not None:
-        return spread(suited, spacing=2 * footprint.half_width, limit=_PREVIEW_HOVER_LIMIT)
-    return _open_ground_candidates(anchor, footprint=footprint)
+        return _PlacementGround(suited, spacing=2 * footprint.half_width)
+    return _PlacementGround(_open_ground_candidates(anchor, footprint=footprint))
 
 
 def _suited(free: Sequence[tuple[int, int]], rule: PlacementRule | None) -> list[tuple[int, int]]:
@@ -3865,8 +3982,8 @@ def _rule_in_view(building: str | None) -> PlacementRule | None:
     apart goes anywhere: other buildings wait for it."""
     if not needs_neighbour(building) and building not in current_ledger().buildings_confirmed:
         return None
-    placed = (_place_at(offset) for offset in current_ledger().apart_places)
-    remembered = [place for place in placed if place is not None]
+    placed = ((name, _place_at(offset)) for name, offset in current_ledger().apart_places)
+    remembered = [(name, place) for name, place in placed if place is not None]
     return placement_rule(building, list(_detected_entities), _tile_width(), remembered)
 
 
@@ -3947,21 +4064,35 @@ def build_menu_steps(
 def research_steps(name: str, intent: str) -> list[dict[str, object]]:
     """Go to the building that researches `name`, then press its panel key.
 
-    Two steps, one place — shared by the single-shot handler and the tool-loop
-    composite, exactly as `build_steps` is.
+    One place — shared by the single-shot handler and the tool-loop composite, exactly
+    as `build_steps` is. Where several of the building stand, they take turns: each more
+    press of the "go to" key selects the next one.
     """
     tech = _TECHS[name]
+    go_to = {"type": "press", "key": tech.goto_key, "modifiers": list(tech.goto_modifiers)}
+    skipped = [
+        {**go_to, "intent": f"Pass a building that has had its turn ({intent})"}
+        for _ in range(_buildings_to_pass(RESEARCH[name]))
+    ]
     return [
+        *skipped,
         {
-            "type": "press",
-            "key": tech.goto_key,
-            "modifiers": list(tech.goto_modifiers),
+            **go_to,
             "rescan": True,
             "selection_only": True,
             "intent": f"Go to the {name} building ({intent})",
         },
         {"type": "press", "key": tech.research_key, "intent": f"Research {name} ({intent})"},
     ]
+
+
+def _buildings_to_pass(spec: ActionSpec) -> int:
+    """How many buildings of the kind come before the one whose turn this research is."""
+    if spec.producer == WORKER_HOME:
+        return 0
+    state = ledger_policy_state()
+    paid = sum(RESEARCH[name].producer == spec.producer for name in state.research_purchases)
+    return paid % max(state.count_of(spec.producer), 1)
 
 
 def research_rejection(name: str) -> str | None:
@@ -4261,7 +4392,8 @@ async def _handle_build(action_dict: dict[str, object], intent: str) -> ActionRe
     if rejection is not None:
         return ActionResult(False, rejection)
     mine = _mine_to_open(action_dict.get("mine_kind"))
-    current_ledger().building_at = None if mine is None else mine.place
+    site = mine or _side_to_guard(building_name, action_id)
+    current_ledger().building_at = None if site is None else site.place
     steps = build_steps(key, intent, menu=menu)
     selection_index = 1 if steps[0]["type"] == "detect" else 0
     for index, step in enumerate(steps):
@@ -4287,7 +4419,7 @@ async def _handle_build(action_dict: dict[str, object], intent: str) -> ActionRe
             if rejection := _selection_rejection("villager"):
                 _defer_build(action_id, "villager selection unverified")
                 return ActionResult(False, rejection)
-            place = _place_to_build(key, menu, mine, action_id)
+            place = _place_to_build(key, menu, site, action_id)
             if failure := await _show_place_to_build(place, mine):
                 return ActionResult(False, failure)
         # The placement is resolved from detected positions at click time. The
@@ -4332,7 +4464,23 @@ async def _show_place_to_build(place: tuple[int, int] | None, mine: KnownMine | 
     if mine is not None and not _mine_shows(mine):
         await _look_at_base()
         return f"no {mine.kind} in view at the mine to open"
+    if mine is not None and _camp_serves(mine.kind):
+        current_ledger().camps.append(mine.place)
+        log.info("camp_found_at_mine", kind=mine.kind, point=mine.point)
+        await _look_at_base()
+        return f"a camp already stands at the {mine.kind} to open"
     return None
+
+
+def _camp_serves(kind: ResourceKind) -> bool:
+    """Whether a mining camp in view stands close enough to a mine of `kind` to work it."""
+    seen = list(iter_attrs(list(_detected_entities)))
+    camps = [entity.center for entity in seen if entity.class_name == _MINING_CAMP]
+    mines = [entity.center for entity in seen if entity.class_name in GATHER_CLASSES_BY_KIND[kind]]
+    tile = _tile_width()
+    return any(
+        tiles_between(mine, camp, tile) <= CAMP_GROUND_TILES for mine in mines for camp in camps
+    )
 
 
 async def _villager_at_base() -> tuple[str, tuple[int, int]] | None:
@@ -4355,25 +4503,38 @@ def _mine_to_open(kind: object) -> KnownMine | None:
     return None if wanted is None else new_mine(wanted, ledger_policy_state())
 
 
+def _side_to_guard(building: str | None, action_id: str) -> GuardPost | None:
+    """The side of the base a building that shoots goes to, for any other building None.
+
+    Where no free ground was found there twice in a row, it takes any other place.
+    """
+    ledger = current_ledger()
+    failures = ledger.failures_in_a_row[action_id]
+    if building not in DEFENSIVE_BUILDINGS or failures >= _FAILURES_BEFORE_ANOTHER_SIDE:
+        return None
+    return ledger.base_watch.place_for_defence()
+
+
 def _place_to_build(
-    key: str, menu: str, mine: KnownMine | None, action_id: str
+    key: str, menu: str, site: KnownMine | GuardPost | None, action_id: str
 ) -> tuple[int, int] | None:
     """Where on the minimap to look before placing a building, or None to stay.
 
     A camp needs its own mine in view: another one there has its camp already. A building
     that found no free ground twice in a row tries another side of the base, one side
-    after another.
+    after another. A camp for wood does so too: the trees in view have their camp.
     """
-    if mine is not None:
-        return mine.point
+    if site is not None:
+        return site.point
     ledger = current_ledger()
     base = own_base(ledger.minimap.groups) if ledger.minimap is not None else None
-    anchored = menu == ECON_MENU and key in _BUILD_ANCHOR_CLASSES
-    if base is None or anchored:
+    if base is None:
         return None
+    anchored = menu == ECON_MENU and key in _BUILD_ANCHOR_CLASSES
     failures = ledger.failures_in_a_row[action_id]
     if failures < _FAILURES_BEFORE_ANOTHER_SIDE:
-        return base.point if _belongs_elsewhere(building_class(menu, key)) else None
+        elsewhere = not anchored and _belongs_elsewhere(building_class(menu, key))
+        return base.point if elsewhere else None
     side_x, side_y = _BASE_SIDES[failures % len(_BASE_SIDES)]
     _, height = _window_size()
     scale = height / REFERENCE_HEIGHT
@@ -4520,6 +4681,7 @@ async def _handle_queue_villager(action_dict: dict[str, object], intent: str) ->
     if not eligible(UNITS["villager"], ledger_policy_state()):
         return ActionResult(False, "villager no longer eligible after selecting Town Center")
     spec = UNITS["villager"]
+    await _select_all_producers(spec)
     orders = _note_training_orders("villager", training_batch(spec, ledger_policy_state()))
     if not orders:
         return ActionResult(False, "villager unavailable: no resource baseline")
@@ -4548,6 +4710,7 @@ async def _handle_train_unit(action_dict: dict[str, object], intent: str) -> Act
     state = ledger_policy_state()
     if not eligible(spec, state):
         return ActionResult(False, f"train_{unit} no longer eligible after navigation")
+    await _select_all_producers(spec)
     orders = _note_training_orders(unit, training_batch(spec, state))
     if not orders:
         return ActionResult(False, "unit unavailable: no resource baseline")
@@ -4560,6 +4723,20 @@ async def _handle_train_unit(action_dict: dict[str, object], intent: str) -> Act
     if not refresh.success:
         return refresh
     return ActionResult(True, f"{spec.id} pressed {pressed} times; awaiting HUD settlement")
+
+
+async def _select_all_producers(spec: ActionSpec) -> None:
+    """Select every building of the kind that trains `spec`, where more than one stands:
+    the game then spreads the order over their queues.
+
+    The "go to" key alone selects the same one each time, so on 2026-12-28 one barracks
+    trained the army and the others stood still. If the press does nothing, that one
+    stays selected and trains as before. The screen is read again after it, because an
+    order is only noted against a reading taken after the last key.
+    """
+    if ledger_policy_state().count_of(spec.producer) < 2:
+        return
+    await _press_goto(spec.goto_key, ("ctrl", "shift"), f"Select every {spec.producer}")
 
 
 async def _press_unit_keys(
@@ -4685,6 +4862,13 @@ async def _select_building(spec: ActionSpec, intent: str) -> str | None:
     return _check_building_selected(spec.producer) if spec.producer else None
 
 
+async def _pass_building(key: str, modifiers: tuple[str, ...]) -> None:
+    """Press a "go to" key once more: the next press selects the building after this one."""
+    await execute_action(
+        {"type": "press", "key": key, "modifiers": list(modifiers), "intent": "Pass this one"}
+    )
+
+
 async def _press_goto(key: str, modifiers: tuple[str, ...], intent: str) -> str | None:
     """Press a building's "go to" key and read what it selected; why it failed, or None."""
     selected = await execute_action(
@@ -4698,6 +4882,39 @@ async def _press_goto(key: str, modifiers: tuple[str, ...], intent: str) -> str 
         }
     )
     return None if selected.success else selected.detail
+
+
+# No game starts with more people than this: with more, the agent joins one that runs.
+_MOST_PEOPLE_AT_A_START = 12
+
+
+async def take_stock() -> bool:
+    """Learn which buildings stand, when the agent joins a game that already runs; whether
+    that is done, or needs a population reading first.
+
+    Without it only a building the agent bought itself counts. After a restart on
+    2026-12-29 it saw its barracks and its stable, so it built no others, but it did not
+    know them, so it trained nobody for 5 minutes.
+    """
+    population = current_ledger().population
+    if population is None:
+        return False
+    people, _ = population
+    if people > _MOST_PEOPLE_AT_A_START:
+        standing = [building for building in buildings_with_a_key() if await _stands(building)]
+        record_confirmed_buildings(standing)
+        log.info("stock_taken", standing=standing)
+        await _look_at_base()
+    return True
+
+
+async def _stands(building: str) -> bool:
+    """Whether the "go to" key of `building` selects one."""
+    keys = goto_keys(building)
+    if keys is None:
+        return False
+    failure = await _press_goto(*keys, f"Look whether a {building} stands")
+    return failure is None and _selection_rejection(building) is None
 
 
 async def _read_unique_unit(capture: PreviewCapture) -> UniqueUnit | Unread:
@@ -4759,6 +4976,10 @@ def _reading_failed(reason: str) -> ActionResult:
     return ActionResult(False, f"unique unit not read: {reason}")
 
 
+# Selects the next idle villager and shows it; with shift, every idle villager.
+_IDLE_VILLAGER_KEY = "."
+
+
 async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> ActionResult:
     resource = action_dict.get("resource")
     if resource not in RESOURCE_KINDS:
@@ -4766,7 +4987,12 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
     if not eligible(BY_ID[f"assign_{resource}"], ledger_policy_state()):
         return ActionResult(False, "idle assignment no longer eligible against observed state")
     result = await execute_action(
-        {"type": "press", "key": ".", "rescan": True, "intent": "Select idle villager"}
+        {
+            "type": "press",
+            "key": _IDLE_VILLAGER_KEY,
+            "rescan": True,
+            "intent": "Select idle villager",
+        }
     )
     if not result.success:
         current_ledger().defer_action(
@@ -4776,6 +5002,10 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
     if selection_error := _selection_rejection("villager"):
         return ActionResult(False, selection_error)
     kind = cast("ResourceKind", resource)
+    if action_dict.get("villagers") == "all":
+        crowd = await _select_idle_crowd(kind)
+        if not crowd.success:
+            return crowd
     target = _target_in_view(kind)
     if target is not None:
         return await _order_to_gather(target, kind, None, intent)
@@ -4791,6 +5021,27 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
     )
     await _look_at_base()
     return result
+
+
+async def _select_idle_crowd(kind: ResourceKind) -> ActionResult:
+    """Select every idle villager, for one order; they spread over what grows or lies
+    around its target.
+
+    If the press selects nobody, the one villager selected before still gets the order.
+    The view is read again after it: a target found before the press is refused.
+    """
+    selected = await execute_action(
+        {
+            "type": "press",
+            "key": _IDLE_VILLAGER_KEY,
+            "modifiers": ["shift"],
+            "rescan": True,
+            "intent": "Select every idle villager",
+        }
+    )
+    if selected.success:
+        log.info("idle_crowd_ordered", resource=kind, idle=current_ledger().idle_count)
+    return selected
 
 
 async def _look_for_source(
@@ -4899,18 +5150,15 @@ async def _handle_reassign(action_dict: dict[str, object], intent: str) -> Actio
     return await _order_to_gather(target, kind, origin, intent)
 
 
-async def _order_to_gather(
-    target: ClickTarget, kind: ResourceKind, source: ResourceKind | None, intent: str
-) -> ActionResult:
-    """Right-click `target` of `kind` for the selected villager, idle or working `source`.
-
-    The order stays pending until the HUD worker counts show it took.
-    """
+def _note_gather_order(
+    target_id: str, kind: ResourceKind, source: ResourceKind | None
+) -> _PendingAssignment:
+    """Note an order to gather that the next HUD worker counts confirm."""
     ledger = current_ledger()
     pending = _PendingAssignment(
         operation_id=ledger.new_operation_id(),
         resource=kind,
-        target_id=target.entity_id,
+        target_id=target_id,
         idle_count_before=ledger.idle_count,
         workers_before=ledger.worker_counts.get(kind),
         noted_at_snapshot=ledger.snapshot_count,
@@ -4919,11 +5167,23 @@ async def _order_to_gather(
         source=source,
         source_workers_before=None if source is None else ledger.worker_counts.get(source),
     )
-    action = pending.action
     ledger.pending_assignment = pending
     ledger.record_outcome(
-        ActionOutcome(pending.operation_id, action, "pending", "awaiting worker count")
+        ActionOutcome(pending.operation_id, pending.action, "pending", "awaiting worker count")
     )
+    return pending
+
+
+async def _order_to_gather(
+    target: ClickTarget, kind: ResourceKind, source: ResourceKind | None, intent: str
+) -> ActionResult:
+    """Right-click `target` of `kind` for the selected villager, idle or working `source`.
+
+    The order stays pending until the HUD worker counts show it took.
+    """
+    ledger = current_ledger()
+    pending = _note_gather_order(target.entity_id, kind, source)
+    action = pending.action
     log.info(
         "gather_order_target",
         action_id=pending.operation_id,
@@ -4976,7 +5236,8 @@ async def _order_to_gather(
 
 
 # Keys of the default hotkeys: ctrl with this selects up to 60 idle soldiers without
-# moving the camera, and this one makes the selection wait for an attack-move target.
+# moving the camera, shift with it any 60 soldiers, also those that fight. The other one
+# makes the selection wait for an attack-move target.
 _IDLE_ARMY_KEY = ","
 _ATTACK_MOVE_KEY = "r"
 # The villager's repair command: the third button of its first row.
@@ -4990,13 +5251,23 @@ _GRID_SETTLE_SECONDS = 0.25
 _MINIMAP_MAX_AGE_SECONDS = 10.0
 
 
+# Idle soldiers looked at to find a scout before giving up.
+_SCOUTS_LOOKED_AT = 4
+# With several soldiers selected, these held with a click on a picture in the panel take
+# every unit of its kind out of the selection.
+_UNSELECT_KIND = ("ctrl", "shift")
+
+
 @dataclass(frozen=True, slots=True)
-class _IdleSelection:
-    """Whether selecting the idle soldiers selected any, or why it couldn't be told."""
+class _ArmySelection:
+    """Whether a selection holds soldiers and which, or why it couldn't be told."""
 
     soldiers: bool
     failure: str | None = None
+    army: SelectedArmy = field(default_factory=SelectedArmy)
 
+
+_SelectSoldiers: TypeAlias = Callable[[PreviewCapture], Awaitable[_ArmySelection]]
 
 _NO_GRID_CAPTURE = "no frame capture to check the command grid with"
 
@@ -5021,8 +5292,9 @@ async def _handle_read_army(_action_dict: dict[str, object], _intent: str) -> Ac
     selection = await _select_idle_soldiers(capture)
     if selection.failure is not None:
         return _army_reading_failed(selection.failure)
-    current_ledger().army = ArmyReading(selection.soldiers, _now())
-    log.info("army_read", idle=selection.soldiers)
+    count = max(selection.army.soldiers, int(selection.soldiers))
+    current_ledger().army = ArmyReading(selection.soldiers, _now(), count)
+    log.info("army_read", idle=selection.soldiers, soldiers=count)
     return ActionResult(True, "soldiers are idle" if selection.soldiers else "no soldier is idle")
 
 
@@ -5032,7 +5304,7 @@ def _army_reading_failed(reason: str) -> ActionResult:
 
 
 async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> ActionResult:
-    """Attack-move every idle soldier to a player's largest group on the minimap.
+    """Attack-move every idle soldier to an enemy's town on the minimap.
 
     Ctrl+comma selects up to 60 idle soldiers without moving the camera, and an
     empty grid after it means none is left. R waits for a target, shown by the
@@ -5048,18 +5320,18 @@ async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> A
     target = _attack_target(color)
     if isinstance(target, ActionResult):
         return target
-    orders = await _order_idle_army(target.point, capture)
+    orders = await _order_army(target.point, capture, _select_idle_soldiers)
     return _settle_attack(color, target, orders)
 
 
 def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
-    """The largest group of `color` on a fresh minimap reading, or the refusal."""
+    """Where `color` can be attacked on a fresh minimap reading, or the refusal."""
     ledger = current_ledger()
     reading = ledger.minimap
     if reading is None or _now() - reading.captured_at > _MINIMAP_MAX_AGE_SECONDS:
         return ActionResult(False, "the minimap was not read recently")
     state = ledger_policy_state(ledger)
-    target = state.largest_group(color)
+    target = state.town_of(color)
     if target is None or not eligible(BY_ID[attack_action(color)], state):
         return ActionResult(False, f"no army, or no {color} group on the minimap")
     return target
@@ -5087,14 +5359,16 @@ def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) 
     target_area = target.area if sighting is None else sighting.area
     ledger.targets.note_attack(color, target_area, _now())
     ledger.last_attack = AttackOrder(color, _now(), target_area)
+    ledger.travel.note_departure(ledger.units_bought.total())
     log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
     return ActionResult(True, detail)
 
 
 async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> ActionResult:
-    """Attack-move every idle soldier to the largest group of enemies near the base.
+    """Attack-move the soldiers that fight units to the largest group of enemies near
+    the base: the idle ones, and all of an army away that has to come home.
 
-    Soldiers that fight elsewhere keep their order: they are not idle.
+    Siege units stay where they are. They are slow, and good against buildings only.
     """
     ledger = current_ledger()
     capture = _preview_capture_fn
@@ -5104,16 +5378,33 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
     seen_ago = _now() - ledger.base_watch.last_reading_at
     if target is None or seen_ago > _MINIMAP_MAX_AGE_SECONDS:
         return ActionResult(False, "no enemy moved near the base in the last readings")
-    orders = await _order_idle_army(target.point, capture)
+    recalled = ledger_policy_state(ledger).recall_due
+    called = await _call_army(target.point, capture) if recalled else 0
+    rest = await _order_army(target.point, capture, _select_idle_fighters)
+    return _settle_defence(target.point, called, rest)
+
+
+def _settle_defence(point: tuple[int, int], called: int, idle: _ArmyOrders) -> ActionResult:
+    """Confirm a defence that ordered soldiers: `called` selections of an army away, and
+    the `idle` ones."""
+    ledger = current_ledger()
+    orders = replace(idle, selections=called + idle.selections)
     _note_idle_soldiers_ordered(orders)
     if orders.selections == 0:
         return ActionResult(False, orders.failure or "no idle soldier to send")
     ledger.defended_at = _now()
-    detail = f"{orders.selections} selection(s) of soldiers sent to defend at {target.point}"
+    if called:
+        ledger.travel.note_call_home(_now())
+    detail = f"{orders.selections} selection(s) of soldiers sent to defend at {point}"
     ledger.record_outcome(
         ActionOutcome(ledger.new_operation_id(), DEFEND_BASE, "confirmed", detail)
     )
-    log.info("base_defence_ordered", selections=orders.selections, point=target.point)
+    log.info(
+        "base_defence_ordered",
+        selections=orders.selections,
+        recalled=bool(called),
+        point=point,
+    )
     return ActionResult(True, detail)
 
 
@@ -5155,23 +5446,43 @@ async def _handle_gather_army(_action_dict: dict[str, object], _intent: str) -> 
     point = meeting_point(ledger.minimap.groups) if ledger.minimap is not None else None
     if point is None:
         return ActionResult(False, "no base or no enemy on the minimap to choose a place by")
-    orders = await _order_idle_army(point, capture)
+    comes_home = ledger_policy_state(ledger).army_rests_away
+    orders = await _order_army(point, capture, _select_idle_soldiers)
+    return _settle_gathering(point, orders, comes_home=comes_home)
+
+
+def _settle_gathering(
+    point: tuple[int, int], orders: _ArmyOrders, *, comes_home: bool
+) -> ActionResult:
+    """Note that the idle soldiers go to the meeting point, an army that rests away too."""
     _note_idle_soldiers_ordered(orders)
     if orders.failure is not None:
         return ActionResult(False, orders.failure)
-    log.info("army_gathered", selections=orders.selections, point=point)
+    if comes_home:
+        current_ledger().travel.note_call_home(_now())
+    log.info("army_gathered", selections=orders.selections, comes_home=comes_home, point=point)
     return ActionResult(True, f"{orders.selections} selection(s) of soldiers sent to {point}")
 
 
 async def _handle_scout(_action_dict: dict[str, object], _intent: str) -> ActionResult:
     """Send one idle soldier to the nearest unseen part of the map near the base."""
+    return await _send_scout(current_ledger().base_watch.dark_places())
+
+
+async def _handle_search_enemy(_action_dict: dict[str, object], _intent: str) -> ActionResult:
+    """Send one idle soldier across an unseen part of the map, to find an enemy's town."""
+    return await _send_scout(current_ledger().base_watch.search_places())
+
+
+async def _send_scout(places: Sequence[DarkPlace]) -> ActionResult:
+    """Send one idle soldier to the first of `places`."""
     ledger = current_ledger()
     capture = _preview_capture_fn
     if capture is None:
         return ActionResult(False, _NO_GRID_CAPTURE)
-    target = next(iter(ledger.base_watch.dark_places()), None)
+    target = next(iter(places), None)
     if target is None:
-        return ActionResult(False, "no unseen place near the base to look at")
+        return ActionResult(False, "no unseen place to look at")
     failure = await _order_one_soldier(target.point, capture)
     await _look_at_base()
     if failure is not None:
@@ -5182,17 +5493,66 @@ async def _handle_scout(_action_dict: dict[str, object], _intent: str) -> Action
 
 
 async def _order_one_soldier(point: tuple[int, int], capture: PreviewCapture) -> str | None:
-    """Attack-move one idle soldier to a minimap point; why it failed, or None.
-
-    Comma alone selects the soldier and moves the camera to it.
-    """
-    current_ledger().note_selection_input()
-    await execute_action(
-        {"type": "press", "key": _IDLE_ARMY_KEY, "intent": "Select one idle soldier"}
-    )
-    if not await _grid_shows("patrol", capture):
+    """Attack-move one idle soldier to a minimap point; why it failed, or None."""
+    if not await _select_scout(capture):
         return "no idle soldier to send"
     return await _attack_move(point, capture)
+
+
+async def _select_scout(capture: PreviewCapture) -> bool:
+    """Select one idle soldier that isn't a siege unit: those are slow, and lost alone.
+
+    Comma alone selects a soldier and moves the camera to it; pressed again, the next one.
+    """
+    ledger = current_ledger()
+    for _ in range(_SCOUTS_LOOKED_AT):
+        ledger.note_selection_input()
+        await execute_action(
+            {"type": "press", "key": _IDLE_ARMY_KEY, "intent": "Select one idle soldier"}
+        )
+        if not await _grid_shows("patrol", capture):
+            return False
+        named = ledger.selected_name if await _selection_refresh() else None
+        if not is_siege_name(named):
+            return True
+    return False
+
+
+# Keys of the Town Center's panel, from the game's own key file.
+_BELL_KEY = "b"
+_BACK_TO_WORK_KEY = "v"
+
+
+async def _handle_shelter_villagers(_action_dict: dict[str, object], intent: str) -> ActionResult:
+    """Ring the town bell: the villagers near the Town Center hide inside buildings."""
+    if failure := await _press_at_town_center(_BELL_KEY, f"Ring the town bell ({intent})"):
+        return ActionResult(False, failure)
+    ledger = current_ledger()
+    ledger.shelter.note_bell(_now())
+    log.warning("town_bell_rung", villagers=ledger.villagers)
+    return ActionResult(True, "the villagers hide inside buildings")
+
+
+async def _handle_call_villagers_back(_action_dict: dict[str, object], intent: str) -> ActionResult:
+    """Send the villagers inside back to work, from each Town Center: the order reaches
+    only the buildings near the one that gives it."""
+    ledger = current_ledger()
+    for _ in range(max(ledger_policy_state(ledger).count_of(WORKER_HOME), 1)):
+        if failure := await _press_at_town_center(_BACK_TO_WORK_KEY, f"Back to work ({intent})"):
+            return ActionResult(False, failure)
+    ledger.shelter.note_call_back()
+    log.info("villagers_called_back", idle=ledger.idle_count)
+    return ActionResult(True, "the villagers go back to work")
+
+
+async def _press_at_town_center(key: str, intent: str) -> str | None:
+    """Press a key of the Town Center's panel; why no Town Center took it, or None."""
+    if failure := await _press_goto(TOWN_CENTER_KEY, (), intent):
+        return failure
+    if failure := _check_building_selected(WORKER_HOME):
+        return failure
+    pressed = await execute_action({"type": "press", "key": key, "intent": intent})
+    return None if pressed.success else pressed.detail
 
 
 async def _handle_repair(_action_dict: dict[str, object], intent: str) -> ActionResult:
@@ -5214,6 +5574,9 @@ async def _look_and_repair(building: str, intent: str) -> ActionResult:
     keys = goto_keys(building)
     if keys is None:
         return ActionResult(False, f"no key shows the {building}")
+    standing = ledger_policy_state(ledger).count_of(building)
+    for _ in range(ledger.upkeep.buildings_to_pass(building, standing)):
+        await _pass_building(*keys)
     if failure := await _press_goto(*keys, f"Look at the {building} ({intent})"):
         return ActionResult(False, failure)
     if rejection := _check_building_selected(building):
@@ -5222,6 +5585,7 @@ async def _look_and_repair(building: str, intent: str) -> ActionResult:
     if life is None:
         return ActionResult(False, f"the life of the {building} was not read")
     if life >= WORTH_REPAIR:
+        ledger.upkeep.note_in_order(building)
         return ActionResult(True, f"the {building} has {life:.0%} of its life")
     if failure := await _send_repairer(building, intent):
         return ActionResult(False, failure)
@@ -5263,13 +5627,7 @@ async def _handle_finish_building(_action_dict: dict[str, object], intent: str) 
     if site is None:
         return ActionResult(False, "no building to look at")
     ledger.worksites.note_look(site, _now() + _NEXT_LOOK_SECONDS)
-    await _look_at_base()
-    if not await _spatial_refresh():
-        return ActionResult(False, "no fresh view of the base")
-    place = _place_of(site)
-    if place is None:
-        return ActionResult(False, f"the place of the {site.building} is not in view")
-    if failure := await _select_building_at(place, site.building, intent):
+    if failure := await _select_site(site, intent):
         return ActionResult(False, failure)
     life = ledger.selected_life
     if life is None:
@@ -5280,6 +5638,31 @@ async def _handle_finish_building(_action_dict: dict[str, object], intent: str) 
     if failure := await _send_builder(site, intent):
         return ActionResult(False, failure)
     return ActionResult(True, f"a villager completes the {site.building} at {life:.0%}")
+
+
+async def _select_site(site: Worksite, intent: str) -> str | None:
+    """Select the building at `site`; why no view shows it, or None.
+
+    A site is known by its way from the Town Center it was placed at. Where several stand,
+    each press of their key shows another one, so the site is looked for at each of them.
+    """
+    failure: str | None = "no Town Center to look from"
+    for _ in range(max(ledger_policy_state().count_of(WORKER_HOME), 1)):
+        failure = await _select_site_in_next_view(site, intent)
+        if failure is None:
+            return None
+    return failure
+
+
+async def _select_site_in_next_view(site: Worksite, intent: str) -> str | None:
+    """Show the next Town Center and select what stands at `site` from there."""
+    await _look_at_base()
+    if not await _spatial_refresh():
+        return "no fresh view of the base"
+    place = _place_of(site)
+    if place is None:
+        return f"the place of the {site.building} is not in view"
+    return await _select_building_at(place, site.building, intent)
 
 
 def _place_of(site: Worksite) -> tuple[int, int] | None:
@@ -5370,7 +5753,7 @@ async def _handle_aim_siege(_action_dict: dict[str, object], intent: str) -> Act
     """
     ledger = current_ledger()
     order = ledger.last_attack
-    enemy = None if order is None else ledger_policy_state(ledger).largest_group(order.color)
+    enemy = None if order is None else ledger_policy_state(ledger).town_of(order.color)
     if enemy is None:
         return ActionResult(False, "no enemy the army was sent to")
     ledger.siege.note_try(_now())
@@ -5458,10 +5841,13 @@ def _note_idle_soldiers_ordered(orders: _ArmyOrders) -> None:
     ledger.soldiers_ordered = ledger.units_bought.total()
 
 
-async def _order_idle_army(point: tuple[int, int], capture: PreviewCapture) -> _ArmyOrders:
-    """Order idle soldiers to a minimap point a selection at a time, until none is idle."""
+async def _order_army(
+    point: tuple[int, int], capture: PreviewCapture, select: _SelectSoldiers
+) -> _ArmyOrders:
+    """Order idle soldiers to a minimap point a selection at a time, until `select` finds
+    no more."""
     for selections in range(_ARMY_SELECTION_LIMIT):
-        selection = await _select_idle_soldiers(capture)
+        selection = await select(capture)
         if selection.failure is not None:
             return _ArmyOrders(selections, selection.failure)
         if not selection.soldiers:
@@ -5471,20 +5857,76 @@ async def _order_idle_army(point: tuple[int, int], capture: PreviewCapture) -> _
     return _ArmyOrders(_ARMY_SELECTION_LIMIT)
 
 
-async def _select_idle_soldiers(capture: PreviewCapture) -> _IdleSelection:
-    """Select up to 60 idle soldiers: the command grid shows Patrol when any are."""
+async def _call_army(point: tuple[int, int], capture: PreviewCapture) -> int:
+    """Order up to 60 soldiers, whatever they do now, to a minimap point; how many
+    selections took the order."""
+    selection = await _without_siege(_select_any_soldiers, capture)
+    if not selection.soldiers:
+        return 0
+    return int(await _attack_move(point, capture) is None)
+
+
+async def _select_idle_soldiers(capture: PreviewCapture) -> _ArmySelection:
+    """Select up to 60 idle soldiers."""
+    return await _select_soldiers("ctrl", "Select idle soldiers", capture)
+
+
+async def _select_any_soldiers(capture: PreviewCapture) -> _ArmySelection:
+    """Select up to 60 soldiers, also those that fight."""
+    return await _select_soldiers("shift", "Select the army", capture)
+
+
+async def _select_idle_fighters(capture: PreviewCapture) -> _ArmySelection:
+    """Select up to 60 idle soldiers, without the siege units."""
+    return await _without_siege(_select_idle_soldiers, capture)
+
+
+async def _select_soldiers(modifier: str, intent: str, capture: PreviewCapture) -> _ArmySelection:
+    """Press a key that selects soldiers: the command grid shows Patrol when it did."""
     current_ledger().note_selection_input()
     selected = await execute_action(
-        {
-            "type": "press",
-            "key": _IDLE_ARMY_KEY,
-            "modifiers": ["ctrl"],
-            "intent": "Select idle soldiers",
-        }
+        {"type": "press", "key": _IDLE_ARMY_KEY, "modifiers": [modifier], "intent": intent}
     )
     if not selected.success:
-        return _IdleSelection(soldiers=False, failure=selected.detail)
-    return _IdleSelection(soldiers=await _grid_shows("patrol", capture))
+        return _ArmySelection(soldiers=False, failure=selected.detail)
+    frame = await _frame_showing("patrol", capture)
+    if frame is None:
+        return _ArmySelection(soldiers=False)
+    return _ArmySelection(soldiers=True, army=read_selected_army(frame))
+
+
+async def _without_siege(select: _SelectSoldiers, capture: PreviewCapture) -> _ArmySelection:
+    """What `select` selects, with the siege units taken out, one kind after another.
+
+    No soldiers are left where only siege units were selected. If a click on the panel
+    doesn't do what it should, all of them stay in from then on: a defence with rams in
+    it is better than none.
+    """
+    ledger = current_ledger()
+    selection = await select(capture)
+    while selection.army.siege and not ledger.panel_clicks_fail:
+        if selection.army.fighters == 0:
+            return replace(selection, soldiers=False)
+        await _click_holding(_UNSELECT_KIND, selection.army.siege[0])
+        left = read_selected_army(await capture(time.monotonic() + _GRID_SETTLE_SECONDS))
+        if not left.lost_only_siege_of(selection.army):
+            ledger.panel_clicks_fail = True
+            log.warning("panel_click_failed", before=selection.army, after=left)
+            return await select(capture)
+        selection = replace(selection, army=left)
+    return selection
+
+
+async def _click_holding(modifiers: Sequence[str], point: tuple[int, int]) -> None:
+    """Left-click a frame point that moves no camera with modifier keys held."""
+    held = _mac_chord(modifiers, "")[0] if _platform == "macos" else list(modifiers)
+    for name in held:
+        pyautogui.keyDown(name)
+    try:
+        await _click_frame_point(point)
+    finally:
+        for name in reversed(held):
+            pyautogui.keyUp(name)
 
 
 async def _attack_move(point: tuple[int, int], capture: PreviewCapture) -> str | None:
@@ -5506,10 +5948,16 @@ async def _attack_move(point: tuple[int, int], capture: PreviewCapture) -> str |
 
 async def _grid_shows(icon: CommandIcon, capture: PreviewCapture) -> bool:
     """Whether the command grid comes to show `icon` within a few looks."""
+    return await _frame_showing(icon, capture) is not None
+
+
+async def _frame_showing(icon: CommandIcon, capture: PreviewCapture) -> np.ndarray | None:
+    """The first of a few frames whose command grid shows `icon`, or None."""
     for _ in range(_GRID_LOOKS):
-        if shows(await capture(time.monotonic() + _GRID_SETTLE_SECONDS), icon):
-            return True
-    return False
+        frame = await capture(time.monotonic() + _GRID_SETTLE_SECONDS)
+        if shows(frame, icon):
+            return frame
+    return None
 
 
 async def _cancel_attack_move(capture: PreviewCapture) -> None:
@@ -5546,7 +5994,10 @@ _ACTION_HANDLERS: dict[
     "defend_base": _handle_defend_base,
     "gather_army": _handle_gather_army,
     "scout": _handle_scout,
+    "search_enemy": _handle_search_enemy,
     "repair": _handle_repair,
+    "shelter_villagers": _handle_shelter_villagers,
+    "call_villagers_back": _handle_call_villagers_back,
     "finish_building": _handle_finish_building,
     "aim_siege": _handle_aim_siege,
     "trade": _handle_trade,

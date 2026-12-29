@@ -1,0 +1,24 @@
+name: near_gold_ends
+about: >-
+  2026-12-27, first game: the gold near the base ended at minute 50. The minimap showed
+  two more mines, nobody went there, and at minute 79 the gold was gone.
+minutes: 25
+town:
+  age: Castle Age
+  bank: {food: [1500, 3000], wood: [1500, 3000], gold: [200, 500], stone: [100, 400]}
+  workers: {food: 26, wood: 22, gold: 16}
+  idle: 0
+  soldiers: {knight: 15}
+  buildings: {town_center: 1, house: 20, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 26
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar, gold_mining]
+mines:
+  - {kind: gold, camp: true, amount: [1200, 2500]}
+  - {kind: gold, distance: [0.17, 0.33], amount: [12000, 15000]}
+  - {kind: stone}
+enemies: [{color: red}]
+checks:
+  - {measure: gathered_lately, of: gold, at_least: 900}
+  - {measure: orders, of: build_mining_camp, at_most: 8}

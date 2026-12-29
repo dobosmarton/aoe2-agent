@@ -10,6 +10,8 @@ just agent --iterations 50      # stop after 50 perception frames
 just eval-all                   # offline: replay every production scenario
 just eval apps/agent/src/scenarios/production/castle_imperial_army.yaml
 just game-report logs/runs/<game>.jsonl   # what went wrong in a game, from its log
+just town-sim                   # offline: the decisions in simulated towns, about 30 s
+just replay-decisions logs/states/<game>.jsonl   # what the present code would do in that game
 ```
 
 A real game needs `AOE2_LLM_API_KEY`, `TYPESAFE_API_KEY` and detector weights or a detection server. First-time setup is in the [deployment runbook](../../docs/runbooks/deployment.md).
@@ -41,7 +43,8 @@ Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
 | `policy/` | Action catalog, eligibility, needs, the arbiter, civilizations, villager allocation |
 | `providers/` | LLM vendor adapters, strategist, executor, TypeSafe client, pricing |
 | `executor.py`, `targeting.py` | Carrying out actions, the action ledger, where to click |
-| `ground_search.py`, `placement_rules.py`, `placement_preview.py` | Where a building can go |
+| `ground_search.py`, `ground_look.py`, `placement_rules.py`, `placement_preview.py` | Where a building can go |
+| `command_grid.py`, `army_panel.py` | What a selection shows: its commands, soldiers and siege units |
 | `resource_ocr.py`, `help_panel.py`, `life_bar.py`, `game_messages.py`, `score_list.py`, `minimap.py` | Reading the HUD, its panels and messages, and the minimap |
 | `base_watch.py`, `worksites.py`, `farms.py` | The mines and the danger at the base; unfinished buildings; free farms |
 | `detection_phase.py`, `tracking.py`, `temporal_entities.py` | Detection, ownership and tracking |
@@ -50,11 +53,13 @@ Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
 | `prompts/` | `core.md`, `hotkeys.md`, `strategist.md` and one file per age |
 | `scenario_runner.py`, `scenarios/production/` | Offline replays |
 | `game_report.py` | The report on a game |
+| `decision_log.py`, `decision_replay.py` | Recording each decision, and asking it again |
+| `town_sim/`, `scenarios/towns/` | The simulated town, and its scenarios |
 | `synth_game_loop.py` | The loop the synthetic arena uses instead of `game_loop.py` |
 
 ## Limits
 
-Replays and tests cover decisions, ledger settlement and scripted input. They do not prove that a hotkey does the right thing in the live game, so a new binding still needs a smoke test there.
+Replays, simulated towns and tests cover decisions, ledger settlement and scripted input. They do not prove that a hotkey does the right thing in the live game, so a new binding still needs a smoke test there.
 
 ## Conventions
 

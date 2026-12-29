@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .allocation import Allocation
     from .army import ArmyReading
     from .catalog import Resource
+    from .frontline import GuardPost
     from .posture import Posture
     from .sites import KnownMine
     from .upkeep import RepairJob
@@ -44,6 +45,20 @@ _NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
 # for each enemy unit, which covers about 4 minimap pixels.
 _SMALLEST_GUARD = 15
 _GUARDS_PER_PIXEL = 0.5
+# Enemies near the base that cover this many minimap pixels, about 10 units, are worth
+# the army's way home. Fewer are left to new soldiers and to the buildings that shoot.
+_LARGE_RAID = 40
+# The game selects at most this many units at once.
+SELECTION_LIMIT = 60
+# This share of the soldiers away stands idle when their fight is over.
+_MOST_OF_THE_ARMY = 0.5
+# Two readings of one group on the minimap lie this close together, in map widths.
+_SAME_GROUP = 0.03
+
+
+def _base_game() -> Civilization:
+    # A factory: the reader of old decisions copies a plain default, and this one can't be.
+    return BASE_GAME
 
 
 def _no_peaks() -> Mapping[EnemyColor, int]:
@@ -83,7 +98,7 @@ class PolicyState:
     # observed; this only says the next upgrade of its line may be in the panel.
     research_time_elapsed: frozenset[str] = frozenset()
     # What the player's civilization lacks or pays differently from the base game.
-    civilization: Civilization = BASE_GAME
+    civilization: Civilization = field(default_factory=_base_game)
     pending_actions: frozenset[str] = frozenset()
     suppressed_actions: frozenset[str] = frozenset()
     reserved_resources: Mapping[str, int] = field(default_factory=_no_counts)
@@ -107,10 +122,20 @@ class PolicyState:
     posture: Posture = "peace"
     # The largest group of enemies moving near the base.
     intruder: PlayerGroup | None = None
-    # The minimap pixels all the enemies moving near the base cover.
+    # The minimap pixels all the enemies moving near the base cover, and each group of them.
     intruders_area: int = 0
+    raiders: tuple[PlayerGroup, ...] = ()
+    # The enemy squares of every size that stay in one place, wherever they are.
+    enemy_buildings: tuple[PlayerGroup, ...] = ()
+    # Where the next building that shoots belongs, if a side of the base needs one.
+    guard_post: GuardPost | None = None
     # How long ago the idle soldiers were last sent to defend the base.
     seconds_since_defence: float = math.inf
+    # Whether several villagers died within the last minute.
+    villagers_dying: bool = False
+    # Whether villagers hide inside buildings, and how long ago the bell last rang.
+    villagers_inside: bool = False
+    seconds_since_bell: float = math.inf
     # The building to repair next, or to look at for damage.
     repair: RepairJob | None = None
     # Whether siege units that need a target of their own can be near the enemy now, and
@@ -123,8 +148,12 @@ class PolicyState:
     free_farms: int = 0
     # The unseen parts of the map a scout can look at now, nearest the base first.
     dark_places: tuple[DarkPlace, ...] = ()
+    # The unseen parts of the whole map to look for a hidden enemy at, the best first.
+    search_places: tuple[DarkPlace, ...] = ()
     # Soldiers bought since the idle ones last got an order.
     new_soldiers: int = 0
+    # Soldiers bought since the army left for an attack; None while it is at home.
+    soldiers_since_departure: int | None = None
     # The enemies the score list crosses out: they are no targets any more.
     players_out: frozenset[EnemyColor] = frozenset()
     # Enemies the last attacks took nothing from: they may be out of the game.
@@ -176,8 +205,20 @@ class PolicyState:
         return military_count(self.population, self.villagers)
 
     @property
+    def soldiers_at_home(self) -> int | None:
+        """The soldiers that can defend the base now, or None while they are not known.
+
+        All idle soldiers go with an attack, so those bought since then are the ones at
+        home. On 2026-12-28 the 90 soldiers at another enemy's town counted too, and
+        nobody was trained for 5 minutes while half of the villagers died.
+        """
+        if self.military is None or self.soldiers_since_departure is None:
+            return self.military
+        return min(self.military, self.soldiers_since_departure)
+
+    @property
     def base_in_danger(self) -> bool:
-        """Whether enemies attack the base and the army isn't clearly larger than they are.
+        """Whether enemies attack the base and the soldiers there aren't clearly more.
 
         A large army keeps the base safe while other work goes on: on 2026-12-27 the
         whole economy waited for a safe base for 126 of 184 minutes.
@@ -186,8 +227,36 @@ class PolicyState:
 
     @property
     def outnumbers_intruders(self) -> bool:
-        """Whether the army is clearly larger than what moves near the base."""
-        return self.military is not None and self.military >= self.guard_needed
+        """Whether the soldiers at home are clearly more than what moves near the base."""
+        return self.soldiers_at_home is not None and self.soldiers_at_home >= self.guard_needed
+
+    @property
+    def army_away(self) -> bool:
+        """Whether the army left for an attack and isn't home again."""
+        return self.soldiers_since_departure is not None
+
+    @property
+    def recall_due(self) -> bool:
+        """Whether the army away has to come home: a large raid, and too few soldiers there."""
+        return self.army_away and self.army_needed_at_home
+
+    @property
+    def army_needed_at_home(self) -> bool:
+        """Whether no soldier can leave for an enemy's town. An army that is away goes on
+        while only a few enemies are near the base: new soldiers meet those."""
+        small_raid = self.army_away and self.intruders_area < _LARGE_RAID
+        return self.base_in_danger and not small_raid
+
+    @property
+    def army_rests_away(self) -> bool:
+        """Whether most of the army stands idle where it was sent: its enemy is out, or out
+        of sight. On 2026-12-28 about 40 soldiers stood in a town they had won until the
+        game ended."""
+        if self.soldiers_since_departure is None or self.army is None or not self.army.idle:
+            return False
+        away = (self.military or 0) - self.soldiers_since_departure
+        resting = self.army.soldiers - self.new_soldiers
+        return resting > 0 and resting >= min(away, SELECTION_LIMIT) * _MOST_OF_THE_ARMY
 
     @property
     def guard_needed(self) -> float:
@@ -207,8 +276,11 @@ class PolicyState:
 
     @property
     def enemies(self) -> tuple[EnemySighting, ...]:
-        """Each enemy the minimap has shown this game, as it shows now."""
-        return enemy_sightings(self.minimap_groups, self.enemy_peaks)
+        """Each enemy the minimap has shown this game, as it shows now. One that shows no
+        large group counts with the buildings of it that do show."""
+        large = {group.color for group in self.minimap_groups}
+        small = tuple(group for group in self.enemy_buildings if group.color not in large)
+        return enemy_sightings((*self.minimap_groups, *small), self.enemy_peaks)
 
     def count_of(self, building: str) -> int:
         """How many of `building` stand. The game starts with the workers' home."""
@@ -220,6 +292,32 @@ class PolicyState:
     def largest_group(self, color: PlayerColor) -> PlayerGroup | None:
         """The largest group of one player's colour on the minimap, if it shows."""
         return largest_group(self.minimap_groups, color)
+
+    def town_of(self, color: PlayerColor) -> PlayerGroup | None:
+        """Where one enemy can be attacked: its largest group that isn't a raid on the
+        base, or else its largest building that shows."""
+        return self._large_town(color) or largest_group(self.enemy_buildings, color)
+
+    @property
+    def hidden_enemy(self) -> bool:
+        """Whether an enemy is in the game whose town the minimap doesn't show.
+
+        With every known enemy out and the game still on, one was never seen.
+        """
+        seen: set[PlayerColor] = {enemy.color for enemy in self.enemies}
+        seen |= {group.color for group in (*self.raiders, *self.enemy_buildings)}
+        in_the_game = seen - self.players_out
+        return not in_the_game or any(self._large_town(color) is None for color in in_the_game)
+
+    def _large_town(self, color: PlayerColor) -> PlayerGroup | None:
+        towns = tuple(group for group in self.minimap_groups if not self._is_raid(group))
+        return largest_group(towns, color)
+
+    def _is_raid(self, group: PlayerGroup) -> bool:
+        return any(
+            raider.color == group.color and raider.distance_to(group) <= _SAME_GROUP
+            for raider in self.raiders
+        )
 
     def banked(self, kind: Resource) -> int:
         """The HUD amount of one resource."""

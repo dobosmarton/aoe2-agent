@@ -620,6 +620,34 @@ def test_idle_assignment_confirms_when_count_falls_but_badge_remains_lit(
     assert ex._build_gates.outcomes[-1].status == "confirmed"
 
 
+def test_every_idle_villager_is_sent_to_a_target_found_after_the_selection(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live on 2026-12-29 the key that selects them all made the view old, and each of
+    the 6 orders for a crowd was refused."""
+    ex.observe_hud(9, 15, {"food": 200, "wood": 200}, idle_present=True, idle_count=5)
+    ex._detected_entities = [
+        {
+            "id": "sheep",
+            "class": "sheep",
+            "center": (1500, 800),
+            "bbox": (1480, 780, 1520, 820),
+            "confidence": 0.9,
+        },
+    ]
+
+    async def fresh_view() -> bool:
+        return True
+
+    ex.set_rescan_fn(_publishing_refresh(fresh_view))
+    monkeypatch.setattr(ex, "RESCAN_SETTLE_DELAY", 0.0)
+    result = _run(
+        ex.execute_action({"type": "assign_idle", "resource": "food", "villagers": "all"})
+    )
+
+    assert (result.success, "rightClick" in fake_pyautogui.names()) == (True, True)
+
+
 def test_food_assignment_does_not_silently_target_wood_after_refresh(
     fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
 ) -> None:

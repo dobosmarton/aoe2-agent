@@ -81,7 +81,7 @@ def test_an_action_held_after_the_frame_was_made_is_not_ordered(tmp_path: Path) 
 )
 def test_only_the_way_to_an_urgent_need_is_tried_again_soon(rank: Rank, longest: float) -> None:
     option = Option("build_house", "room", rank, weight=1.0, place=0)
-    assert act._longest_hold(option) == longest
+    assert act.longest_hold(option) == longest
 
 
 def test_the_advisor_is_asked_only_about_ways_to_a_need(tmp_path: Path) -> None:

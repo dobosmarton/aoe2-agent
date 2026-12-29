@@ -1,0 +1,27 @@
+name: unseen_enemy
+about: >-
+  2026-12-28, fourth game: the population was full, and the last enemy was not on the
+  minimap. The agent found it late, by chance.
+minutes: 25
+town:
+  age: Imperial Age
+  bank: {food: [4000, 9000], wood: [4000, 9000], gold: [2000, 4000], stone: [500, 1500]}
+  workers: {food: 45, wood: 35, gold: 12, stone: 4}
+  idle: 0
+  soldiers: {knight: 70, battering_ram: 4}
+  buildings: {town_center: 2, house: 38, mill: 5, lumber_camp: 3, mining_camp: 2, barracks: 1,
+              stable: 2, blacksmith: 1, market: 1, castle: 1, siege_workshop: 1, university: 1}
+  farms: 45
+  wild_food: 0
+  researched: [feudal_age, castle_age, imperial_age, wheelbarrow, hand_cart, double_bit_axe,
+               bow_saw, horse_collar, heavy_plow, gold_mining]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone, camp: true}
+dark_places: 6
+enemies:
+  - {color: yellow, beaten: true}
+  - {color: green, hidden: true, distance: [0.5, 0.7], soldiers: [10, 15]}
+checks:
+  - {measure: orders, of: search_enemy, at_least: 1}
+  - {measure: enemies_left, at_most: 0}

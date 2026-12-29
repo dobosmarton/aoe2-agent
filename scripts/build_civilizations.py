@@ -58,6 +58,7 @@ _GAME_OBJECTS: dict[str, tuple[TreeGroup, int]] = {
     "build_monastery": ("Building", 104),
     "build_university": ("Building", 209),
     "build_castle": ("Building", 82),
+    "build_tower": ("Building", 79),
     "build_town_center": ("Building", 621),
     "queue_villager": ("Unit", 83),
     "train_militia": ("Unit", 74),

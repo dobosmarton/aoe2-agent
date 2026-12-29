@@ -42,11 +42,23 @@ def test_a_farm_is_free_without_a_villager_on_it(villager: tuple[int, int], free
 
 @pytest.mark.parametrize(
     "farm",
-    [_farm("f", 1000, sure=0.5), _farm("f", 1000, tiles=6.6), _farm("f", 1000, tiles=1.5)],
-    ids=["unsure", "several farms in one box", "too small"],
+    [_farm("f", 1000, sure=0.5), _farm("f", 1000, tiles=1.5)],
+    ids=["unsure", "too small"],
 )
-def test_only_one_sure_farm_counts(farm: dict[str, object]) -> None:
+def test_only_a_sure_farm_counts(farm: dict[str, object]) -> None:
     assert not free_farms([farm], _TILE)
+
+
+@pytest.mark.parametrize(
+    ("villager", "free"),
+    [((1250, 1000), False), ((1500, 1000), True)],
+    ids=["on one of them", "beside them"],
+)
+def test_farms_in_one_box_are_free_without_a_villager(
+    villager: tuple[int, int], free: bool
+) -> None:
+    found = free_farms([_farm("f", 1000, tiles=6.6), _villager(*villager)], _TILE)
+    assert ("f" in found) is free
 
 
 def test_a_farm_that_goes_up_waits_for_its_builder() -> None:

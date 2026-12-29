@@ -17,6 +17,7 @@ _SYSCTL_TIMEOUT_SECONDS = 2.0
 # has no room.
 _LEAST_FREE_PERCENT = 30
 _MOST_SWAP_MB = 4096.0
+_BYTES_PER_MB = 1024 * 1024
 _SWAP_USED = re.compile(r"used = ([\d.]+)M")
 
 
@@ -56,4 +57,11 @@ def read_memory() -> MemoryReading | None:
     return parse_reading(done.stdout)
 
 
-__all__ = ["MemoryReading", "parse_reading", "read_memory"]
+def agent_peak_mb() -> int:
+    """The most memory this process has held so far on a Mac, which counts it in bytes."""
+    import resource  # Windows has no such module.
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // _BYTES_PER_MB
+
+
+__all__ = ["MemoryReading", "agent_peak_mb", "parse_reading", "read_memory"]

@@ -40,6 +40,8 @@ still the right one; changing goals without a reason throws away work in progres
 - A building can be destroyed. The situation lists what is lost. The agent rebuilds it
   first when a goal needs it, so name the goal and not the repair. Drop goals that a loss
   made pointless. A damaged building is repaired by itself.
+- While 5 or more villagers are idle no new one is trained. Set an `allocation` that
+  gives them work instead of a higher `villagers` goal.
 - Population never exceeds $population_limit, villagers and army together. Each
   villager holds a slot an army unit could have, and a full population of villagers
   leaves no army. The agent grows to $worker_target villagers by itself and leaves the
@@ -50,11 +52,19 @@ still the right one; changing goals without a reason throws away work in progres
   of that line, the ones already trained included. Upgrades of one line are bought
   in order.
 - A castle costs $castle_cost. It shoots at enemies near it and is hard to destroy.
-  Several castles hold more ground and train more units.
+  Several castles hold more ground and train more units. A tower is the cheap way to
+  shoot at attackers. The agent puts both on the side of the base the attacks come from,
+  and builds a tower by itself on an attacked side that has neither.
 - An army is sent out only when it is strong enough for its target. An enemy that
   attacks took nothing from is left alone for some minutes; the situation says which.
+  An army that is away comes home by itself for a large attack on the base, and when
+  its fight is over.
+- An enemy whose town the minimap does not show cannot be attacked. The agent sends
+  scouts to look for it once it has 10 soldiers.
 - An enemy is defeated once its units and buildings are destroyed. Battering rams
   break buildings far faster than other units; mangonels and scorpions hit groups.
+  They are for attacks on a town: they do not defend the base, and the agent trains none
+  before it knows a town to attack. Ask for other soldiers first.
   Ships are hit only by units with a range, such as archers and skirmishers.
 - The situation says which players are out of the game. Set no `enemy` goal for them:
   the next target is one that still plays.

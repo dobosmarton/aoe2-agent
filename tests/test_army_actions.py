@@ -251,7 +251,7 @@ _Press = tuple[tuple[str, ...], str]
 @dataclass
 class _Keyboard:
     """Stands in for the keyboard: any building asked for is selected, and each
-    press is recorded."""
+    press is recorded. A press makes the HUD reading old, unless it reads the HUD again."""
 
     ledger: ex.ActionLedger
     # The economic press, counted from 0, that the game doesn't take.
@@ -270,6 +270,10 @@ class _Keyboard:
         if economic:
             self.economic.append(key)
             self.ledger.note_economic_input()
+        else:
+            self.ledger.note_input()
+        if action.get("rescan") is True:
+            self.ledger.hud_revision = self.ledger.input_revision
         return ex.ActionResult(True, "pressed")
 
 
@@ -290,6 +294,16 @@ def _keyboard(
 def _train_knights(ledger: ex.ActionLedger) -> ex.ActionResult:
     _stable_at(ledger, 100, 150, {"food": 46000, "gold": 7000})
     return asyncio.run(ex._handle_train_unit({"unit": "knight"}, "army"))
+
+
+def test_an_order_for_every_stable_still_presses_the_unit_key(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """Live on 2026-12-29 the key that selects every stable made the HUD reading old,
+    and each order for knights was refused."""
+    pressed = _keyboard(monkeypatch, ledger).economic
+    ledger.building_counts["stable"] = 2
+    assert (_train_knights(ledger).success, set(pressed)) == (True, {"w"})
 
 
 def test_one_order_presses_the_unit_key_once_per_unit(

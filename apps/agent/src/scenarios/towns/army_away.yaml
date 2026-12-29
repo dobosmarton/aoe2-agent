@@ -1,0 +1,28 @@
+name: army_away
+about: >-
+  2026-12-28, fourth game: the army stood in the yellow town while cyan burned the base.
+  Nobody called it home.
+minutes: 12
+town:
+  age: Imperial Age
+  bank: {food: [300, 900], wood: [500, 1500], gold: [100, 400], stone: [100, 400]}
+  workers: {food: 34, wood: 24, gold: 14}
+  idle: 0
+  soldiers: {knight: 45}
+  soldiers_at: yellow
+  buildings: {town_center: 1, house: 28, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 34
+  wild_food: 0
+  researched: [feudal_age, castle_age, imperial_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies:
+  - {color: yellow, size: [900, 1200], distance: [0.4, 0.55]}
+  - {color: cyan, soldiers: [20, 30]}
+events: [{minute: [1, 2], raid: {color: cyan, soldiers: [28, 36]}}]
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: minutes_to_order, of: defend_base, at_most: 5}
+  - {measure: villagers, at_least: 50}

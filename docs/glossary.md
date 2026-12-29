@@ -16,11 +16,14 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | capture_id | Increasing number of a native capture within one `GameSource`. Boxes and HUD readings each record the capture they came from. | [Perception](agent/perception.md) |
 | ChatWire | The protocol each LLM vendor adapter implements. It holds every vendor detail and no game logic. | [LLM providers](agent/llm-providers.md) |
 | class_agreement | The winning label's share of the tracker's confidence-weighted label vote. It is not a calibrated probability. | [Tracking](agent/tracking.md) |
+| Decision log | The file in `logs/states/` with each decision and everything it was made from. `just replay-decisions` asks the present code the same questions. | [Decision loops](agent/decision-loops.md#recorded-decisions) |
 | Deterministic fallback | `select_fallback`, the ordered preferences of the [older decider](agent/decision-loops.md#the-older-decider) for when TypeSafe advice times out, fails or is rejected. By default it is only logged, to compare the two deciders. | [Decision loops](agent/decision-loops.md#the-deterministic-fallback) |
 | EntitySnapshot | Immutable published entity: track ID, smoothed and raw label, class agreement, box and capture stamps. | [Perception](agent/perception.md) |
 | Feasible catalog | The `ActionSpec` entries in `apps/agent/src/policy/catalog.py`, filtered by `eligible()` against the current `PolicyState`. | [Decision loops](agent/decision-loops.md) |
 | Footprint | A building's ground in frame pixels, its edge in tiles scaled from the detected Town Center's width (4 tiles). Placement leaves out a spot whose footprint overlaps a building, tree or mine while free ground exists. | [Actions and execution](agent/actions-and-execution.md) |
 | FramePipe | Single-writer channel from the perception loop to the act and deliberate loops. It holds the latest `Perception` and wakes waiters on each publication. | [Perception](agent/perception.md) |
+| Guard post | The side of the base that attacks come from most and that has no castle or tower yet (`apps/agent/src/policy/frontline.py`). The next building that shoots goes there. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Hidden enemy | An enemy in the game whose town the minimap does not show. Scouts look for it in the unseen parts of the map. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
 | Input revision | Ledger counter bumped by every input. A choice is always made on a frame taken after the last input. | [Actions and execution](agent/actions-and-execution.md) |
 | Memory | A Markdown rule in `apps/agent/memories/NNN_title.md`, written after a game by `MemoryChain` and loaded into the executor's cached system prompt. | [Prompts and context](agent/prompts-and-context.md) |
 | Minimap reading | Each player's groups of colour on the minimap (`apps/agent/src/minimap.py`). It tells the agent where enemies are and how much of them is left. | [Perception](agent/perception.md) |
@@ -79,4 +82,6 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | score_valid | False when the ledger holds uncertain operations or the game profile is missing or unverified. | [Autoresearch](autoresearch/overview.md) |
 | Seq | Per-run sequence number the broker assigns to each event, giving a total order for replay and resume. | [Event broker](arena/event-broker.md) |
 | SSE | Server-sent events: one-way HTTP streaming that the dashboard uses to read run events. | [Web architecture](web/architecture.md) |
+| Town scenario | A YAML file in `apps/agent/src/scenarios/towns/`: how a simulated town starts, what happens to it, and what must hold at the end. | [Town simulator](arena/town-sim.md) |
+| Town simulator | The model of a town, its neighbours and their raids that the agent's real decision code plays (`apps/agent/src/town_sim/`). | [Town simulator](arena/town-sim.md) |
 | WorldState | The synthetic arena's game state dataclass in `packages/core/src/world_state.py`. | [World sim](arena/world-sim.md) |

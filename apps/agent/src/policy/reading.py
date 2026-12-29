@@ -14,7 +14,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .candidates import ActionCandidate, strong_enough
+from .candidates import ActionCandidate, search_due, strong_enough
 from .catalog import ELITE_UNIQUE_UNIT, UNIQUE_UNIT, age_reached
 
 if TYPE_CHECKING:
@@ -72,9 +72,12 @@ def army_reading_due(state: PolicyState) -> bool:
 
 
 def _has_order_for_army(state: PolicyState) -> bool:
-    """Whether idle soldiers would be sent somewhere: to defend, or to attack."""
+    """Whether idle soldiers would be sent somewhere: to defend, to attack, home from a
+    town they won, or out to look for an enemy."""
     if state.base_in_danger:
         return state.intruder is not None
+    if state.army_away or (search_due(state) and state.search_places):
+        return True
     return any(
         enemy.area > 0
         and enemy.color not in state.fruitless_targets

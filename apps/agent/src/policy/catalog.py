@@ -32,9 +32,12 @@ ActionKind = Literal[
     "defend",
     "gather",
     "scout",
+    "search",
     "repair",
     "finish",
     "siege",
+    "shelter",
+    "call_back",
     "handoff",
 ]
 # The kinds that buy something from the game, as the planner and each civilization see them.
@@ -126,9 +129,12 @@ _BUY_KEYS: Mapping[Resource, str] = MappingProxyType({"food": "c", "wood": "x", 
 DEFEND_BASE = "defend_base"
 GATHER_ARMY = "gather_army"
 SCOUT_DARK_AREA = "scout_dark_area"
+SEARCH_ENEMY = "search_enemy"
 REPAIR_BUILDING = "repair_building"
 FINISH_BUILDING = "finish_building"
 AIM_SIEGE = "aim_siege"
+SHELTER_VILLAGERS = "shelter_villagers"
+CALL_VILLAGERS_BACK = "call_villagers_back"
 
 
 def _upgrade(
@@ -217,6 +223,11 @@ def goto_keys(building: str) -> tuple[str, tuple[str, ...]] | None:
         return TOWN_CENTER_KEY, ()
     key = next((key for name, key in _GOTO_KEY_BY_BUILDING.items() if name == building), None)
     return None if key is None else (key, ("ctrl",))
+
+
+def buildings_with_a_key() -> tuple[ProductionBuilding, ...]:
+    """The buildings that `goto_keys` can select, without the Town Center."""
+    return tuple(_GOTO_KEY_BY_BUILDING)
 
 
 def attack_action(color: EnemyColor) -> str:
@@ -419,6 +430,18 @@ SPECS: tuple[ActionSpec, ...] = (
         key="c",
         counted=True,
         seconds=200,
+    ),
+    ActionSpec(
+        "build_tower",
+        "Build a watch tower on the side of the base the enemies come from: it fires on attackers.",
+        "build",
+        (("stone", 125), ("wood", 35)),
+        age="Feudal Age",
+        subject="tower",
+        menu="w",
+        key="f",
+        counted=True,
+        seconds=80,
     ),
     ActionSpec(
         "build_town_center",
@@ -1191,7 +1214,8 @@ SPECS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         DEFEND_BASE,
-        "Send every idle soldier to attack-move to the enemies moving near the base.",
+        "Send the soldiers that fight units to the enemies moving near the base: the idle "
+        "ones, or the whole army when a large raid comes while it is away.",
         "defend",
     ),
     ActionSpec(
@@ -1203,6 +1227,11 @@ SPECS: tuple[ActionSpec, ...] = (
         SCOUT_DARK_AREA,
         "Send one idle soldier to the nearest part of the map nobody has seen, to find a mine.",
         "scout",
+    ),
+    ActionSpec(
+        SEARCH_ENEMY,
+        "Send one idle soldier across a part of the map nobody has seen, to find an enemy's town.",
+        "search",
     ),
     ActionSpec(
         REPAIR_BUILDING,
@@ -1219,6 +1248,16 @@ SPECS: tuple[ActionSpec, ...] = (
         AIM_SIEGE,
         "Look at the enemy the army was sent to, and order a siege unit there to attack a building.",
         "siege",
+    ),
+    ActionSpec(
+        SHELTER_VILLAGERS,
+        "Ring the town bell: the last villagers hide inside buildings, and nobody works.",
+        "shelter",
+    ),
+    ActionSpec(
+        CALL_VILLAGERS_BACK,
+        "Send the villagers that hide inside buildings back to work.",
+        "call_back",
     ),
     ActionSpec(
         "tactical_handoff", "Ask the deliberate controller to use the existing army.", "handoff"

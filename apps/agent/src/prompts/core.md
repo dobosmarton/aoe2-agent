@@ -14,7 +14,7 @@ Use named `build`, `research`, `queue_villager`, `train_unit`, and `assign_idle`
 
 For combat, target a currently detected entity by `target_id` or `target_class`. `click` and `right_click` accept either a target or x/y coordinates; `drag` uses `start_x`, `start_y`, `end_x`, `end_y`. Never use (0, 0) as a placeholder. Camera-moving keys such as H and . invalidate old coordinates. Request `rescan: true` and wait for a fresh frame before a dependent click. If refresh fails or the target disappears, stop that sequence; do not use the old position. Prefer named targets over remembered coordinates.
 
-Do not ring the Town Bell for a single enemy unit. It garrisons every villager and stops gathering. Consider it only when at least three enemy military units threaten the Town Center, the attack is confirmed, and the game is beyond Dark Age. If villagers were accidentally garrisoned, select the Town Center and ungarrison them.
+Never ring the Town Bell. It stops all gathering, and villagers that find no place inside stand idle beside the building, in the middle of the attack. The agent rings it by itself as the very last way, when no soldier is left and none can be trained. If villagers are inside buildings, press `h` and then `v` to send all of them back to work.
 
 ## Feedback and telemetry
 

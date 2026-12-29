@@ -119,9 +119,16 @@ def test_failed_placements_try_each_side_of_the_base(
     assert len(places) == 4 and not places & {None, base}
 
 
-def test_a_drop_off_stays_at_its_resource(ledger: ex.ActionLedger, base: tuple[int, int]) -> None:
-    ledger.failures_in_a_row["build_lumber_camp"] = 5
+@pytest.mark.usefixtures("ledger", "base")
+def test_a_drop_off_stays_at_its_resource() -> None:
     assert ex._place_to_build("r", "q", None, "build_lumber_camp") is None
+
+
+def test_a_drop_off_without_a_free_place_looks_at_another_side_of_the_base(
+    ledger: ex.ActionLedger, base: tuple[int, int]
+) -> None:
+    ledger.failures_in_a_row["build_lumber_camp"] = 2
+    assert ex._place_to_build("r", "q", None, "build_lumber_camp") not in (None, base)
 
 
 @pytest.mark.usefixtures("base")
@@ -297,7 +304,7 @@ def _scout(
 ) -> tuple[ex.ActionResult, ArmyGame]:
     game = ArmyGame(idle_groups=idle_groups)
     play(monkeypatch, game)
-    ledger.base_watch.observe(_HOME.place, Surroundings(dark=(_DARK,)), ex._now())
+    ledger.base_watch.observe(_HOME, Surroundings(dark=(_DARK,)), ex._now())
     return asyncio.run(ex._handle_scout({}, "scout")), game
 
 
@@ -335,7 +342,7 @@ def _posture_after(ledger: ex.ActionLedger, clock: list[float]) -> str:
         clock[0] += 1.0
         place = (raider.place[0] + 0.02 * (clock[0] % 2), raider.place[1])
         near = Surroundings(enemies=(replace(raider, place=place),))
-        ledger.base_watch.observe(_HOME.place, near, clock[0])
+        ledger.base_watch.observe(_HOME, near, clock[0])
     return ledger.base_watch.posture.posture
 
 
@@ -380,12 +387,12 @@ def test_a_mine_where_villagers_find_nothing_is_forgotten(
     known = []
     for _ in range(4):
         clock[0] += 25.0
-        ledger.base_watch.observe(_HOME.place, Surroundings(mines=(gold,)), clock[0])
+        ledger.base_watch.observe(_HOME, Surroundings(mines=(gold,)), clock[0])
     known.append(_mine_known(ledger))
     for _ in range(2):
         clock[0] += 25.0
         ex._note_look(_MINE, None)
-        ledger.base_watch.observe(_HOME.place, Surroundings(mines=(gold,)), clock[0])
+        ledger.base_watch.observe(_HOME, Surroundings(mines=(gold,)), clock[0])
     known.append(_mine_known(ledger))
     assert known == [True, False]
 

@@ -22,6 +22,8 @@ _KEPT_WHEN_SOLD = 300
 # More than this of a resource, with nothing saved for it, is a stock nobody uses. Each
 # trade lowers the price of the next, so less of it is kept for when the mines end.
 _UNUSED_STOCK = 1000
+# With less than this part of its villagers, a resource has almost no income.
+_HARDLY_ANYBODY = 0.25
 
 
 def income_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
@@ -33,7 +35,7 @@ def income_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
     gathering = _gathering_ways(kind, state)
     if not _source_ends(kind, state):
         return gathering
-    if any(_open(way, state) for way in gathering):
+    if _gatherable_now(kind, state):
         return (*gathering, SCOUT_DARK_AREA)
     return (*gathering, SCOUT_DARK_AREA, *_trades_for(kind, state))
 
@@ -44,7 +46,12 @@ def quick_income_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
 
 
 def _gathering_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
-    return (f"assign_{kind}", f"reassign_to_{kind}", *new_sources(kind, state))
+    return (*_sending_ways(kind), *new_sources(kind, state))
+
+
+def _sending_ways(kind: Resource) -> tuple[str, ...]:
+    """The orders that send a villager to a known source of `kind`."""
+    return (f"assign_{kind}", f"reassign_to_{kind}")
 
 
 def new_sources(kind: Resource, state: PolicyState) -> tuple[str, ...]:
@@ -64,6 +71,18 @@ def _source_ends(kind: Resource, state: PolicyState) -> bool:
         return False
     failing = state.resting_actions.intersection(_gathering_ways(kind, state))
     return bool(failing) or not lasting_mine_known(kind, state)
+
+
+def _gatherable_now(kind: Resource, state: PolicyState) -> bool:
+    """Whether somebody can be sent to gather `kind`, or a new place for it can be built.
+
+    Every order to send one goes to the same sources: if one of them keeps failing, the
+    others only look possible.
+    """
+    sending = _sending_ways(kind)
+    unreachable = not state.resting_actions.isdisjoint(sending)
+    ways = new_sources(kind, state) if unreachable else _gathering_ways(kind, state)
+    return any(_open(way, state) for way in ways)
 
 
 def _open(way: str, state: PolicyState) -> bool:
@@ -87,12 +106,50 @@ def _trades_for(kind: Resource, state: PolicyState) -> tuple[str, ...]:
 def surplus_trades(state: PolicyState) -> tuple[str, ...]:
     """Trades of a stock nobody uses for the resource the bank has least of."""
     scarce = min(RESOURCE_KINDS, key=state.spare)
-    if state.spare(scarce) >= _KEPT_WHEN_SOLD:
+    return _unused_stock_for(scarce, state) if state.spare(scarce) < _KEPT_WHEN_SOLD else ()
+
+
+def relief_ways(state: PolicyState) -> tuple[str, ...]:
+    """The ways to a resource that is almost gone and that hardly anybody gathers: villagers
+    if they can be sent, else a search for a new source and a trade of a stock nobody uses.
+
+    A goal that has a way without it never asks for it. On 2026-12-28 soldiers that cost
+    food alone hid that the gold was gone, beside 9,000 wood.
+    """
+    kind = min(_running_dry(state), key=state.spare, default=None)
+    if kind is None:
         return ()
+    if _gatherable_now(kind, state):
+        return _gathering_ways(kind, state)
+    return (*_searches_for(kind), *_unused_stock_for(kind, state))
+
+
+def _searches_for(kind: Resource) -> tuple[str, ...]:
+    """The search for a new source of `kind`: only a mine can lie where nobody was yet."""
+    return (SCOUT_DARK_AREA,) if kind in MINE_KINDS else ()
+
+
+def _running_dry(state: PolicyState) -> list[ResourceKind]:
+    allocation = state.allocation or seeded(state.age)
+    staffed = sum(state.villager_jobs.get(kind, 0) for kind in RESOURCE_KINDS)
+
+    def hardly_gathered(kind: ResourceKind) -> bool:
+        wanted = allocation.share(kind) * staffed
+        return state.villager_jobs.get(kind, 0) < wanted * _HARDLY_ANYBODY
+
+    return [
+        kind
+        for kind in gatherable_kinds(state.age)
+        if state.spare(kind) < _KEPT_WHEN_SOLD and hardly_gathered(kind)
+    ]
+
+
+def _unused_stock_for(kind: Resource, state: PolicyState) -> tuple[str, ...]:
+    """The trades that bring `kind`, paid with a stock nobody uses."""
     paid_with: dict[str, Resource] = {
-        trade: BY_ID[trade].cost[0][0] for trade in _trades_for(scarce, state)
+        trade: BY_ID[trade].cost[0][0] for trade in _trades_for(kind, state)
     }
-    return tuple(trade for trade, kind in paid_with.items() if state.spare(kind) >= _UNUSED_STOCK)
+    return tuple(trade for trade, paid in paid_with.items() if state.spare(paid) >= _UNUSED_STOCK)
 
 
 def drop_offs(state: PolicyState) -> tuple[str, ...]:
@@ -151,6 +208,7 @@ __all__ = [
     "income_ways",
     "new_sources",
     "quick_income_ways",
+    "relief_ways",
     "searches",
     "seconds_to_afford",
     "surplus_trades",

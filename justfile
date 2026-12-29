@@ -93,6 +93,14 @@ eval-all:
 game-report *LOGS:
     uv run --package gameplay-agent python -m gameplay_agent.game_report {{LOGS}}
 
+# Ask the present code for the decisions of a recorded game, and show what changed.
+replay-decisions *ARGS:
+    uv run --package gameplay-agent python -m gameplay_agent.decision_replay {{ARGS}}
+
+# Play the agent's decisions in simulated towns, 20 random starts for each scenario.
+town-sim *ARGS:
+    uv run --package gameplay-agent python -m gameplay_agent.town_sim.run {{ARGS}}
+
 # ── Experiments (ledger: experiments/results.tsv) ──────────────────────────
 #
 # Every behavior-affecting change needs at least one recorded game before it

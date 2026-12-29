@@ -85,6 +85,9 @@ class PostureTracker:
     intruder: PlayerGroup | None = None
     # The minimap pixels all of them cover.
     near_area: int = 0
+    # Every group of them, and the enemy squares anywhere that stay in one place.
+    raiders: tuple[PlayerGroup, ...] = ()
+    buildings: tuple[PlayerGroup, ...] = ()
     _squares: tuple[_Square, ...] = ()
     _trend: _Trend | None = None
     _harmed_at: float = -math.inf
@@ -102,6 +105,8 @@ class PostureTracker:
         near = _within(base, moving, _THREAT_DISTANCE)
         self.intruder = max(near, key=lambda group: group.area, default=None)
         self.near_area = _total_area(near)
+        self.raiders = tuple(near)
+        self.buildings = tuple(group for group in enemies if group not in moving)
         harmed = at - self._harmed_at <= _HARM_SECONDS
         shown = _shown_with_harm(near) if harmed else _shown(base, moving)
         self._trend = self._trend_with(shown, at)

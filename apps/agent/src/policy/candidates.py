@@ -24,13 +24,23 @@ from .catalog import (
     ActionSpec,
     age_reached,
 )
+from .shelter import LONGEST_SHELTER_SECONDS, SECONDS_BETWEEN_BELLS
 from .sites import MINE_REACH
-from .traits import DEFENSIVE_BUILDINGS, NEEDS_TARGET, SOLDIERS, TRAIN_WORKER, WORKER_HOME
+from .traits import (
+    DEFENSIVE_BUILDINGS,
+    NEEDS_TARGET,
+    ONLY_DEFENSIVE,
+    PLACES_INSIDE,
+    ROOM_FOR_ALL,
+    SOLDIERS,
+    TRAIN_WORKER,
+    WORKER_HOME,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
-    from ..players import EnemyColor, EnemySighting, MineKind
+    from ..players import DarkPlace, EnemyColor, EnemySighting, MineKind
     from .catalog import ActionKind
     from .sites import KnownMine
     from .state import PolicyState
@@ -73,6 +83,10 @@ _LARGEST_ATTACK = 40
 _ATTACK_FOCUS_SECONDS = 240.0
 # Soldiers trained since the army was last ordered, before they are sent to join it.
 _SOLDIERS_TO_GATHER = 5
+# With this many soldiers left, wherever they are, villagers aren't on their own.
+_SOLDIERS_THAT_DEFEND = 5
+# With this many soldiers one of them can look for an enemy's town.
+_SOLDIERS_TO_SEARCH = 10
 _MINING_CAMP = "mining_camp"
 _LUMBER_CAMP = "lumber_camp"
 _MILL = "mill"
@@ -83,6 +97,13 @@ _UNPROVEN_SIEGE = 2
 # How long the soldiers get at the enemies near the base before they are sent there
 # again. In no danger, the army has other work meanwhile.
 _DEFENCE_SECONDS = 90.0
+# An army on its way home gets its order again after this long, as the enemies move on.
+_RECALL_SECONDS = 30.0
+# With this many villagers without work no new one is trained: on 2026-12-28 the agent
+# trained villagers while up to 46 stood idle.
+_IDLE_BEFORE_TRAINING = 5
+# This many get work with one order, where the source has room for them.
+_CROWD = 6
 
 BlockKind: TypeAlias = Literal[
     "unavailable",  # the civilization lacks it, or it was bought
@@ -211,13 +232,20 @@ def _kind_block(spec: ActionSpec, state: PolicyState) -> Block | None:
         case "gather":
             return _gather_block(state)
         case "scout":
-            return _scout_block(state)
+            return _scout_block(state.dark_places, state)
+        case "search":
+            due = search_due(state)
+            return _scout_block(state.search_places, state) if due else Block("not_due")
         case "repair":
             return Block("not_due") if state.base_in_danger or state.repair is None else None
         case "finish":
             return Block("not_due") if state.base_in_danger or not state.unfinished else None
         case "siege":
-            return Block("not_due") if state.base_in_danger or not state.siege_to_aim else None
+            return _siege_block(state)
+        case "shelter":
+            return _shelter_block(state)
+        case "call_back":
+            return _call_back_block(state)
         case "handoff":
             return None if state.own_army_present else Block("target")
         case "wait" | "trade":
@@ -314,6 +342,8 @@ def wanted_count(spec: ActionSpec, state: PolicyState) -> int:
     """How many of a counted building to have: one, and one more for each time what
     stands is too little for the workers or the bank."""
     standing = state.count_of(spec.subject)
+    if spec.subject in ONLY_DEFENSIVE:
+        return standing + (state.guard_post is not None and standing < _MOST_OF_A_KIND)
     if standing == 0:
         return 1
     if spec.subject == _LUMBER_CAMP:
@@ -388,9 +418,14 @@ def _training_block(spec: ActionSpec, state: PolicyState) -> Block | None:
     bought = state.units_bought.get(spec.subject, 0)
     if spec.subject in NEEDS_TARGET and not state.siege_aimed and bought >= _UNPROVEN_SIEGE:
         return Block("enough")
-    if spec.id == TRAIN_WORKER and state.pending_villagers >= _villager_queue(state):
-        return Block("pending")
-    return None
+    return _worker_block(state) if spec.id == TRAIN_WORKER else None
+
+
+def _worker_block(state: PolicyState) -> Block | None:
+    """What keeps the next villager back: those without work, or enough on order."""
+    if state.idle_present and (state.idle_count or 0) >= _IDLE_BEFORE_TRAINING:
+        return Block("enough")
+    return Block("pending") if state.pending_villagers >= _villager_queue(state) else None
 
 
 def workers_lost(state: PolicyState) -> bool:
@@ -427,7 +462,9 @@ def _largest_batch(spec: ActionSpec, state: PolicyState, affordable: int) -> int
     if spec.id == TRAIN_WORKER:
         return min(_villager_queue(state) - state.pending_villagers, TRAINING_BATCH_LIMIT)
     from_the_bank = affordable // _ORDERS_A_LARGE_BANK_PAYS
-    return min(max(from_the_bank, TRAINING_BATCH_LIMIT), LARGE_TRAINING_BATCH)
+    # The game spreads an order over all the buildings of the kind.
+    producers = max(state.count_of(spec.producer), 1)
+    return min(max(from_the_bank, TRAINING_BATCH_LIMIT), LARGE_TRAINING_BATCH * producers)
 
 
 def _assignment_block(kind: ResourceKind, state: PolicyState) -> Block | None:
@@ -438,6 +475,23 @@ def _assignment_block(kind: ResourceKind, state: PolicyState) -> Block | None:
     if kind not in gatherable_kinds(state.age) or not source_known(kind, state):
         return Block("source", kind)
     return None if state.idle_present else Block("worker")
+
+
+def crowd_waits(state: PolicyState) -> bool:
+    """Whether so many villagers are idle that one order has to give work to all of them:
+    one after another, 40 of them waited for 10 minutes on 2026-12-28."""
+    return bool(state.idle_present) and (state.idle_count or 0) >= _CROWD
+
+
+def takes_crowd(kind: ResourceKind, state: PolicyState) -> bool:
+    """Whether the sources of `kind` have room for most of the idle villagers at once."""
+    if kind in ROOM_FOR_ALL:
+        return source_known(kind, state)
+    if kind not in MINE_KINDS:
+        return False
+    camps = sum(mine.has_camp and mine.safe for mine in state.mines if mine.kind == kind)
+    room = camps * _WORKERS_PER_CAMP - state.villager_jobs.get(kind, 0)
+    return room * 2 >= (state.idle_count or 0)
 
 
 def source_known(kind: ResourceKind, state: PolicyState) -> bool:
@@ -471,7 +525,7 @@ def _attack_block(color: str, state: PolicyState) -> Block | None:
         or not state.military
         or army_busy
         or color in state.fruitless_targets
-        or state.largest_group(color) is None
+        or state.town_of(color) is None
     ):
         return Block("target")
     if _fights_another(color, state):
@@ -486,7 +540,7 @@ def _fights_another(color: str, state: PolicyState) -> bool:
         order is not None
         and order.color != color
         and order.color not in state.fruitless_targets
-        and state.largest_group(order.color) is not None
+        and state.town_of(order.color) is not None
         and order.seconds_ago(state.captured_at) < _ATTACK_FOCUS_SECONDS
     )
 
@@ -510,28 +564,71 @@ def strong_enough(color: EnemyColor, state: PolicyState) -> bool:
 
 def _defence_block(state: PolicyState) -> Block | None:
     """What keeps the army from the enemies near the base: none move there, no soldier may
-    be free, or a large army was sent there a moment ago."""
-    army_busy = state.army is not None and not state.army.idle
-    if not state.military or army_busy or state.intruder is None:
+    be free, or a large army was sent there a moment ago. An army that has to come home
+    is called whatever it does."""
+    if not state.military or state.intruder is None:
+        return Block("target")
+    if state.recall_due:
+        called_lately = state.seconds_since_defence < _RECALL_SECONDS
+        return Block("not_due") if called_lately else None
+    if state.army is not None and not state.army.idle:
         return Block("target")
     sent_lately = state.seconds_since_defence < _DEFENCE_SECONDS
     return Block("not_due") if sent_lately and not state.base_in_danger else None
 
 
 def _gather_block(state: PolicyState) -> Block | None:
-    """What keeps the soldiers from gathering: an attack on the base, too few new ones, or
-    no place to gather at."""
-    if state.base_in_danger or state.new_soldiers < _SOLDIERS_TO_GATHER:
+    """What keeps the soldiers from gathering: an attack on the base, too few new ones and
+    no army that rests far away, or no place to gather at."""
+    enough_to_gather = state.new_soldiers >= _SOLDIERS_TO_GATHER or state.army_rests_away
+    if state.base_in_danger or not enough_to_gather:
         return Block("not_due")
     return Block("target") if meeting_point(state.minimap_groups) is None else None
 
 
-def _scout_block(state: PolicyState) -> Block | None:
-    """What keeps a scout at home: an attack on the base, no place to look at, or no
-    soldier but the last one."""
-    if state.base_in_danger or not state.dark_places:
+def _siege_block(state: PolicyState) -> Block | None:
+    """What keeps a siege unit from its order: an attack on the base, none that waits for
+    one, or an enemy whose buildings don't show where the army was sent."""
+    order = state.last_attack
+    if state.base_in_danger or not state.siege_to_aim or order is None:
         return Block("not_due")
-    return None if (state.military or 0) > 1 else Block("target")
+    return Block("target") if state.town_of(order.color) is None else None
+
+
+def _shelter_block(state: PolicyState) -> Block | None:
+    """What speaks against the town bell: villagers that don't die, soldiers that can
+    defend them, a bell not long ago, or more villagers than find a place inside."""
+    if not state.base_in_danger or not state.villagers_dying:
+        return Block("not_due")
+    if state.villagers_inside or state.seconds_since_bell < SECONDS_BETWEEN_BELLS:
+        return Block("not_due")
+    if state.military is None or state.villagers is None:
+        return Block("unread")
+    if state.military >= _SOLDIERS_THAT_DEFEND:
+        return Block("enough")
+    places = sum(state.count_of(name) * each for name, each in PLACES_INSIDE.items())
+    return Block("room") if state.villagers > places else None
+
+
+def _call_back_block(state: PolicyState) -> Block | None:
+    """What keeps the villagers inside: the attack, but not for long."""
+    hides = state.posture == "attack" and state.seconds_since_bell < LONGEST_SHELTER_SECONDS
+    return Block("not_due") if hides or not state.villagers_inside else None
+
+
+def _scout_block(places: Sequence[DarkPlace], state: PolicyState) -> Block | None:
+    """What keeps a scout at home: an attack on the base, none of the `places` to look at,
+    no soldier but the last one, or none that is known to be free."""
+    if state.base_in_danger or not places:
+        return Block("not_due")
+    all_busy = state.army is not None and not state.army.idle and state.new_soldiers <= 0
+    return Block("target") if all_busy or (state.military or 0) <= 1 else None
+
+
+def search_due(state: PolicyState) -> bool:
+    """Whether to look for an enemy's town: one is hidden, and there are soldiers enough
+    that the army can soon use what a scout finds."""
+    return state.hidden_enemy and (state.military or 0) >= _SOLDIERS_TO_SEARCH
 
 
 def _attack_texts(color: EnemyColor, state: PolicyState) -> tuple[str, ...]:
@@ -591,9 +688,12 @@ _PLAIN_ORDERS: Mapping[ActionKind, str] = MappingProxyType(
         "defend": "defend_base",
         "gather": "gather_army",
         "scout": "scout",
+        "search": "search_enemy",
         "repair": "repair",
         "finish": "finish_building",
         "siege": "aim_siege",
+        "shelter": "shelter_villagers",
+        "call_back": "call_villagers_back",
     }
 )
 
@@ -631,7 +731,14 @@ def _order_for(spec: ActionSpec, state: PolicyState) -> dict[str, object] | None
         case "train":
             return {"type": "train_unit", "unit": spec.subject, "intent": spec.id}
         case "assign":
-            return {"type": "assign_idle", "resource": spec.subject, "intent": spec.id}
+            kind = cast("ResourceKind", spec.subject)
+            crowd = crowd_waits(state) and takes_crowd(kind, state)
+            return {
+                "type": "assign_idle",
+                "resource": kind,
+                "villagers": "all" if crowd else "one",
+                "intent": spec.id,
+            }
         case "reassign":
             source = _due_source(spec, state)
             return {
@@ -708,6 +815,7 @@ __all__ = [
     "CandidateId",
     "blocked_by",
     "candidate_by_id",
+    "crowd_waits",
     "eligible",
     "feasible_candidates",
     "find_candidate",
@@ -716,8 +824,10 @@ __all__ = [
     "mine_for_camp",
     "mine_to_work",
     "new_mine",
+    "search_due",
     "source_known",
     "strong_enough",
+    "takes_crowd",
     "training_batch",
     "wanted_count",
     "workers_lost",

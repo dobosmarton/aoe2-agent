@@ -1,0 +1,320 @@
+"""The simulated town plays by its rules, and its scenarios notice when a rule of the
+agent is gone."""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from dataclasses import replace
+from random import Random
+from typing import TYPE_CHECKING
+
+import pytest
+from gameplay_agent import executor as ex
+from gameplay_agent.decision_log import DecisionLog, read_decisions
+from gameplay_agent.decision_replay import replay
+from gameplay_agent.policy import candidates, needs
+from gameplay_agent.policy.candidates import Block
+from gameplay_agent.policy.state import PolicyState
+from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
+from gameplay_agent.town_sim.hands import Hands
+from gameplay_agent.town_sim.measures import Judged, judge, measure
+from gameplay_agent.town_sim.play import play
+from gameplay_agent.town_sim.run import SCENARIOS, Outcome, Verdict, main, silence_logs
+from gameplay_agent.town_sim.scenario import Check, Scenario, load_scenario
+from gameplay_agent.town_sim.timeline import timeline
+from gameplay_agent.town_sim.town import MineState, OwnTown
+from gameplay_agent.town_sim.war import Squad
+from gameplay_agent.town_sim.world import World, world_of
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+_FILES = sorted(SCENARIOS.glob("*.yaml"))
+_SEEDS = (1, 2, 3)
+# A run without a rule can still end well by chance, so a rule is judged by more of them.
+_SEEDS_OF_A_RULE = range(1, 7)
+_GOOD_RUNS_WITH_A_RULE = 5
+_BASE = (0.35, 0.5)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _quiet() -> None:
+    silence_logs()
+
+
+def _scenario(name: str, **changes: object) -> Scenario:
+    return load_scenario(SCENARIOS / f"{name}.yaml").model_copy(update=changes)
+
+
+def _town(**changes: object) -> OwnTown:
+    bank = dict.fromkeys(("food", "wood", "gold", "stone"), 500.0)
+    values: dict[str, object] = {
+        "place": _BASE,
+        "age": "Castle Age",
+        "bank": bank,
+        "mines": [MineState("gold", (0.45, 0.5), 5000, camp=True)],
+        "wild_food": 0.0,
+        "idle": 10,
+    }
+    town = OwnTown(**{**values, **changes})
+    town.add("town_center")
+    return town
+
+
+def _world(**changes: object) -> World:
+    return World(town=_town(**changes), neighbours=[], rng=Random(1))
+
+
+def _good_runs(scenario: Scenario) -> int:
+    runs = (judge(play(scenario, seed, ByNeed())) for seed in _SEEDS_OF_A_RULE)
+    return sum(all(each.holds for each in judged) for judged in runs)
+
+
+# ── The scenarios ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("path", _FILES, ids=lambda path: path.stem)
+def test_a_scenario_is_named_after_its_file(path: Path) -> None:
+    assert load_scenario(path).name == path.stem
+
+
+@pytest.mark.parametrize("path", _FILES, ids=lambda path: path.stem)
+def test_a_scenario_says_what_it_guards_against_and_checks_it(path: Path) -> None:
+    scenario = load_scenario(path)
+    assert scenario.about and scenario.checks
+
+
+# ── A run ─────────────────────────────────────────────────────────────────
+
+
+def test_the_same_seed_gives_the_same_run() -> None:
+    scenario = _scenario("opening", minutes=10)
+    first, second = (play(scenario, 4, ByNeed()) for _ in range(2))
+    assert first.orders == second.orders
+
+
+def test_another_seed_gives_another_run() -> None:
+    scenario = _scenario("opening", minutes=10)
+    first, second = (play(scenario, seed, ByNeed()) for seed in (4, 5))
+    assert first.orders != second.orders
+
+
+def test_a_recorded_run_replays_without_a_change(tmp_path: Path) -> None:
+    log = DecisionLog(tmp_path / "states.jsonl")
+    played = play(_scenario("raid_with_full_bank", minutes=6), 1, ByNeed(), log)
+    log.close()
+    again = list(replay(read_decisions(tmp_path / "states.jsonl")))
+    assert len(again) >= len(played.orders)
+    assert not [each for each in again if each.changed]
+
+
+def test_a_run_gives_the_clock_back() -> None:
+    play(_scenario("opening", minutes=1), 1, ByNeed())
+    assert ex._now() == pytest.approx(time.monotonic(), abs=1.0)
+
+
+def test_the_timeline_shows_what_the_enemies_did() -> None:
+    played = play(_scenario("raid_with_full_bank", minutes=6), 1, ByNeed())
+    assert any("* raid cyan" in line for line in timeline(played))
+
+
+# ── The scenarios find a rule that is gone ────────────────────────────────
+
+
+def _never_recall(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(PolicyState, "recall_due", property(lambda _state: False))
+
+
+def _never_gather(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(candidates, "_gather_block", lambda _state: Block("not_due"))
+
+
+def _ignore_crowds(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(needs, "crowd_waits", lambda _state: False)
+    patch.setattr(candidates, "crowd_waits", lambda _state: False)
+
+
+def _trade_only_when_idle(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(needs, "relief_ways", lambda _state: ())
+
+
+def _let_the_army_rest(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(PolicyState, "army_rests_away", property(lambda _state: False))
+
+
+def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(needs, "_workers_come_first", lambda _state: False)
+
+
+@pytest.mark.parametrize(
+    ("name", "break_rule"),
+    [
+        ("army_away", _never_recall),
+        ("army_in_a_won_town", _never_gather),
+        ("army_in_a_won_town", _let_the_army_rest),
+        ("no_gold_left", _trade_only_when_idle),
+        ("many_idle", _ignore_crowds),
+        ("villagers_killed", _ignore_lost_workers),
+    ],
+)
+def test_a_scenario_fails_without_the_rule_it_guards(
+    monkeypatch: pytest.MonkeyPatch, name: str, break_rule: Callable[[pytest.MonkeyPatch], None]
+) -> None:
+    scenario = _scenario(name)
+    with_rule = _good_runs(scenario)
+    break_rule(monkeypatch)
+    assert with_rule >= _GOOD_RUNS_WITH_A_RULE > _good_runs(scenario)
+
+
+@pytest.mark.parametrize("name", ["army_away", "no_gold_left", "two_castles", "unseen_enemy"])
+def test_the_older_decider_fails_where_it_lost_games(name: str) -> None:
+    outcomes = [judge(play(_scenario(name), seed, ByLadder())) for seed in _SEEDS]
+    assert not any(all(each.holds for each in judged) for judged in outcomes)
+
+
+# ── The town ──────────────────────────────────────────────────────────────
+
+
+def test_miners_stand_idle_once_their_mine_is_empty() -> None:
+    town = _town(mines=[MineState("gold", (0.45, 0.5), 3, camp=True)], idle=5)
+    while town.send_idle("gold"):
+        pass
+    town.gather(30)
+    assert (town.workers["gold"], town.idle) == (0, 5)
+
+
+def test_gold_comes_slowly_without_a_mining_camp() -> None:
+    near, far = _town(), _town(mines=[MineState("gold", (0.45, 0.5), 5000)])
+    for town in (near, far):
+        town.send_idle("gold")
+        town.gather(60)
+    assert far.gathered["gold"] < near.gathered["gold"]
+
+
+def test_nothing_is_paid_from_a_bank_that_holds_too_little() -> None:
+    town = _town()
+    assert (town.pay({"wood": 100, "gold": 900}), town.bank["wood"]) == (False, 500)
+
+
+def test_a_building_stands_when_its_work_is_done() -> None:
+    town = _town()
+    town.found("stable", 50)
+    town.construct(10)
+    before = town.count("stable")
+    town.construct(60)
+    assert (before, town.count("stable")) == (0, 1)
+
+
+def test_two_buildings_of_a_kind_share_the_work() -> None:
+    town = _town()
+    first, second = town.add("stable"), town.add("stable")
+    for _ in range(4):
+        town.enqueue("knight", "stable", 30)
+    assert (len(first.queue), len(second.queue)) == (2, 2)
+
+
+# ── The world ─────────────────────────────────────────────────────────────
+
+
+def test_raiders_kill_villagers_and_burn_buildings() -> None:
+    world = _world()
+    world.town.add("house")
+    world.raiders.append(Squad("red", Counter({"soldier": 30}), _BASE))
+    for _ in range(120):
+        world.pass_time(1)
+    assert {"villager_died", "lost"} <= {each.kind for each in world.happened}
+
+
+def test_a_lost_camp_leaves_its_miners_idle() -> None:
+    world = _world()
+    camp = world.town.add("mining_camp")
+    camp.mine = world.town.mines[0]
+    world.town.send_idle("gold")
+    world.lose(camp)
+    assert (world.town.workers["gold"], world.town.mines[0].camp) == (0, False)
+
+
+def test_soldiers_find_what_was_hidden() -> None:
+    scenario = _scenario("unseen_enemy")
+    world = world_of(scenario, 1)
+    green = world.neighbour("green")
+    world.army.append(Squad("blue", Counter({"knight": 1}), green.place))
+    world.pass_time(1)
+    assert not green.hidden
+
+
+def test_an_enemy_that_was_out_at_the_start_is_no_target() -> None:
+    world = world_of(_scenario("army_in_a_won_town"), 1)
+    assert "yellow" in world.beaten
+
+
+def test_hands_refuse_an_order_they_do_not_know() -> None:
+    hands = Hands(_world(), ex.ActionLedger(), 1.0, time.monotonic)
+    with pytest.raises(ValueError, match="no hands"):
+        hands.carry_out({"type": "dance"}, PolicyState())
+
+
+# ── The verdict ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("value", "holds"), [(1.9, False), (2.0, True), (4.0, True), (4.1, False)])
+def test_a_check_has_a_lower_and_an_upper_limit(value: float, holds: bool) -> None:
+    assert Check(measure="standing", of="castle", at_least=2, at_most=4).holds(value) is holds
+
+
+def _verdict(*values: float) -> Verdict:
+    check = Check(measure="villagers", at_least=50)
+    scenario = Scenario(name="probe", about="-", minutes=1, checks=(check,), pass_share=0.75)
+    outcomes = tuple(
+        Outcome("probe", seed, (Judged(check, value),)) for seed, value in enumerate(values, 1)
+    )
+    return Verdict(scenario, outcomes)
+
+
+def test_a_scenario_passes_with_enough_good_runs() -> None:
+    assert _verdict(60, 60, 60, 40).passed
+
+
+def test_a_failed_check_names_its_seeds() -> None:
+    assert _verdict(60, 40, 60, 40).lines()[1].endswith("not in seeds 2, 4")
+
+
+@pytest.mark.parametrize(
+    ("bank", "minutes"),
+    [({"gold": 10, "wood": 5000}, 2.0), ({"gold": 10, "wood": 900}, 0.0), ({"gold": 500}, 0.0)],
+    ids=["short", "nothing to sell", "enough"],
+)
+def test_a_town_is_short_of_what_a_large_stock_could_buy(
+    bank: dict[str, float], minutes: float
+) -> None:
+    played = play(_scenario("opening", minutes=1), 1, ByNeed())
+    empty = {"food": 0, "wood": 0, "gold": 0, "stone": 0}
+    first = replace(played.samples[0], second=0, bank={**empty, **bank})
+    samples = (first, replace(first, second=120))
+    assert measure(replace(played, samples=samples), "minutes_short", "gold") == minutes
+
+
+def test_a_missing_building_counts_from_when_it_was_lost() -> None:
+    played = play(_scenario("lost_building"), 1, ByNeed())
+    assert 0 < measure(played, "minutes_missing", "stable") < 5
+
+
+@pytest.mark.parametrize(("villagers", "code"), [(60, 0), (40, 1)])
+def test_the_command_fails_with_a_scenario(
+    monkeypatch: pytest.MonkeyPatch, villagers: float, code: int
+) -> None:
+    verdict = _verdict(villagers)
+    monkeypatch.setattr("gameplay_agent.town_sim.run.run_all", lambda *_: [verdict])
+    monkeypatch.setattr("sys.argv", ["town-sim", "opening"])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert stopped.value.code == code
+
+
+def test_the_command_refuses_a_scenario_it_does_not_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["town-sim", "nowhere"])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert stopped.value.code == 2

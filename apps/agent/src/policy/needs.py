@@ -18,17 +18,27 @@ from ..players import enemy_named
 from .aims import read_aims
 from .allocation import gatherable_kinds, is_famine, misplaced_share, seeded
 from .army import building_goal, unit_goal
-from .candidates import housing_needed, source_known, workers_lost
+from .candidates import (
+    blocked_by,
+    crowd_waits,
+    housing_needed,
+    source_known,
+    takes_crowd,
+    workers_lost,
+)
 from .catalog import (
     AGE_UPS,
     AIM_SIEGE,
     BUILDINGS,
     BY_ID,
+    CALL_VILLAGERS_BACK,
     DEFEND_BASE,
     FINISH_BUILDING,
     GATHER_ARMY,
     REPAIR_BUILDING,
     RESEARCH,
+    SEARCH_ENEMY,
+    SHELTER_VILLAGERS,
     attack_action,
 )
 from .forces import army_short_of, attacks_possible, defenders, soldiers, upgrade_values
@@ -36,6 +46,7 @@ from .income import (
     drop_offs,
     income_ways,
     new_sources,
+    relief_ways,
     searches,
     surplus_trades,
     trading_places,
@@ -66,6 +77,8 @@ _LARGE_STOCK = 2000
 # a class counts; a goal's own weight is its priority.
 _WORKER_HOME_WEIGHT = 1.0
 _SAFE_BASE_WEIGHT = 0.9
+_SHELTER_WEIGHT = 0.9
+_BACK_TO_WORK_WEIGHT = 1.0
 _FAMINE_WEIGHT = 0.8
 
 _NO_ROOM_WEIGHT = 0.9
@@ -76,6 +89,7 @@ _FIRST_WORKERS_WEIGHT = 0.5
 # Added when all the villagers there once were are gone, and a part of it for a part of them.
 _LOST_WORKERS_WEIGHT = 0.5
 _UNFINISHED_WEIGHT = 0.7
+_RELIEF_WEIGHT = 0.8
 # The less life a damaged building has left, the more its repair matters: from 0.55 for
 # one just worth it, to 1.
 _LIFE_WEIGHT = 0.5
@@ -91,6 +105,7 @@ _AGE_IMPORTANCE = 0.5
 _ATTACK_WEIGHT = 0.6
 _SIEGE_WEIGHT = 0.8
 _TRADING_PLACE_WEIGHT = 0.6
+_IDLE_ARMY_WEIGHT = 0.9
 _DANGER_ARMY_WEIGHT = 0.9
 
 _NO_WORKER_COMING_WEIGHT = 0.9
@@ -104,6 +119,8 @@ _PEACE_ARMY_WEIGHT = 0.4
 _GATHER_WEIGHT = 0.65
 _SEARCH_WEIGHT = 0.65
 _LOOK_WEIGHT = 0.65
+_ENEMY_SEARCH_WEIGHT = 0.8
+_GUARD_WEIGHT = 0.75
 _UPGRADE_WEIGHT = 0.4
 _WEIGHT_PER_UPGRADE_VALUE = 0.1
 _MOST_UPGRADE_WEIGHT = 0.85
@@ -111,6 +128,10 @@ _MOST_UPGRADE_WEIGHT = 0.85
 _STOCK_WEIGHT = 0.5
 _LARGE_STOCK_WEIGHT = 0.85
 _SURPLUS_WEIGHT = 0.4
+
+
+# The buildings that shoot, the strongest first.
+_DEFENCES = tuple(f"build_{building}" for building in DEFENSIVE_BUILDINGS)
 
 
 def plan_for(state: PolicyState, goals: Sequence[PolicyGoal]) -> Plan:
@@ -160,6 +181,23 @@ def _survival_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     if state.posture == "attack":
         ways = (DEFEND_BASE, *_reinforcements(state, aims))
         yield Need("a safe base", Rank.SURVIVE, ways, _SAFE_BASE_WEIGHT, chained=False)
+        # The bell costs the whole economy: it isn't one more way, but what is left when
+        # there is none.
+        if all(blocked_by(BY_ID[way], state) is not None for way in ways):
+            yield Need(
+                "shelter for the last villagers",
+                Rank.SURVIVE,
+                (SHELTER_VILLAGERS,),
+                _SHELTER_WEIGHT,
+                chained=False,
+            )
+    yield Need(
+        "villagers back at work",
+        Rank.SURVIVE,
+        (CALL_VILLAGERS_BACK,),
+        _BACK_TO_WORK_WEIGHT,
+        chained=False,
+    )
     if is_famine(state) and state.food_stalled:
         yield Need("food income", Rank.SURVIVE, income_ways("food", state), _FAMINE_WEIGHT)
 
@@ -169,8 +207,7 @@ def _reinforcements(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     clearly more than the enemies near the base."""
     if not state.base_in_danger:
         return ()
-    defences = (f"build_{building}" for building in sorted(DEFENSIVE_BUILDINGS))
-    return (*defenders(state, aims), *defences)
+    return (*defenders(state, aims), *_DEFENCES)
 
 
 def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
@@ -187,6 +224,9 @@ def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
             _work_for_idle(state),
             min(_IDLE_WEIGHT + idle * _WEIGHT_PER_IDLE, 1.0),
         )
+    yield Need(
+        "a resource almost gone", Rank.UNBLOCK, relief_ways(state), _RELIEF_WEIGHT, chained=False
+    )
     if state.repair is not None and state.repair.life is not None:
         weight = 1.0 - state.repair.life * _LIFE_WEIGHT
         yield Need("buildings in repair", Rank.UNBLOCK, (REPAIR_BUILDING,), weight, chained=False)
@@ -221,6 +261,8 @@ def _work_for_idle(state: PolicyState) -> tuple[str, ...]:
 
     A resource without a share is a job only when no wanted one has a source: with the
     order to wood held back for 5 s, villagers went to stone at 28 food and 40 wood.
+    For a crowd, the sources with room for all of it come first: any work is better than
+    none, and villagers move to their shares later.
     """
     allocation = state.allocation or seeded(state.age)
     staffed = sum(state.villager_jobs.get(kind, 0) for kind in RESOURCE_KINDS) + 1
@@ -233,6 +275,8 @@ def _work_for_idle(state: PolicyState) -> tuple[str, ...]:
     unwanted: list[ResourceKind] = [kind for kind in kinds if allocation.share(kind) == 0]
     if not any(source_known(kind, state) for kind in wanted):
         wanted += unwanted
+    if crowd_waits(state):
+        wanted.sort(key=lambda kind: not takes_crowd(kind, state))
     return tuple(way for kind in wanted for way in (f"assign_{kind}", *new_sources(kind, state)))
 
 
@@ -241,11 +285,14 @@ def _goal_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     if all(goal.metric != "age" for goal in aims.goals):
         needs.append(_next_age(_AGE_IMPORTANCE, state))
     yield from (need for need in needs if need is not None)
-    if not state.base_in_danger:
+    if not state.army_needed_at_home:
         yield Need(
             "fewer enemies", Rank.GOALS, attacks_possible(state), _ATTACK_WEIGHT, chained=False
         )
         yield Need("siege at work", Rank.GOALS, (AIM_SIEGE,), _SIEGE_WEIGHT, chained=False)
+        if state.army_rests_away:
+            ways = (*attacks_possible(state), GATHER_ARMY)
+            yield Need("work for the army away", Rank.GOALS, ways, _IDLE_ARMY_WEIGHT, chained=False)
     yield Need("a place to trade", Rank.GOALS, trading_places(state), _TRADING_PLACE_WEIGHT)
 
 
@@ -303,7 +350,7 @@ def _ways_to(goal: PolicyGoal, state: PolicyState, aims: Aims) -> tuple[str, ...
             return () if unit is None else (unit.train_action,)
         case "enemy":
             color = enemy_named(goal.target)
-            return () if color is None or state.base_in_danger else (attack_action(color),)
+            return () if color is None or state.army_needed_at_home else (attack_action(color),)
         case _:
             return ()
 
@@ -316,6 +363,11 @@ def _growth_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     yield _balanced_work(state)
     yield Need("short walks", Rank.GROW, drop_offs(state), _DROP_OFF_WEIGHT)
     yield Need("sources that last", Rank.GROW, searches(state), _SEARCH_WEIGHT, chained=False)
+    yield Need("a hidden enemy", Rank.GROW, (SEARCH_ENEMY,), _ENEMY_SEARCH_WEIGHT, chained=False)
+    if state.guard_post is not None:
+        yield Need(
+            "a guard on the attacked side", Rank.GROW, _DEFENCES, _GUARD_WEIGHT, chained=False
+        )
     yield Need(
         "a look at the buildings", Rank.GROW, (REPAIR_BUILDING,), _LOOK_WEIGHT, chained=False
     )

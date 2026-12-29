@@ -18,6 +18,9 @@ from .needs import plan_for
 from .state import PolicyState, from_game_state
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ..goals import Goal
     from ..loops.context import LoopContext
     from ..loops.snapshot import Perception
     from .candidates import ActionCandidate
@@ -42,6 +45,11 @@ def policy_request(ctx: LoopContext, frame: Perception) -> PolicyRequest:
 
 def open_goals(ctx: LoopContext) -> tuple[PolicyGoal, ...]:
     """The strategist's active goals, as the policy reads them."""
+    return policy_goals(ctx.goal_manager.active_goals)
+
+
+def policy_goals(goals: Iterable[Goal]) -> tuple[PolicyGoal, ...]:
+    """What the policy reads of each goal."""
     return tuple(
         PolicyGoal(
             name=goal.name,
@@ -50,7 +58,7 @@ def open_goals(ctx: LoopContext) -> tuple[PolicyGoal, ...]:
             priority=goal.priority,
             progress=goal.progress,
         )
-        for goal in ctx.goal_manager.active_goals
+        for goal in goals
     )
 
 

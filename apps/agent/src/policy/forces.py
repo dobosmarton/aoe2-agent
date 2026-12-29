@@ -50,11 +50,14 @@ def soldiers(state: PolicyState, aims: Aims) -> tuple[str, ...]:
 
     A unit a goal asks for, then one whose building stands and that can be paid, then
     the more expensive of two: a price is the game's own measure of a unit's strength.
+    Siege units are for an enemy's town, so there are none without one.
     """
     offered = [
         UNITS[unit]
         for unit in SOLDIERS
-        if state.civilization.offers(UNITS[unit]) and age_reached(state.age, UNITS[unit].age)
+        if state.civilization.offers(UNITS[unit])
+        and age_reached(state.age, UNITS[unit].age)
+        and (unit not in SIEGE_UNITS or _town_to_break(state))
     ]
     siege_full = _siege_share(state) >= _SIEGE_SHARE
 
@@ -68,6 +71,11 @@ def soldiers(state: PolicyState, aims: Aims) -> tuple[str, ...]:
         )
 
     return tuple(spec.id for spec in sorted(offered, key=order))
+
+
+def _town_to_break(state: PolicyState) -> bool:
+    """Whether an enemy's town shows for siege units to go to: nothing else is work for them."""
+    return any(state.town_of(enemy.color) is not None for enemy in state.enemies)
 
 
 def defenders(state: PolicyState, aims: Aims) -> tuple[str, ...]:

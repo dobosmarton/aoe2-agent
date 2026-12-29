@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from gameplay_agent.policy.upkeep import RepairJob, UpkeepBook
 
-_STANDING = ("barracks", "castle", "stable")
+_STANDING = {"barracks": 1, "castle": 1, "stable": 1}
 
 
 def _book(**lives: float) -> UpkeepBook:
@@ -58,6 +58,23 @@ def test_a_danger_that_lasts_does_not_repeat_the_looks_at_once() -> None:
     _looks(book, 310.0)
     book.note_danger(400.0)
     assert book.next_job(_STANDING, 401.0) is None
+
+
+def test_several_of_a_kind_are_looked_at_more_often() -> None:
+    book = UpkeepBook()
+    book.note_danger(300.0)
+    book.note_life("castle", 1.0, 310.0)
+    book.note_danger(400.0)
+    assert book.next_job({"castle": 3}, 401.0) == RepairJob("castle")
+
+
+def test_several_of_a_kind_take_turns() -> None:
+    book = UpkeepBook()
+    turns: list[int] = []
+    for _ in range(4):
+        turns.append(book.buildings_to_pass("castle", 3))
+        book.note_in_order("castle")
+    assert turns == [0, 1, 2, 0]
 
 
 def test_a_building_no_villager_reaches_leaves_the_turn_to_another() -> None:

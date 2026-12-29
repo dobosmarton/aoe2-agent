@@ -2,6 +2,8 @@
 
 `packages/evaluation/src/world_sim.py` is a small model of the AoE2 Dark Age economy. The arena drives it instead of the real game: a model reads the state and returns actions, and the sim applies them and advances one turn. It is coarse on purpose. It has enough economy to compare prompts and models cheaply and to catch regressions such as stuck loops or a failed age-up.
 
+The agent's own decisions are tested in another model, the [town simulator](town-sim.md).
+
 ## In short
 
 - The goal a model can reach is the Feudal Age, which needs a mill, a lumber camp, 22 population and 500 food at the same time ([actions and costs](#actions-and-costs)).

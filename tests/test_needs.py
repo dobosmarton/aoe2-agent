@@ -168,6 +168,7 @@ def test_a_resource_without_income_a_goal_needs_is_unblocked(kind: MineKind) -> 
     state = town(
         **{kind: 0},
         villager_jobs={**JOBS, kind: 0},
+        allocation=Allocation({"food": 30, "wood": 20}),
         visible_classes=frozenset({"villager"}),
         mines=(mine,),
     )

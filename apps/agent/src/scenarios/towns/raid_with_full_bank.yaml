@@ -1,0 +1,27 @@
+name: raid_with_full_bank
+about: >-
+  2026-12-28, fourth game, minute 47: cyan destroyed a large part of the town. The bank
+  was full, and the agent trained nobody to defend it.
+minutes: 14
+town:
+  age: Castle Age
+  bank: {food: [4000, 7000], wood: [3000, 7000], gold: [3000, 6000], stone: [500, 2000]}
+  workers: {food: 34, wood: 24, gold: 14}
+  idle: 0
+  soldiers: {knight: 4}
+  buildings: {town_center: 1, house: 26, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 2,
+              stable: 2, blacksmith: 1, market: 1, archery_range: 1}
+  farms: 34
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies: [{color: cyan, soldiers: [20, 30]}]
+events: [{minute: [1, 3], raid: {color: cyan, soldiers: [28, 36]}}]
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: minutes_to_order, of: train_, at_most: 3}
+  - {measure: trained, of: "", at_least: 25}
+  - {measure: villagers, at_least: 50}
+  - {measure: orders, of: ring_town_bell, at_most: 0}

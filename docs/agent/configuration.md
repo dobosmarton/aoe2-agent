@@ -96,7 +96,7 @@ The schema is `GameProfile` in `apps/agent/src/game_profile.py`, and examples ar
 2. On macOS it checks the Screen Recording and Accessibility permissions, and that the keyboard layout can type every key the agent uses.
 3. It loads the game profile and checks it against the platform.
 4. It builds the detector, the tracker and the default goals.
-5. On macOS it warns with `memory_low` when less than 30% of the memory is free or more than 4 GB are swapped out. A game grows to about 8 GB, and a full memory stopped the Mac once. It then brings the game to the front, refuses to start behind an open menu, and sets the zoom.
+5. On macOS it warns with `memory_low` when less than 30% of the memory is free or more than 4 GB are swapped out. A game grows to about 8 GB, and a full memory stopped the Mac once. During the game `memory_use` logs the agent's own peak, the free share and the swap once a minute. It then brings the game to the front, refuses to start behind an open menu, and sets the zoom.
 6. It sends the scout exploring and starts the loops. On Windows it scrolls to zoom in first.
 
 Captures, detection and text recognition run on the agent's own threads (`background.py`). The default threads of asyncio also look up host names, and lookups that hung once held up every capture for a minute.
@@ -110,6 +110,7 @@ A run writes to `logs/`, which git ignores:
 | Path | Contents |
 |---|---|
 | `runs/<UTC start>.jsonl` | Every log event as one JSON line |
+| `states/<UTC start>.jsonl` | Each decision with the state it was made from, for the [decision replay](decision-loops.md#recorded-decisions) |
 | `goals.log` | Goals created and changed, and the game end |
 | `screenshots/` | Every tenth published detection frame |
 | `action_screenshots/` | The frame behind each failed or uncertain action |

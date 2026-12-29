@@ -1,0 +1,25 @@
+name: two_castles
+about: The goals ask for two castles, and the stone for them has to be gathered first.
+minutes: 25
+town:
+  age: Castle Age
+  bank: {food: [1500, 3000], wood: [1500, 3000], gold: [900, 2000], stone: [100, 500]}
+  workers: {food: 28, wood: 22, gold: 10, stone: 4}
+  idle: 0
+  soldiers: {knight: 20}
+  buildings: {town_center: 1, house: 22, mill: 3, lumber_camp: 2, mining_camp: 2, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 28
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone, camp: true}
+enemies: [{color: red}]
+goals:
+  - {metric: building, target: 2 castles, priority: 9}
+  - {metric: villagers, target: "90", priority: 6}
+  - {metric: military, target: "30", priority: 5}
+checks:
+  - {measure: standing, of: castle, at_least: 2}
+  - {measure: standing, of: castle, at_most: 4}

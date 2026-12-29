@@ -81,7 +81,7 @@ Each command writes one file, `logs/arena/<YYYY-MM-DD>/<race|smoke|rank>-<HHMMSS
 
 ## What a result does not tell you
 
-The arena shares four things with the `gameplay_agent` package: the turn loop (`synth_game_loop`), the model wires, the price table and the API key. It has its own prompts, and it does not run the executor's tool loop, the strategist, the TypeSafe policy, perception or the action executor. A result compares prompts and models on one economy decision per turn. To measure the full agent, play scored games with [autoresearch](../autoresearch/overview.md).
+The arena shares four things with the `gameplay_agent` package: the turn loop (`synth_game_loop`), the model wires, the price table and the API key. It has its own prompts, and it does not run the executor's tool loop, the strategist, the TypeSafe policy, perception or the action executor. A result compares prompts and models on one economy decision per turn. To test the agent's own decisions without a game, use the [town simulator](town-sim.md). To measure the full agent, play scored games with [autoresearch](../autoresearch/overview.md).
 
 ## Optional Docker stack
 

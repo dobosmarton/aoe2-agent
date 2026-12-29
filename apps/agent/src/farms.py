@@ -21,10 +21,8 @@ _FARM = "farm"
 _VILLAGER = "villager"
 # Bare ground is taken for a farm now and then, but rarely with this much confidence.
 _LEAST_CONFIDENCE = 0.6
-# A farm is 3 tiles wide. Several farms side by side are often detected as one wide box,
-# which doesn't tell where each of them is.
+_FARM_TILES = 3.0
 _NARROWEST_TILES = 2.0
-_WIDEST_TILES = 3.6
 # A farmer walks the whole farm, up to 1.5 tiles from its middle.
 _FARMER_REACH_TILES = 1.7
 
@@ -32,13 +30,18 @@ _FARMER_REACH_TILES = 1.7
 def free_farms(
     entities: Sequence[object], tile_width: float, builders_ground: Sequence[Rect] = ()
 ) -> frozenset[str]:
-    """The ids of the farms in view that no villager stands on, or walks to as its builder."""
+    """The ids of the farms in view that no villager stands on, or walks to as its builder.
+
+    Farms side by side are often detected as one wide box. With a villager on it nobody can
+    tell which of them is free; without one they all are, and the box counts as one farm.
+    """
     scene = snapshot_entities(entities)
     farmers = [_feet(entity) for entity in scene if entity.class_name == _VILLAGER]
     return frozenset(
         entity.id
         for entity in scene
-        if _is_one_farm(entity, tile_width)
+        if _is_farm(entity)
+        and _tiles_wide(entity, tile_width) >= _NARROWEST_TILES
         and not any(ground.contains(entity.center) for ground in builders_ground)
         and not _is_worked(entity, farmers, tile_width)
     )
@@ -47,16 +50,20 @@ def free_farms(
 def _is_worked(
     farm: EntitySnapshot, farmers: Sequence[tuple[float, float]], tile_width: float
 ) -> bool:
-    return any(
-        tiles_between(farm.center, feet, tile_width) <= _FARMER_REACH_TILES for feet in farmers
-    )
+    farms_across = max(_tiles_wide(farm, tile_width) / _FARM_TILES, 1.0)
+    reach = _FARMER_REACH_TILES * farms_across
+    return any(tiles_between(farm.center, feet, tile_width) <= reach for feet in farmers)
 
 
-def _is_one_farm(entity: EntitySnapshot, tile_width: float) -> bool:
-    if entity.class_name != _FARM or entity.bbox is None or entity.confidence < _LEAST_CONFIDENCE:
-        return False
+def _is_farm(entity: EntitySnapshot) -> bool:
+    return entity.class_name == _FARM and entity.confidence >= _LEAST_CONFIDENCE
+
+
+def _tiles_wide(entity: EntitySnapshot, tile_width: float) -> float:
+    if entity.bbox is None:
+        return 0.0
     left, _, right, _ = entity.bbox
-    return _NARROWEST_TILES <= (right - left) / tile_width <= _WIDEST_TILES
+    return (right - left) / tile_width
 
 
 def _feet(villager: EntitySnapshot) -> tuple[float, float]:

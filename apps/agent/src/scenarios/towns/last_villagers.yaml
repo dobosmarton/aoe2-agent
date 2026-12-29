@@ -1,0 +1,20 @@
+name: last_villagers
+about: >-
+  2026-12-28, third game, after the restart: 5 villagers are left, the farms are free and
+  the bank is small. The town must come back.
+minutes: 16
+town:
+  age: Castle Age
+  bank: {food: [100, 400], wood: [200, 700], gold: [50, 400], stone: [0, 200]}
+  workers: {food: 3, wood: 2}
+  idle: 0
+  soldiers: {}
+  buildings: {town_center: 1, house: 20, mill: 2, lumber_camp: 1, barracks: 1}
+  farms: 20
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines: [{kind: gold}, {kind: stone}]
+enemies: [{color: red}]
+checks:
+  - {measure: villagers, at_least: 32}
+  - {measure: idle_villager_minutes, at_most: 25}

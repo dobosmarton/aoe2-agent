@@ -41,6 +41,10 @@ class VillagerWatch:
         self._lost_at.extend([at] * max(lost, 0))
         return lost > 0 and self._many_lately(at)
 
+    def dying(self, at: float) -> bool:
+        """Whether so many villagers were lost within the last minute that it is an attack."""
+        return self._many_lately(at)
+
     def _many_lately(self, at: float) -> bool:
         enough = len(self._lost_at) == _LOSSES_THAT_COUNT
         return enough and at - self._lost_at[0] <= _WINDOW_SECONDS

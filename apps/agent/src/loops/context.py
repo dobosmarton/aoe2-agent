@@ -18,6 +18,7 @@ from ..turn_timing import LatencyRecorder
 from .snapshot import FramePipe
 
 if TYPE_CHECKING:
+    from ..decision_log import DecisionLog
     from ..diagnostic_writer import DiagnosticWriter
     from ..executor import ActionLedger
     from ..goal_logger import GoalLogger
@@ -41,6 +42,8 @@ class LoopContext:
     writer: DiagnosticWriter | None = None
     controller: AgentController = field(default_factory=AgentController)
     arbiter: Arbiter = field(default_factory=Arbiter)
+    # Where each decision goes with all it was made from; None keeps no record.
+    decisions: DecisionLog | None = None
 
     # Perceive publishes; act and deliberate read. See `FramePipe`.
     frames: FramePipe = field(default_factory=FramePipe)

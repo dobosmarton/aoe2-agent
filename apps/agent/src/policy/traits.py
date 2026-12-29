@@ -7,6 +7,7 @@ once it is listed here.
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
@@ -32,8 +33,16 @@ INCOME_BUILDS: Mapping[Resource, tuple[str, ...]] = MappingProxyType(
         "stone": ("build_mining_camp",),
     }
 )
-# The buildings that shoot at attackers and hold ground.
-DEFENSIVE_BUILDINGS: Final = frozenset({"castle"})
+# The buildings that shoot at attackers and hold ground, the strongest first, and those
+# that do nothing else.
+DEFENSIVE_BUILDINGS: Final = ("castle", "tower")
+ONLY_DEFENSIVE: Final = frozenset({"tower"})
+# How many villagers find shelter inside one of each building.
+PLACES_INSIDE: Final[Mapping[str, int]] = MappingProxyType(
+    {WORKER_HOME: 15, "castle": 20, "tower": 5}
+)
+# The resources whose sources have room for any number of workers.
+ROOM_FOR_ALL: Final[frozenset[Resource]] = frozenset({"wood"})
 
 _INFANTRY = frozenset({"militia", "spearman"})
 _CAVALRY = frozenset({"scout_cavalry", "knight"})
@@ -41,6 +50,8 @@ _ARCHERS = frozenset({"archer", "skirmisher"})
 _RAMS = frozenset({"battering_ram"})
 # Units that break buildings and need soldiers around them.
 SIEGE_UNITS: Final = _RAMS | {"mangonel", "scorpion", "trebuchet", "petard"}
+# What the selection panel calls them and their upgrades, one word of each name.
+_SIEGE_NAMES: Final = frozenset({"ram", "mangonel", "onager", "scorpion", "trebuchet", "petard"})
 # Siege units that stand packed until they are told what to attack.
 NEEDS_TARGET: Final = frozenset({"trebuchet"})
 # Units that hit from afar, and so reach a ship.
@@ -97,6 +108,11 @@ ARMY_UPGRADES: Final = tuple(RESEARCH[name].id for name in _UNITS_IMPROVED)
 ECONOMY_UPGRADES: Final = tuple(RESEARCH[name].id for name in _RESOURCES_IMPROVED)
 
 
+def is_siege_name(name: str | None) -> bool:
+    """Whether the selection panel's name is that of a siege unit, such as "Capped Ram"."""
+    return name is not None and not _SIEGE_NAMES.isdisjoint(re.findall(r"[a-z]+", name.lower()))
+
+
 def units_improved(upgrade: str, civilization: Civilization) -> frozenset[str]:
     """The units research `upgrade` makes stronger, the civilization's own unit among
     them when it is of their class."""
@@ -123,11 +139,15 @@ __all__ = [
     "ECONOMY_UPGRADES",
     "INCOME_BUILDS",
     "NEEDS_TARGET",
+    "ONLY_DEFENSIVE",
+    "PLACES_INSIDE",
     "RANGED_UNITS",
+    "ROOM_FOR_ALL",
     "SIEGE_UNITS",
     "SOLDIERS",
     "TRAIN_WORKER",
     "WORKER_HOME",
+    "is_siege_name",
     "resources_improved",
     "units_improved",
 ]

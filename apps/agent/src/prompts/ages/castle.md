@@ -36,4 +36,4 @@ Research attack and armor at the blacksmith for the unit type you have most of.
 
 ## Under attack
 
-First train the counter-unit from a building you have: `spearman` against cavalry, `skirmisher` against archers, `archer` against infantry. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy. Garrison villagers only as a last resort.
+First train the counter-unit from a building you have: `spearman` against cavalry, `skirmisher` against archers, `archer` against infantry. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy. Do not ring the town bell.

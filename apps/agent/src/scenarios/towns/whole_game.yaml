@@ -1,0 +1,34 @@
+name: whole_game
+about: >-
+  A whole game against 4 neighbours that attack like those of the game won on 2026-12-28.
+minutes: 90
+mines:
+  - {kind: gold, distance: [0.05, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+  - {kind: gold, distance: [0.35, 0.45]}
+  - {kind: gold, distance: [0.5, 0.6]}
+  - {kind: gold, distance: [0.5, 0.6]}
+  - {kind: stone, distance: [0.08, 0.12]}
+  - {kind: stone, distance: [0.12, 0.2]}
+  - {kind: stone, distance: [0.5, 0.6]}
+dark_places: 6
+enemies:
+  - &neighbour
+    color: red
+    soldiers: [6, 12]
+    soldiers_per_minute: [0.5, 1.0]
+    raids: {first: [28, 45], every: [9, 15], share: [0.15, 0.5]}
+  - {<<: *neighbour, color: yellow}
+  - {<<: *neighbour, color: cyan, hidden: true}
+  - {<<: *neighbour, color: green}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: age_minute, of: Imperial Age, at_most: 38}
+  - {measure: most_soldiers, at_least: 60}
+  - {measure: idle_villager_minutes, at_most: 200}
+  - {measure: minutes_without_room, at_most: 4}
+  - {measure: upgrades, at_least: 15}
+  - {measure: orders, of: build_mining_camp, at_most: 20}
+  - {measure: attacks_on_the_dead, at_most: 2}
+  - {measure: enemies_left, at_most: 1}
+pass_share: 0.8

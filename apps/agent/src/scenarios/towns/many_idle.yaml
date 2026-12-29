@@ -1,0 +1,23 @@
+name: many_idle
+about: >-
+  2026-12-28, fourth game: about 20 villagers stood idle, and the Town Center trained
+  more of them.
+minutes: 8
+town:
+  age: Castle Age
+  bank: {food: [500, 1200], wood: [500, 1500], gold: [300, 900], stone: [100, 400]}
+  workers: {food: 20, wood: 16, gold: 8}
+  idle: 24
+  soldiers: {knight: 10}
+  buildings: {town_center: 1, house: 20, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 20
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies: [{color: red}]
+checks:
+  - {measure: idle_villager_minutes, at_most: 30}
+  - {measure: idle_villagers, at_most: 4}

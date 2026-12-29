@@ -2,20 +2,21 @@
 
 A building's life shows only while it is selected, so every selection is a reading. After
 enemies were near, each building that a key reaches gets one more look, and one every few
-minutes while they stay. Nothing here knows
-one building from another, except those that defend the base, which come first.
+minutes while they stay. Several buildings of a kind take turns. Nothing here knows one
+building from another, except those that defend the base, which come first.
 """
 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .traits import DEFENSIVE_BUILDINGS
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Mapping
 
 # Below this share of its life a building is worth a villager's time.
 WORTH_REPAIR = 0.9
@@ -54,6 +55,8 @@ class UpkeepBook:
     """The life of each building as last seen, and when the base was last in danger."""
 
     _records: dict[str, _Record] = field(default_factory=dict)
+    # Looks that found a building of each kind in order: the next look is at the next one.
+    _looks: Counter[str] = field(default_factory=Counter)
     _danger_at: float = -math.inf
 
     def note_danger(self, at: float) -> None:
@@ -69,6 +72,15 @@ class UpkeepBook:
         tries = 0 if life > earlier.life else earlier.tries
         self._records[building] = replace(earlier, life=life, seen_at=at, tries=tries)
 
+    def note_in_order(self, building: str) -> None:
+        """A look found the `building` it was at in order."""
+        self._looks[building] += 1
+
+    def buildings_to_pass(self, building: str, standing: int) -> int:
+        """How many of the kind come before the one to look at: they take turns, and one
+        that is damaged keeps its turn until it is repaired."""
+        return self._looks[building] % max(standing, 1)
+
     def note_try(self, building: str, at: float) -> None:
         """The agent tries to repair `building`. It counts even when no villager could be
         sent, so that another building gets its turn."""
@@ -81,8 +93,9 @@ class UpkeepBook:
         record = self._records.get(building)
         return 0 if record is None else record.tries
 
-    def next_job(self, standing: Collection[str], now: float) -> RepairJob | None:
-        """The most damaged building, else one nobody looked at since the last danger."""
+    def next_job(self, standing: Mapping[str, int], now: float) -> RepairJob | None:
+        """The most damaged building, else one nobody looked at since the last danger.
+        `standing` is how many there are of each kind."""
         damaged = [
             RepairJob(name, record.life)
             for name, record in self._records.items()
@@ -90,14 +103,15 @@ class UpkeepBook:
         ]
         if damaged:
             return min(damaged, key=lambda job: (job.building not in DEFENSIVE_BUILDINGS, job.life))
-        unseen = [name for name in standing if self._look_due(name, now)]
+        unseen = [name for name, count in standing.items() if self._look_due(name, count, now)]
         if not unseen:
             return None
         return RepairJob(min(unseen, key=self._look_order))
 
-    def _look_due(self, building: str, now: float) -> bool:
+    def _look_due(self, building: str, count: int, now: float) -> bool:
         seen_at = self._seen_at(building)
-        return seen_at < self._danger_at and now - seen_at >= _SECONDS_BETWEEN_LOOKS
+        wait = _SECONDS_BETWEEN_LOOKS / max(count, 1)
+        return seen_at < self._danger_at and now - seen_at >= wait
 
     def _seen_at(self, building: str) -> float:
         record = self._records.get(building)

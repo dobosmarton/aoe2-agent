@@ -1,0 +1,27 @@
+name: army_in_a_won_town
+about: >-
+  2026-12-28, fourth game: 40 soldiers stood in a town they had won until the end of the
+  game, and orders still went out against players that were out. The enemy that is left
+  is too strong for them, so no attack takes them along.
+minutes: 12
+town:
+  age: Imperial Age
+  bank: {food: [300, 900], wood: [500, 1500], gold: [100, 400], stone: [100, 400]}
+  workers: {food: 34, wood: 24, gold: 14}
+  idle: 0
+  soldiers: {knight: 20}
+  soldiers_at: yellow
+  buildings: {town_center: 1, house: 28, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1, siege_workshop: 1}
+  farms: 34
+  wild_food: 0
+  researched: [feudal_age, castle_age, imperial_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies:
+  - {color: yellow, beaten: true}
+  - {color: red, size: [900, 1200], soldiers: [40, 50]}
+checks:
+  - {measure: minutes_army_rests_away, at_most: 2}
+  - {measure: attacks_on_the_dead, at_most: 2}

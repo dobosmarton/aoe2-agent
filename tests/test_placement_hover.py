@@ -49,7 +49,8 @@ def cursor(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Cursor]:
     fake = _Cursor()
     monkeypatch.setattr(ex, "pyautogui", fake)
     monkeypatch.setattr(ex, "_spatial_rejection", lambda _action: None)
-    monkeypatch.setattr(ex, "placement_candidates", lambda _key, *, menu="q": list(_SPOTS))
+    ground = ex._PlacementGround(list(_SPOTS), spacing=100)
+    monkeypatch.setattr(ex, "placement_ground", lambda _key, *, menu="q": ground)
     ex._window_offset, ex._input_scale = (0, 0), 1.0
     yield fake
 

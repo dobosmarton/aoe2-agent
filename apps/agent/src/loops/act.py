@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..config import config
-from ..executor import REST_LIMIT_SECONDS, ActionOutcome
+from ..executor import REST_LIMIT_SECONDS, ActionOutcome, take_stock
 from ..models import validate_actions
 from ..policy.aims import building_targets
 from ..policy.allocation import focused
-from ..policy.candidates import candidate_for, feasible_candidates, find_candidate
-from ..policy.catalog import BY_ID
+from ..policy.candidates import feasible_candidates, find_candidate
+from ..policy.decide import decide
 from ..policy.fallback import select_fallback
 from ..policy.needs import plan_for
 from ..policy.plan import Rank
@@ -31,9 +31,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from ..executor import ActionLedger, ActionResult
-    from ..policy.advice import PolicyAdvice, PolicyRequest
+    from ..policy.advice import PolicyAdvice, PolicyGoal, PolicyRequest
     from ..policy.arbiter import Choice
     from ..policy.candidates import ActionCandidate
+    from ..policy.decide import Decided
     from ..policy.plan import Option, Plan
     from ..policy.state import PolicyState
     from ..providers.policy import PolicyAdvisor
@@ -58,6 +59,7 @@ async def act_loop(ctx: LoopContext, advisor: PolicyAdvisor) -> None:
     consumed_version = 0
     last_started_at = -_POLICY_START_INTERVAL
     tick = 0
+    stock_taken = False
     try:
         while not ctx.stopping:
             try:
@@ -72,6 +74,10 @@ async def act_loop(ctx: LoopContext, advisor: PolicyAdvisor) -> None:
                 frame = ctx.frames.latest() or frame
             if ctx.stopping:
                 return
+            if not stock_taken:
+                async with ctx.input_lock:
+                    stock_taken = await take_stock()
+                frame = ctx.frames.latest() or frame
             last_started_at = time.monotonic()
             tick += 1
             consumed_version = max(consumed_version, await act_once(ctx, advisor, frame, tick))
@@ -237,9 +243,7 @@ def _record_attempt(
         ctx.arbiter.record_attempt(decision.option, time.monotonic())
     ctx.memory.record_action_results(sum(result.success for result in results), len(results))
     if ctx.ledger is not None:
-        _settle_attempt(
-            ctx.ledger, action, results, operation_before, _longest_hold(decision.option)
-        )
+        settle_attempt(ctx.ledger, action, results, operation_before, longest_hold(decision.option))
         save_action_evidence(ctx, ctx.frames.evidence_screenshot())
 
 
@@ -283,13 +287,13 @@ async def _frame_after_last_input(ctx: LoopContext) -> None:
             )
 
 
-def _longest_hold(option: Option | None) -> float:
+def longest_hold(option: Option | None) -> float:
     """How long the way to a need can be held back after it failed."""
     urgent = option is not None and option.rank <= Rank.UNBLOCK
     return _LONGEST_URGENT_HOLD_SECONDS if urgent else REST_LIMIT_SECONDS
 
 
-def _settle_attempt(
+def settle_attempt(
     ledger: ActionLedger,
     action: str,
     results: Sequence[ActionResult],
@@ -422,27 +426,48 @@ def _choose_by_need(ctx: LoopContext, evidence: _Evidence) -> _Decision:
     the options are taken from the latest frame.
     """
     state = evidence.state
-    if reading := due_reading(state):
-        return _Decision(reading, "reading", "reading_due")
     unusable = evidence.unusable_reason(ctx.goal_manager.revision)
     advice = evidence.advice if unusable in (None, "input_revision_changed") else None
+    goals = open_goals(ctx)
+    decided = _decide_and_record(ctx, state, goals, _probabilities(advice))
+    if decided.plan is None or decided.choice is None:
+        return _Decision(decided.candidate, "reading", decided.need)
     if advice is not None:
         _follow_allocation_focus(ctx, state, advice)
-    goals = open_goals(ctx)
-    plan = plan_for(state, goals)
-    choice = ctx.arbiter.choose(plan, state, time.monotonic(), _probabilities(advice))
     if ctx.ledger is not None:
-        ctx.ledger.saved_resources = choice.saved
+        ctx.ledger.saved_resources = decided.choice.saved
         ctx.ledger.building_targets = building_targets(goals)
-    _log_need(choice, plan)
+    _log_need(decided.choice, decided.plan)
     ladder = select_fallback(feasible_candidates(state), state, ctx.goal_manager.allocation, goals)
     return _Decision(
-        candidate_for(BY_ID[choice.action], state),
+        decided.candidate,
         "applied" if advice is not None else "unadvised",
-        "waiting" if choice.option is None else choice.option.need,
-        option=choice.option,
+        decided.need,
+        option=decided.option,
         other_decider=ladder.id,
     )
+
+
+def _decide_and_record(
+    ctx: LoopContext,
+    state: PolicyState,
+    goals: tuple[PolicyGoal, ...],
+    probabilities: Mapping[str, float],
+) -> Decided:
+    """The decision, written to the decision log with all it was made from."""
+    now = time.monotonic()
+    remembered = None if ctx.decisions is None else ctx.decisions.snapshot(ctx.arbiter)
+    decided = decide(state, goals, ctx.arbiter, now, probabilities)
+    if ctx.decisions is not None:
+        ctx.decisions.write(
+            now=now,
+            state=state,
+            goals=goals,
+            probabilities=probabilities,
+            remembered=remembered,
+            decided=decided,
+        )
+    return decided
 
 
 def _probabilities(advice: PolicyAdvice | None) -> Mapping[str, float]:
@@ -589,4 +614,4 @@ def _log_outcome(
     )
 
 
-__all__ = ["act_loop", "act_once"]
+__all__ = ["act_loop", "act_once", "longest_hold", "settle_attempt"]

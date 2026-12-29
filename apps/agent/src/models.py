@@ -390,10 +390,14 @@ class ReadArmyAction(BaseModel):
 
 
 class AssignIdleAction(BaseModel):
-    """Select an idle worker, refresh the view, then resolve a resource there."""
+    """Select an idle worker, refresh the view, then resolve a resource there.
+
+    With `villagers` "all", every idle worker goes to it.
+    """
 
     type: Literal["assign_idle"]
     resource: Literal["food", "wood", "gold", "stone"]
+    villagers: Literal["one", "all"] = "one"
     intent: str = ""
 
 
@@ -436,6 +440,13 @@ class ScoutAction(BaseModel):
     intent: str = ""
 
 
+class SearchEnemyAction(BaseModel):
+    """Send one idle soldier across a part of the map nobody has seen, to find an enemy."""
+
+    type: Literal["search_enemy"]
+    intent: str = ""
+
+
 class RepairAction(BaseModel):
     """Look at the building most in need of it, and send a villager if it is damaged."""
 
@@ -447,6 +458,20 @@ class FinishBuildingAction(BaseModel):
     """Look at a building that should stand by now, and send a villager if it doesn't."""
 
     type: Literal["finish_building"]
+    intent: str = ""
+
+
+class ShelterVillagersAction(BaseModel):
+    """Ring the town bell, so that the villagers hide inside buildings."""
+
+    type: Literal["shelter_villagers"]
+    intent: str = ""
+
+
+class CallVillagersBackAction(BaseModel):
+    """Send the villagers that hide inside buildings back to work."""
+
+    type: Literal["call_villagers_back"]
     intent: str = ""
 
 
@@ -491,9 +516,12 @@ Action = (
     | DefendBaseAction
     | GatherArmyAction
     | ScoutAction
+    | SearchEnemyAction
     | RepairAction
     | FinishBuildingAction
     | AimSiegeAction
+    | ShelterVillagersAction
+    | CallVillagersBackAction
     | TradeAction
     | ReadUniqueUnitAction
     | ReadArmyAction
@@ -532,9 +560,12 @@ _ACTION_TYPE_MAP: dict[str, type[Action]] = {
     "defend_base": DefendBaseAction,
     "gather_army": GatherArmyAction,
     "scout": ScoutAction,
+    "search_enemy": SearchEnemyAction,
     "repair": RepairAction,
     "finish_building": FinishBuildingAction,
     "aim_siege": AimSiegeAction,
+    "shelter_villagers": ShelterVillagersAction,
+    "call_villagers_back": CallVillagersBackAction,
     "trade": TradeAction,
     "read_unique_unit": ReadUniqueUnitAction,
     "read_army": ReadArmyAction,

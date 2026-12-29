@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -15,6 +16,7 @@ import structlog
 if TYPE_CHECKING:
     import numpy as np
 
+    from .decision_log import DecisionLog
     from .game_profile import GameProfile
     from .loops.snapshot import FramePipe
     from .overlay import DetectionOverlay
@@ -52,7 +54,7 @@ from .loops.context import LoopContext
 from .loops.deliberate import deliberate_loop
 from .loops.perceive import perceive_loop, save_action_evidence
 from .loops.source import GameActuator, GameSource, frame_refresh
-from .mac_memory import read_memory
+from .mac_memory import agent_peak_mb, read_memory
 from .memory import AgentMemory
 from .models import validate_actions
 from .policy.civilization import BASE_GAME, civilization_named
@@ -64,6 +66,7 @@ from .window import ensure_game_focused, game_platform
 
 log = structlog.stdlib.get_logger()
 
+_MEMORY_LOG_SECONDS = 60.0
 _PERMISSION_FIX = (
     "run the agent from Terminal.app and allow Terminal in System Settings > "
     "Privacy & Security > Screen Recording and Accessibility"
@@ -91,6 +94,22 @@ async def _report_memory() -> None:
         said.warning("memory_low", fix="close other large apps before the game")
         return
     said.info("memory_ok")
+
+
+async def _watch_memory(stop: asyncio.Event) -> None:
+    """Log the memory once a minute until `stop`, to tell whether the agent is what grows:
+    the swap rose from 4 to 7 GB in the game of 2026-12-28, and nothing said why."""
+    while not stop.is_set():
+        reading = await in_background(read_memory)
+        if reading is not None:
+            log.info(
+                "memory_use",
+                agent_peak_mb=agent_peak_mb(),
+                free_percent=reading.free_percent,
+                swap_used_mb=round(reading.swap_used_mb),
+            )
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=_MEMORY_LOG_SECONDS)
 
 
 def _untypeable_agent_keys() -> list[str]:
@@ -213,6 +232,7 @@ def _build_context(
     detector_factory: DetectorFactory | None,
     ledger: ActionLedger,
     profile: GameProfile | None,
+    decisions: DecisionLog | None,
 ) -> LoopContext:
     """Everything the clocks share, wired to the real game."""
     log_dir = Path(config.log_dir)
@@ -241,6 +261,7 @@ def _build_context(
         actuator=GameActuator(),
         ledger=ledger,
         writer=writer,
+        decisions=decisions,
         time_budget=time_budget,
         max_iterations=max_iterations,
     )
@@ -271,6 +292,7 @@ async def _run_clocks(
         asyncio.create_task(act_loop(ctx, policy_advisor), name="act"),
         asyncio.create_task(deliberate_loop(ctx, strategist, provider), name="deliberate"),
         asyncio.create_task(_stop_on_budget(ctx), name="budget"),
+        asyncio.create_task(_watch_memory(ctx.stop), name="memory"),
     ]
     try:
         # FIRST_COMPLETED, not gather: a clock only returns when the game is
@@ -297,11 +319,13 @@ async def game_loop(
     time_budget: float | None = None,
     use_overlay: bool = False,
     detector_factory: DetectorFactory | None = None,
+    decisions: DecisionLog | None = None,
 ) -> AgentMemory:
     """Play one game on the perceive, act-with-policy and deliberate clocks.
 
     `max_iterations` bounds PERCEIVE FRAMES, about 0.5 s each, where a turn used
-    to be 10. Use `time_budget` to bound a real game."""
+    to be 10. Use `time_budget` to bound a real game. Each decision goes to
+    `decisions`, when it is given."""
     if memory is None:
         memory = AgentMemory()
     memory.start_game()
@@ -337,6 +361,7 @@ async def game_loop(
             detector_factory=detector_factory,
             ledger=ledger,
             profile=profile,
+            decisions=decisions,
         )
         memory.latency = ctx.latency
         _connect_executor(ctx.frames)
@@ -419,6 +444,8 @@ async def _close_out(
         save_action_evidence(ctx, ctx.frames.evidence_screenshot())
     if ctx.writer is not None:
         await ctx.writer.close()
+    if ctx.decisions is not None:
+        ctx.decisions.close()
     log.info("game_metrics_final", **memory.get_metrics_snapshot())
     ctx.goal_logger.log_game_end(
         memory.turn_count,

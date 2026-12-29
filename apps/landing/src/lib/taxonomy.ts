@@ -127,6 +127,11 @@ export const SECTIONS: Section[] = [
         blurb: "The AoE2-lite economy model and what the arena model sees.",
       },
       {
+        slug: "town-sim",
+        title: "Town simulator",
+        blurb: "The agent's real decisions in a modelled town: scenarios, checks, limits.",
+      },
+      {
         slug: "ranking",
         title: "Ranking",
         blurb: "Round-robin play over scenarios, Bradley-Terry ratings, bootstrap intervals.",

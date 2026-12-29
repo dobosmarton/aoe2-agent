@@ -80,16 +80,28 @@ class Arbiter:
         """The best option that leaves the bank what a more important purchase waits for."""
         self._note_waiting(plan, now)
         saving = self._first_saving(plan.savings, now)
+        ranked = self.ranked(plan, saving, state, now, probabilities)
+        if not ranked:
+            return Choice(None, saving=saving)
+        option, score = self._growth_due(ranked) or self._with_others_served(ranked)
+        return Choice(option, score, saving)
+
+    def ranked(
+        self,
+        plan: Plan,
+        saving: Saving | None,
+        state: PolicyState,
+        now: float,
+        probabilities: Mapping[str, float] = _NO_PROBABILITIES,
+    ) -> list[tuple[Option, float]]:
+        """The options that leave the bank the price of `saving`, each with its score:
+        by class, and the best of a class first."""
         scored = [
             (option, self._score(option, now) + probabilities.get(option.action, 0.0))
             for option in plan.options
             if saving is None or self._may_pay(option, saving, state, now)
         ]
-        ranked = sorted(scored, key=lambda item: (item[0].rank, -item[1]))
-        if not ranked:
-            return Choice(None, saving=saving)
-        option, score = self._growth_due(ranked) or self._with_others_served(ranked)
-        return Choice(option, score, saving)
+        return sorted(scored, key=lambda item: (item[0].rank, -item[1]))
 
     def record_attempt(self, option: Option, now: float) -> None:
         """Note that `option` ran: its need stops waiting, whether it worked or not."""

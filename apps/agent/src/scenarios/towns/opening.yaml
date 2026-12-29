@@ -1,0 +1,11 @@
+name: opening
+about: >-
+  The first 28 minutes without an attack. The recorded games reached the Castle Age at
+  minute 18 to 25 with 50 to 66 villagers.
+minutes: 28
+checks:
+  - {measure: age_minute, of: Feudal Age, at_most: 13}
+  - {measure: age_minute, of: Castle Age, at_most: 27}
+  - {measure: villagers, at_least: 55}
+  - {measure: idle_villager_minutes, at_most: 80}
+  - {measure: minutes_without_room, at_most: 3}

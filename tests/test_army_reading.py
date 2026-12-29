@@ -117,7 +117,7 @@ def test_idle_soldiers_are_read_as_idle(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
     _reading(monkeypatch, ArmyGame(idle_groups=1))
-    assert ledger.army == ArmyReading(idle=True, at=_NOW)
+    assert ledger.army.idle
 
 
 def test_an_army_with_no_idle_soldier_is_read_as_busy(

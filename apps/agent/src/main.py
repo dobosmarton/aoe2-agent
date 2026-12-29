@@ -8,6 +8,7 @@ from typing import get_args
 import structlog
 
 from .config import KEY_ENV, TYPESAFE_KEY_ENV, WireName, config
+from .decision_log import DecisionLog, log_of_run
 from .game_loop import game_loop
 from .logging_setup import configure_logging
 from .providers import ExecutorProvider
@@ -37,8 +38,8 @@ def _make_policy_advisor() -> PolicyAdvisor:
     )
 
 
-async def main_async(args: _AgentArgs) -> None:
-    """Async main function."""
+async def main_async(args: _AgentArgs, decisions: DecisionLog | None = None) -> None:
+    """Play one game; each decision goes to `decisions` when it is given."""
     if not config.llm_api_key:
         log.error("missing_api_key", message=f"Set {KEY_ENV}")
         sys.exit(1)
@@ -67,6 +68,7 @@ async def main_async(args: _AgentArgs) -> None:
         max_iterations=args.iterations,
         use_overlay=args.overlay,
         policy_advisor=_make_policy_advisor(),
+        decisions=decisions,
     )
 
 
@@ -101,9 +103,10 @@ def main() -> None:
     args = parser.parse_args(namespace=_AgentArgs())
     run_file = configure_logging(config.log_dir)
     log.info("run_log_file", path=str(run_file))
+    decisions = None if run_file is None else log_of_run(run_file)
 
     try:
-        asyncio.run(main_async(args))
+        asyncio.run(main_async(args, decisions))
     except KeyboardInterrupt:
         log.info("agent_stopped")
 

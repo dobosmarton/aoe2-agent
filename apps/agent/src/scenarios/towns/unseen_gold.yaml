@@ -1,0 +1,25 @@
+name: unseen_gold
+about: >-
+  The near gold ends, and the only other mine near the base lies where nobody was yet: a
+  soldier has to look for it, and the market helps meanwhile.
+minutes: 25
+town:
+  age: Castle Age
+  bank: {food: [1500, 3000], wood: [1500, 3000], gold: [200, 500], stone: [100, 400]}
+  workers: {food: 26, wood: 22, gold: 16}
+  idle: 0
+  soldiers: {knight: 15}
+  buildings: {town_center: 1, house: 20, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 26
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar, gold_mining]
+mines:
+  - {kind: gold, camp: true, amount: [600, 1500]}
+  - {kind: gold, distance: [0.2, 0.32], hidden: true, amount: [12000, 15000]}
+  - {kind: stone}
+dark_places: 4
+enemies: [{color: red}]
+checks:
+  - {measure: orders, of: scout_dark_area, at_least: 1}
+  - {measure: gathered_lately, of: gold, at_least: 700}

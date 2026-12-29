@@ -1,0 +1,25 @@
+name: villagers_killed
+about: >-
+  2026-12-28, third game: raiders killed most villagers. The farms stood empty, and the
+  agent never replaced them.
+minutes: 16
+town:
+  age: Imperial Age
+  bank: {food: [1500, 4000], wood: [2000, 5000], gold: [1000, 3000], stone: [300, 900]}
+  workers: {food: 40, wood: 30, gold: 15, stone: 5}
+  idle: 0
+  soldiers: {knight: 30}
+  buildings: {town_center: 2, house: 30, mill: 4, lumber_camp: 3, mining_camp: 2, barracks: 1,
+              stable: 2, blacksmith: 1, market: 1, castle: 1, siege_workshop: 1, university: 1}
+  farms: 40
+  wild_food: 0
+  researched: [feudal_age, castle_age, imperial_age, wheelbarrow, hand_cart, double_bit_axe,
+               bow_saw, horse_collar, heavy_plow, gold_mining]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone, camp: true}
+enemies: [{color: red}]
+events: [{minute: [1, 3], villagers_die: [60, 75]}]
+checks:
+  - {measure: villagers, at_least: 65}
+  - {measure: idle_villagers, at_most: 6}

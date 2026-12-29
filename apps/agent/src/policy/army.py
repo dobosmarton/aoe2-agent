@@ -19,13 +19,44 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ArmyReading:
-    """Whether the last look found idle soldiers, and when it was (monotonic seconds)."""
+    """Whether the last look found idle soldiers, when it was (monotonic seconds), and how
+    many of them the game selected at once."""
 
     idle: bool
     at: float
+    soldiers: int = 0
 
     def seconds_ago(self, now: float) -> int:
         return round(now - self.at)
+
+
+@dataclass(slots=True)
+class ArmyTravel:
+    """Whether the army is away from the base, by the orders it got.
+
+    Every idle soldier goes with an attack, so only those bought since then are at home.
+    """
+
+    _bought_at_departure: int | None = None
+    _called_at: float | None = None
+
+    def note_departure(self, bought: int) -> None:
+        """Note an attack order, with `bought` soldiers bought so far this game."""
+        self._bought_at_departure = bought
+        self._called_at = None
+
+    def note_call_home(self, at: float) -> None:
+        """Note an order that brings the army back; a later one doesn't restart its way."""
+        if self._called_at is None:
+            self._called_at = at
+
+    def bought_since_departure(self, bought: int, now: float) -> int | None:
+        """The soldiers bought since the army left, or None while it is at home."""
+        if self._bought_at_departure is None:
+            return None
+        if self._called_at is not None and now - self._called_at >= _WAY_HOME_SECONDS:
+            return None
+        return bought - self._bought_at_departure
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +79,8 @@ class BuildingGoal:
     count: int
 
 
+# How long the army needs to come home from an enemy's town.
+_WAY_HOME_SECONDS = 60.0
 # Every unit the army is made of; villagers are counted by their own goal and HUD digit.
 _SOLDIERS = tuple(spec for subject, spec in UNITS.items() if subject != "villager")
 

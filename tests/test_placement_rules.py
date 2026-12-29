@@ -47,7 +47,7 @@ def test_the_next_mill_needs_a_place_that_takes_in_food_in_view() -> None:
 
 
 def test_the_next_mill_keeps_away_from_one_nobody_detects() -> None:
-    rule = placement_rule("mill", [_TOWN_CENTER], _TILE, remembered=[(2000, 900)])
+    rule = placement_rule("mill", [_TOWN_CENTER], _TILE, remembered=[("mill", (2000, 900))])
     assert rule is not None and not rule.allows((2050, 900))
 
 

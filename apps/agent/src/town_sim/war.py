@@ -1,0 +1,209 @@
+"""Soldiers: where they march, who fights whom, and what raiders do to a town.
+
+A fight is a matter of strength: each side loses soldiers as fast as the other is strong.
+The numbers fit the raids of the recorded games. On 2026-12-28 about 30 raiders killed 40
+villagers and took a castle and 6 other buildings in 5 minutes.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+from ..policy.catalog import UNITS
+from ..policy.traits import ARMY_UPGRADES, SIEGE_UNITS
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping
+    from random import Random
+
+    from ..game_profile import PlayerColor
+    from ..players import EnemyColor, MapPlace
+
+# Map widths a soldier walks in a second, and a siege unit.
+_STEP = 0.0055
+_SIEGE_STEP = 0.0035
+# Soldiers this close to a place are there.
+AT_PLACE = 0.03
+# One unit of strength takes one from the other side in this many seconds.
+SECONDS_TO_KILL = 25.0
+# What a unit is worth in a fight: its price, against one of this price.
+_PRICE_OF_ONE = 100.0
+_SIEGE_IN_A_FIGHT = 0.2
+_UPGRADE_ADDS = 0.05
+# The minimap pixels of a town one unit of strength takes in a second, and siege units.
+_RAZED_PER_SECOND = 0.012
+_SIEGE_RAZES: Mapping[str, float] = MappingProxyType(
+    {"battering_ram": 6.0, "petard": 4.0, "mangonel": 2.0, "scorpion": 1.0, "trebuchet": 0.0}
+)
+_AIMED_TREBUCHET_RAZES = 8.0
+# The strength of a building that shoots.
+SHOOTS: Mapping[str, float] = MappingProxyType({"castle": 7.0, "tower": 2.0, "town_center": 2.0})
+# What raiders need for a villager, and for a building, in seconds of one's strength.
+SECONDS_PER_VILLAGER = 260.0
+_TOUGH: Mapping[str, float] = MappingProxyType(
+    {"house": 350.0, "castle": 4500.0, "town_center": 2600.0, "tower": 1200.0}
+)
+_TOUGH_OTHERS = 900.0
+# A town smaller than this share of what it was is beaten.
+_BEATEN_SHARE = 0.05
+
+
+@dataclass(slots=True)
+class Squad:
+    """Soldiers that move together."""
+
+    color: PlayerColor
+    units: Counter[str]
+    place: MapPlace
+    # Where they march to; None once there.
+    goal: MapPlace | None = None
+    # Whether they were told to fight what is near, or only shoot back.
+    ordered: bool = False
+    wounds: float = 0.0
+
+    @property
+    def size(self) -> int:
+        return self.units.total()
+
+    def march(self, goal: MapPlace, *, ordered: bool) -> None:
+        self.goal, self.ordered = goal, ordered
+
+    def is_at(self, place: MapPlace, reach: float = AT_PLACE) -> bool:
+        return math.dist(self.place, place) <= reach
+
+    def move(self, seconds: float) -> None:
+        if self.goal is None:
+            return
+        left = math.dist(self.place, self.goal)
+        step = (_SIEGE_STEP if self.units.keys() & SIEGE_UNITS else _STEP) * seconds
+        if left <= step:
+            self.place, self.goal = self.goal, None
+            return
+        self.place = (
+            self.place[0] + (self.goal[0] - self.place[0]) * step / left,
+            self.place[1] + (self.goal[1] - self.place[1]) * step / left,
+        )
+
+
+@dataclass(slots=True)
+class Neighbour:
+    """An enemy: its town, the soldiers in it, and when it attacks next."""
+
+    color: EnemyColor
+    place: MapPlace
+    size: float
+    soldiers: float
+    soldiers_per_minute: float
+    hidden: bool = False
+    untouchable: bool = False
+    # Seconds; infinite for one that never attacks.
+    next_raid: float = math.inf
+    raid_every: tuple[float, float] = (math.inf, math.inf)
+    raid_share: tuple[float, float] = (0.0, 0.0)
+    full_size: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.full_size = self.size
+
+    @property
+    def is_out(self) -> bool:
+        return self.size <= self.full_size * _BEATEN_SHARE
+
+
+def strength(units: Counter[str], researched: Collection[str]) -> float:
+    """What soldiers are worth in a fight with units."""
+    upgrades = sum(f"research_{name}" in _ARMY_UPGRADES for name in researched)
+    return (1 + _UPGRADE_ADDS * upgrades) * sum(
+        count * _worth(unit) for unit, count in units.items()
+    )
+
+
+def razing(units: Counter[str], aimed: bool) -> float:
+    """How fast soldiers take a town down, in minimap pixels a second."""
+    siege = sum(count * _SIEGE_RAZES.get(unit, 0.0) for unit, count in units.items())
+    trebuchets = units["trebuchet"] * _AIMED_TREBUCHET_RAZES if aimed else 0.0
+    return (strength(units, ()) + siege + trebuchets) * _RAZED_PER_SECOND
+
+
+def hurt(squads: Iterable[Squad], power: float, seconds: float, rng: Random) -> int:
+    """Take soldiers from `squads` for an enemy of `power`; how many fell."""
+    alive = [squad for squad in squads if squad.size]
+    if not alive:
+        return 0
+    fell = 0
+    squad = max(alive, key=lambda each: each.size)
+    squad.wounds += power * seconds / SECONDS_TO_KILL
+    while squad.size:
+        unit = rng.choices(list(squad.units), list(squad.units.values()))[0]
+        if squad.wounds < _worth(unit):
+            break
+        squad.wounds -= _worth(unit)
+        squad.units[unit] -= 1
+        squad.units += Counter()
+        fell += 1
+    return fell
+
+
+def without_siege(squad: Squad) -> tuple[Squad, Squad]:
+    """The soldiers of `squad` that fight units, and its siege units, which stay."""
+    siege = Counter({unit: count for unit, count in squad.units.items() if unit in SIEGE_UNITS})
+    fighters = replace(squad, units=squad.units - siege)
+    return fighters, replace(squad, units=siege, wounds=0.0)
+
+
+def toughness(building: str) -> float:
+    return _TOUGH.get(building, _TOUGH_OTHERS)
+
+
+def joined(squads: Iterable[Squad]) -> list[Squad]:
+    """`squads` without empty ones; those that stand at one place are one squad."""
+    kept: list[Squad] = []
+    for squad in squads:
+        if not squad.size:
+            continue
+        beside = next((each for each in kept if _together(each, squad)), None)
+        if beside is None:
+            kept.append(replace(squad, units=Counter(squad.units)))
+        else:
+            beside.units += squad.units
+    return kept
+
+
+def _together(one: Squad, other: Squad) -> bool:
+    return (
+        one.goal is None
+        and other.goal is None
+        and one.ordered == other.ordered
+        and one.is_at(other.place)
+    )
+
+
+def _worth(unit: str) -> float:
+    """Raiders are named `soldier` and worth 1."""
+    spec = UNITS.get(unit)
+    if spec is None or not spec.cost:
+        return 1.0
+    price = sum(amount for _, amount in spec.cost) / _PRICE_OF_ONE
+    return price * _SIEGE_IN_A_FIGHT if unit in SIEGE_UNITS else price
+
+
+_ARMY_UPGRADES = frozenset(ARMY_UPGRADES)
+
+__all__ = [
+    "AT_PLACE",
+    "SECONDS_PER_VILLAGER",
+    "SECONDS_TO_KILL",
+    "SHOOTS",
+    "Neighbour",
+    "Squad",
+    "hurt",
+    "joined",
+    "razing",
+    "strength",
+    "toughness",
+    "without_siege",
+]

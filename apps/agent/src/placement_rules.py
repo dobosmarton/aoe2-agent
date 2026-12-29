@@ -2,8 +2,9 @@
 
 A farm away from every place that takes in food costs its farmer a long walk with each
 load: on 2026-12-27 farms went up where an enemy's base had been. A second place that
-takes in food is only worth its price away from the first, where new farms fit. Other
-buildings leave the ground around such a place free: on 2026-12-28 houses filled it.
+takes in food is only worth its price away from the first, where new farms fit, and a
+second camp only at other trees or another mine. Other buildings leave the ground around
+a place for farms free: on 2026-12-28 houses filled it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
 _TAKES_IN_FOOD = frozenset({"mill", "town_center"})
 # Farms around such a place reach this far from its middle, in map tiles.
 _FARM_GROUND_TILES = 6.5
+# Trees and mines this close to a camp are worked from it: another camp there adds nothing.
+CAMP_GROUND_TILES = 7.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +41,11 @@ _BESIDE: Mapping[str, _Distance] = MappingProxyType(
     {"farm": _Distance(_TAKES_IN_FOOD, at_most=_FARM_GROUND_TILES)}
 )
 _APART: Mapping[str, _Distance] = MappingProxyType(
-    {"mill": _Distance(_TAKES_IN_FOOD, at_least=8.0, at_most=24.0)}
+    {
+        "mill": _Distance(_TAKES_IN_FOOD, at_least=8.0, at_most=24.0),
+        "lumber_camp": _Distance(frozenset({"lumber_camp"}), at_least=CAMP_GROUND_TILES),
+        "mining_camp": _Distance(frozenset({"mining_camp"}), at_least=CAMP_GROUND_TILES),
+    }
 )
 # A map tile is half as tall as it is wide.
 _TILE_ASPECT = 0.5
@@ -91,20 +98,20 @@ def placement_rule(
     building: str | None,
     entities: list[object],
     tile_width: float,
-    remembered: Sequence[tuple[float, float]] = (),
+    remembered: Sequence[tuple[str, tuple[float, float]]] = (),
 ) -> PlacementRule | None:
     """The rule for `building` in the view `entities` show, or None if it has none.
 
-    What it keeps apart from can also be `remembered`: a mill between houses is often not
-    detected.
+    What it keeps apart from can also be `remembered`, each building with its place: a
+    mill between houses is often not detected.
     """
     if building is None:
         return None
     if near := _BESIDE.get(building):
         return PlacementRule(_places_of(near.classes, entities), near, tile_width)
     if apart := _APART.get(building):
-        places = (*_places_of(apart.classes, entities), *remembered)
-        return PlacementRule(places, apart, tile_width)
+        known = (place for name, place in remembered if name in apart.classes)
+        return PlacementRule((*_places_of(apart.classes, entities), *known), apart, tile_width)
     return None
 
 
@@ -118,8 +125,15 @@ def needs_neighbour(building: str | None) -> bool:
     return building in _BESIDE
 
 
+def builds_beside(building: str) -> tuple[str, ...]:
+    """The buildings that belong beside `building`: a new one gives them new ground."""
+    return tuple(name for name, near in _BESIDE.items() if building in near.classes)
+
+
 __all__ = [
+    "CAMP_GROUND_TILES",
     "PlacementRule",
+    "builds_beside",
     "farm_ground_last",
     "keeps_apart",
     "needs_neighbour",

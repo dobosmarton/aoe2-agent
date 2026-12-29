@@ -13,7 +13,9 @@
 - Space: Go to selected object
 - Home: Go to last notification
 - Shift-.: Select ALL idle villagers
-- Alt-,: Select ALL idle military units
+- Ctrl-,: Select ALL idle military units (60 at most)
+- Shift-,: Select ALL military units, also those that fight (60 at most)
+- Alt-,: Select ALL military units on the screen
 - Ctrl-B: Go to Barracks
 - Ctrl-A: Go to Archery Range
 - Ctrl-L: Go to Stable
@@ -29,12 +31,12 @@
 
 ### Town Center (after pressing H)
 - Q: Queue Villager (50 food)
-- B: Ring Town Bell (garrison all nearby villagers)
+- B: Ring Town Bell. Do not press it: it stops the whole economy
 - Z: Research Age Up
 - A: Research Loom (50 gold)
 - S: Research Wheelbarrow / Hand Cart (175 food + 50 wood, Feudal)
-- V: All Back to Work (ungarrison)
-- F: Go Back to Work
+- V: All Back to Work (sends out the villagers of this and all nearby buildings)
+- F: Go Back to Work (this building only)
 
 ### Economy technologies
 
@@ -149,6 +151,7 @@ it is finished, so buy them in order.
 - E: Stable (175 wood)
 - R: Siege Workshop (200 wood)
 - C: Castle (650 stone, Castle Age)
+- F: Tower (125 stone + 35 wood, Feudal Age)
 
 ### Unit Commands (when unit is selected)
 - A: Drop Off Resources
