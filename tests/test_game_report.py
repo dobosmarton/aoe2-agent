@@ -7,11 +7,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent.game_report import (
+    ActDecided,
     ActionOutcome,
     BeliefChanged,
     GameReport,
     HudReading,
     Loss,
+    OrderEnded,
     PostureChanged,
     Timed,
     read_log,
@@ -136,3 +138,15 @@ def test_a_line_cut_off_by_a_stopped_agent_is_left_out(tmp_path: Path) -> None:
 
 def test_a_game_without_events_still_has_every_row() -> None:
     assert dict(rows(report_on([])))["Buildings lost"] == "none"
+
+
+def test_an_order_lasts_from_the_decision_to_its_end() -> None:
+    report = report_on(
+        [
+            Timed(0.0, ActDecided(action="build_house", state_age_ms=400)),
+            Timed(0.1, OrderEnded()),
+            Timed(0.9, ActDecided(action="queue_villager", state_age_ms=400)),
+            Timed(1.0, HudReading()),
+        ]
+    )
+    assert dict(rows(report))["Time per order"] == "6.0 s, 1 in 10 over 6.0 s"

@@ -159,8 +159,9 @@ def test_no_siege_unit_is_trained_to_defend() -> None:
 def test_units_with_a_range_come_first_against_ships() -> None:
     built = town().buildings_seen | {"archery_range"}
     ships = replace(RAIDERS, afloat=True)
-    trained = _defence(_attacked(25, buildings_seen=built, intruder=ships))
-    assert trained[1] in ("train_archer", "train_skirmisher")
+    ways = _defence(_attacked(25, buildings_seen=built, intruder=ships))
+    trained = [way for way in ways if way.startswith("train_")]
+    assert trained[0] in ("train_archer", "train_skirmisher")
 
 
 # ---------------------------------------------------------------------------

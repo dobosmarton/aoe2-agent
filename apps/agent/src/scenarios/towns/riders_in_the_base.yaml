@@ -1,0 +1,42 @@
+name: riders_in_the_base
+about: >-
+  2026-12-29, first game against the Moderate AI, minute 17: riders destroyed the town from
+  minute 22 on. More than 4,000 resources lay unused, no castle was ever ordered, and all
+  soldiers were of kinds that lose to riders. The riders had upgrades, which the simulator
+  doesn't know, so there are more of them here than the 12 in the recorded pictures.
+minutes: 16
+town:
+  age: Castle Age
+  bank: {food: [350, 550], wood: [900, 1200], gold: [100, 300], stone: [400, 480]}
+  workers: {food: 14, wood: 14, gold: 8, stone: 1}
+  idle: 2
+  soldiers: {scout_cavalry: 1, militia: 8, archer: 3}
+  buildings: {town_center: 1, house: 12, mill: 1, lumber_camp: 2, mining_camp: 2, barracks: 1,
+              archery_range: 2, blacksmith: 1, market: 1}
+  farms: 14
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar, gold_mining]
+mines:
+  - {kind: gold, camp: true, amount: [3000, 5000]}
+  - {kind: stone, camp: true}
+  - {kind: gold}
+enemies:
+  - {color: red, soldiers: [30, 40]}
+  - {color: yellow, soldiers: [30, 40]}
+goals:
+  - {metric: military, target: "32", priority: 8}
+  - {metric: food_workers, target: "23", priority: 8}
+  - {metric: age, target: Imperial Age, priority: 5}
+  - {metric: building, target: castle, priority: 9, since: 3}
+  - {metric: unit, target: 20 knight, priority: 8, since: 3}
+events:
+  - {minute: [2.6, 3], raid: {color: red, soldiers: 2, unit: knight}}
+  - {minute: [4, 5], raid: {color: red, soldiers: [16, 20], unit: knight}}
+  - {minute: [9, 11], raid: {color: yellow, soldiers: [12, 16], unit: knight}}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 30}
+  - {measure: standing, of: castle, at_least: 1}
+# So many riders still kill too many villagers in about half of the runs; before the rules
+# this scenario led to, no run passed. A bell that rings earlier makes it worse.
+pass_share: 0.3

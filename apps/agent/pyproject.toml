@@ -43,6 +43,7 @@ packages = [
     "gameplay_agent.loops",
     "gameplay_agent.policy",
     "gameplay_agent.providers",
+    "gameplay_agent.screen_sim",
     "gameplay_agent.town_sim",
 ]
 

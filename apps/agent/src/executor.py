@@ -102,7 +102,7 @@ from .policy.catalog import (
 )
 from .policy.civilization import BASE_GAME, Civilization, UniqueUnit
 from .policy.farm_watch import FarmLook, FarmPlace, FarmWatch
-from .policy.frontline import GuardPost
+from .policy.frontline import GuardPost, edge_towards
 from .policy.losses import VillagerWatch
 from .policy.reading import READ_ARMY, READ_UNIQUE_UNIT, elite_upgrade_unread
 from .policy.shelter import Shelter
@@ -432,6 +432,8 @@ _ASSIGNMENT_RETRY_DELAY = 20.0
 _ATTACK_SECONDS = 180.0
 _ASSIGNMENT_REFRESH_RETRY_DELAY = 5.0
 _BUILD_REFRESH_RETRY_DELAY = 5.0
+# How many villagers in one view are clicked before an order that needs one fails.
+_VILLAGER_TRIES = 3
 _STALL_SECONDS = 30.0
 # A larger rise of food between two readings is a misread, not income.
 _MOST_FOOD_INCOME = 300
@@ -556,7 +558,7 @@ _MISSING_SUPPRESS_SECONDS = 50.0
 # the initial population can include a scout and is not a villager count.
 _STARTING_VILLAGERS = 0
 _VILLAGER_FOOD_COST = 50
-# How `_select_villager_step` picked the villager that builds.
+# How `_select_builder` picked the villager that builds.
 SelectionMode = Literal["click", "idle_press", "unknown"]
 
 # What one HUD snapshot says about a pending placement. "undecided" is not a
@@ -656,7 +658,7 @@ class ActionLedger:
     worker_counts: dict[str, int] = field(default_factory=dict)
     resources: dict[str, int] | None = None
     # This iteration's idle-villager reading, and how the last build acted on
-    # it — see _select_villager_step, which owns both.
+    # it — see _select_builder, which owns both.
     idle_present: bool | None = None
     idle_count: int | None = None
     # The players' groups on the minimap, from the newest frame that read it.
@@ -1293,6 +1295,7 @@ def ledger_policy_state(
         soldiers_since_departure=ledger.travel.bought_since_departure(
             ledger.units_bought.total(), now
         ),
+        soldiers_left_behind=ledger.travel.left_behind,
         players_out=ledger.players_out,
         fruitless_targets=ledger.targets.fruitless(
             {enemy.color: enemy.area for enemy in _sightings(ledger)}, now
@@ -3032,11 +3035,12 @@ def _villager_box(entity: Mapping[str, object]) -> _VillagerBox | None:
 
 
 def _verified_villager_target(
-    job: ResourceKind | None = None,
+    job: ResourceKind | None = None, missed: Collection[str] = ()
 ) -> tuple[str, tuple[int, int]] | None:
     """Bind the strongest boxed villager a click can reach, never a class guess.
 
     With a `job`, only a villager standing by that resource (`villager_roles.workers_of`).
+    None of those a click already `missed`.
 
     One with a click point clear of other objects is preferred (`targeting.click_point`):
     live, clicks meant for villagers selected the Town Center, a cow and, 28 times
@@ -3056,7 +3060,9 @@ def _verified_villager_target(
     candidates: list[_VillagerCandidate] = []
     for entity, snapshot in zip(_detected_entities, scene, strict=True):
         box = _villager_box(entity)
-        if box is None or (workers is not None and box.identifier not in workers):
+        if box is None or box.identifier in missed:
+            continue
+        if workers is not None and box.identifier not in workers:
             continue
         if any(ground.contains(box.feet) for ground in builders_ground):
             at_foundations += 1
@@ -4070,7 +4076,6 @@ def build_menu_steps(
     intent: str,
     *,
     menu: str = ECON_MENU,
-    menu_intent: str = "",
 ) -> list[dict[str, object]]:
     """Menu → building → place → select-TC sequence, for an ALREADY-selected villager.
 
@@ -4079,11 +4084,11 @@ def build_menu_steps(
     the structure landed), then select the TC so no menu is left open to re-map
     later keystrokes. The placement is resolved AT CLICK TIME (`auto_placement`)
     so a camera move earlier in the sequence can't strand it on stale coordinates
-    (run 8, F-33: the mill rose wherever the idle villager stood). `build_steps`
-    prepends the villager select.
+    (run 8, F-33: the mill rose wherever the idle villager stood). `_select_builder`
+    comes first.
     """
     return [
-        {"type": "press", "key": menu, "intent": menu_intent or _MENU_NAMES[menu]},
+        {"type": "press", "key": menu, "intent": _MENU_NAMES[menu]},
         {"type": "press", "key": building_key, "intent": f"Select building ({intent})"},
         {
             "type": "click",
@@ -4106,7 +4111,7 @@ def research_steps(name: str, intent: str) -> list[dict[str, object]]:
     """Go to the building that researches `name`, then press its panel key.
 
     One place — shared by the single-shot handler and the tool-loop composite, exactly
-    as `build_steps` is. Where several of the building stand, they take turns: each more
+    as `build_menu_steps` is. Where several of the building stand, they take turns: each more
     press of the "go to" key selects the next one.
     """
     tech = _TECHS[name]
@@ -4186,50 +4191,6 @@ def _research_rejection_reason(name: str) -> str | None:
     if not eligible(RESEARCH[name], ledger_policy_state()):
         return f"{name} no longer eligible against the latest observation and reservations"
     return None
-
-
-def _select_villager_step(intent: str) -> dict[str, object]:
-    """Select the villager that will build, and record how (`selected_by`).
-
-    "." is preferred: it takes an IDLE villager and re-centers the camera, so
-    the placement resolves after the jump (F-33). But "." is a no-op when
-    nothing is idle, and every build ends by pressing "h" — the Town Center then
-    stays selected and the next "q" queues a villager instead of opening the
-    menu. Run 2026_08_21_1 lost 19 of 25 placements that way.
-    """
-    nothing_is_idle = current_ledger().idle_present is False  # None = no reading yet
-    current_ledger().selected_by = "click" if nothing_is_idle else "idle_press"
-    if nothing_is_idle:
-        return {
-            "type": "click",
-            "target_class": "villager",
-            "intent": f"Select villager ({intent})",
-        }
-    return {
-        "type": "press",
-        "key": ".",
-        "rescan": True,
-        "intent": f"Select idle villager ({intent})",
-    }
-
-
-def build_steps(
-    building_key: str, intent: str, *, menu: str = ECON_MENU
-) -> list[dict[str, object]]:
-    """Press/click sequence for a build: select a villager → open the economic
-    build menu → pick the building → place it.
-
-    Shared by the single-shot build handler (`_handle_build`), the tool-loop
-    build composite (`executor_provider.ExecutorProvider._execute_build`), and the housed
-    fallback, so the steps live in exactly one place.
-    """
-    selection = _select_villager_step(intent)
-    refresh: list[dict[str, object]] = (
-        [{"type": "detect", "intent": f"Refresh builder targets ({intent})"}]
-        if selection["type"] == "click"
-        else []
-    )
-    return [*refresh, selection, *build_menu_steps(building_key, intent, menu=menu)]
 
 
 async def _handle_click(action_dict: dict[str, object], intent: str) -> ActionResult:
@@ -4435,40 +4396,93 @@ async def _handle_build(action_dict: dict[str, object], intent: str) -> ActionRe
     mine = _mine_to_open(action_dict.get("mine_kind"))
     site = mine or _side_to_guard(building_name, action_id)
     current_ledger().building_at = None if site is None else site.place
-    steps = build_steps(key, intent, menu=menu)
-    selection_index = 1 if steps[0]["type"] == "detect" else 0
-    for index, step in enumerate(steps):
+    if failure := await _select_builder(intent):
+        _defer_build(action_id, "no villager selected to build")
+        return ActionResult(False, f"no builder: {failure}")
+    place = _place_to_build(key, menu, site, action_id)
+    if failure := await _show_place_to_build(place, mine):
+        return ActionResult(False, failure)
+    return await _place_building(build_menu_steps(key, intent, menu=menu), action_id, intent)
+
+
+async def _select_builder(intent: str) -> str | None:
+    """Select the villager that builds: an idle one with its key, or one with a click. Why
+    none is selected, or None.
+
+    The key does nothing while nobody is idle, and the Town Center stays selected from the
+    order before: run 2026_08_21_1 lost 19 of 25 placements that way.
+    """
+    ledger = current_ledger()
+    if ledger.idle_present is not False:  # None: not read yet.
+        ledger.selected_by = "idle_press"
+        pressed = await _press_idle_villager_key(f"Select idle villager ({intent})")
+        if not pressed.success:
+            return pressed.detail
+        if _selection_rejection("villager") is None:
+            return None
+    ledger.selected_by = "click"
+    return await _select_villager_here_or_at_base(intent)
+
+
+async def _select_villager_here_or_at_base(intent: str) -> str | None:
+    """Select a villager in view, else one near the Town Center; why none is, or None."""
+    if await _select_villager(intent) is None:
+        return None
+    await _look_at_base()
+    return await _select_villager(intent)
+
+
+async def _select_villager(intent: str) -> str | None:
+    """Click villagers in view, one after another, until one is selected; why none is, or
+    None.
+
+    A villager can walk out from under the click, and a view can be too old for one by the
+    time it is read. On 2026-12-29 33 building orders failed at their only try, and the
+    buildings came minutes later.
+    """
+    ledger = current_ledger()
+    missed: set[str] = set()
+    failure = "every view of the villagers was too old to click"
+    for _ in range(_VILLAGER_TRIES):
+        if not await _spatial_refresh():
+            return "no fresh view to find a villager in"
+        if not _fresh_spatial_cache():
+            continue
+        target = _verified_villager_target(missed=missed)
+        if target is None:
+            return "no villager with verified bounds in view"
+
+        villager_id = target[0]
+        inputs_before = ledger.input_revision
+        rejection = await _select_unit(villager_id, "villager", f"Select villager ({intent})")
+        if rejection is None:
+            return None
+
+        failure = rejection
+        # A click refused because the view got too old meanwhile says nothing about the villager.
+        was_clicked = ledger.input_revision != inputs_before
+        if was_clicked:
+            missed.add(villager_id)
+            log.info("villager_click_missed", target_id=villager_id, reason=rejection)
+    return failure
+
+
+async def _place_building(
+    steps: Sequence[dict[str, object]], action_id: str, intent: str
+) -> ActionResult:
+    """Pick a building from the selected villager's menu, and place it in the view."""
+    for step in steps:
+        # The placement is resolved from detected positions at click time. The menu keys
+        # don't move the camera, but by now the builder's view is too old for a click.
+        if step.get("auto_placement") and not await _refresh_without_preview():
+            await _abandon_open_build(steps, action_id, "pre-placement refresh failed")
+            return ActionResult(False, "pre-placement refresh unavailable")
         result = await execute_action(step)
         if not result.success:
-            if index <= selection_index:
-                _defer_build(action_id, "villager refresh failed")
-            else:
-                await _abandon_open_build(steps, action_id, "placement step failed")
+            await _abandon_open_build(steps, action_id, "placement step failed")
             return ActionResult(
                 False, f"build failed at: {step.get('intent', '')}: {result.detail}"
             )
-        if index == 0 and selection_index == 1:
-            target = _verified_villager_target() or await _villager_at_base()
-            if target is None:
-                _defer_build(action_id, "no verified builder target")
-                return ActionResult(False, "no villager with verified bounds in refreshed view")
-            steps[selection_index] = _click_on_builder(target, intent)
-        if index == selection_index:
-            if step.get("type") == "click" and not await _selection_refresh():
-                _defer_build(action_id, "villager selection refresh failed")
-                return ActionResult(False, "villager selection refresh unavailable")
-            if rejection := _selection_rejection("villager"):
-                _defer_build(action_id, "villager selection unverified")
-                return ActionResult(False, rejection)
-            place = _place_to_build(key, menu, site, action_id)
-            if failure := await _show_place_to_build(place, mine):
-                return ActionResult(False, failure)
-        # The placement is resolved from detected positions at click time. The
-        # menu keys don't move the camera, but by now the builder's view is about
-        # 3 s old and click evidence must be under 1 s, so detect again.
-        if index == selection_index + 2 and not await _refresh_without_preview():
-            await _abandon_open_build(steps, action_id, "pre-placement refresh failed")
-            return ActionResult(False, "pre-placement refresh unavailable")
     return ActionResult(True, f"placement input issued ({intent}); awaiting evidence")
 
 
@@ -4492,25 +4506,6 @@ def _defer_build(action_id: str, reason: str) -> None:
     """Hold a catalogued building back for a moment: its builder wasn't ready."""
     if action_id:
         current_ledger().defer_action(action_id, _BUILD_REFRESH_RETRY_DELAY, reason)
-
-
-def _click_on_builder(target: tuple[str, tuple[int, int]], intent: str) -> dict[str, object]:
-    """The click that selects a villager, bound to the view it was found in."""
-    target_id, center = target
-    ledger = current_ledger()
-    captures = (
-        entity.get("capture_id") for entity in _detected_entities if entity.get("id") == target_id
-    )
-    return {
-        "type": "click",
-        "target_id": target_id,
-        "expected_class": "villager",
-        "expected_coords": center,
-        "spatial_revision": ledger.input_revision,
-        "target_camera_revision": ledger.camera_revision,
-        "target_capture_id": next(captures, None),
-        "intent": f"Select villager ({intent})",
-    }
 
 
 async def _show_place_to_build(place: tuple[int, int] | None, mine: KnownMine | None) -> str | None:
@@ -4541,13 +4536,6 @@ def _camp_serves(kind: ResourceKind) -> bool:
     return any(
         tiles_between(mine, camp, tile) <= CAMP_GROUND_TILES for mine in mines for camp in camps
     )
-
-
-async def _villager_at_base() -> tuple[str, tuple[int, int]] | None:
-    """A villager to select near the Town Center, when the view shows none a click can
-    reach: it can be anywhere after the last action."""
-    await _look_at_base()
-    return _verified_villager_target() if await _spatial_refresh() else None
 
 
 def _mine_to_open(kind: object) -> KnownMine | None:
@@ -5096,20 +5084,20 @@ async def _order_selected_to(kind: ResourceKind, intent: str) -> ActionResult:
 
 async def _select_idle_villager(kind: ResourceKind) -> str | None:
     """Select the next idle villager and show it; why none is selected, or None."""
-    selected = await execute_action(
-        {
-            "type": "press",
-            "key": _IDLE_VILLAGER_KEY,
-            "rescan": True,
-            "intent": "Select idle villager",
-        }
-    )
-    if not selected.success:
+    pressed = await _press_idle_villager_key("Select idle villager")
+    if not pressed.success:
         current_ledger().defer_action(
             f"assign_{kind}", _ASSIGNMENT_REFRESH_RETRY_DELAY, "no idle villager selected"
         )
-        return selected.detail
+        return pressed.detail
     return _selection_rejection("villager")
+
+
+async def _press_idle_villager_key(intent: str) -> ActionResult:
+    """Press the key that selects the next idle villager and moves the view to it."""
+    return await execute_action(
+        {"type": "press", "key": _IDLE_VILLAGER_KEY, "rescan": True, "intent": intent}
+    )
 
 
 async def _select_idle_crowd(kind: ResourceKind) -> str | None:
@@ -5395,6 +5383,11 @@ class _ArmySelection:
     failure: str | None = None
     army: SelectedArmy = field(default_factory=SelectedArmy)
 
+    @property
+    def size(self) -> int:
+        """How many soldiers it holds: the panel shows no pictures to count for a single one."""
+        return max(self.army.soldiers, int(self.soldiers))
+
 
 _SelectSoldiers: TypeAlias = Callable[[PreviewCapture], Awaitable[_ArmySelection]]
 
@@ -5403,10 +5396,20 @@ _NO_GRID_CAPTURE = "no frame capture to check the command grid with"
 
 @dataclass(frozen=True, slots=True)
 class _ArmyOrders:
-    """How many selections of soldiers were ordered, and why ordering stopped early."""
+    """How many selections of soldiers were ordered, how many soldiers those held, and why
+    ordering stopped early."""
 
-    selections: int
+    selections: int = 0
+    soldiers: int = 0
     failure: str | None = None
+
+    def followed_by(self, later: "_ArmyOrders") -> "_ArmyOrders":
+        """Both as one."""
+        return _ArmyOrders(
+            self.selections + later.selections,
+            self.soldiers + later.soldiers,
+            later.failure or self.failure,
+        )
 
 
 async def _handle_read_army(_action_dict: dict[str, object], _intent: str) -> ActionResult:
@@ -5421,9 +5424,8 @@ async def _handle_read_army(_action_dict: dict[str, object], _intent: str) -> Ac
     selection = await _select_idle_soldiers(capture)
     if selection.failure is not None:
         return _army_reading_failed(selection.failure)
-    count = max(selection.army.soldiers, int(selection.soldiers))
-    current_ledger().army = ArmyReading(selection.soldiers, _now(), count)
-    log.info("army_read", idle=selection.soldiers, soldiers=count)
+    current_ledger().army = ArmyReading(selection.soldiers, _now(), selection.size)
+    log.info("army_read", idle=selection.soldiers, soldiers=selection.size)
     return ActionResult(True, "soldiers are idle" if selection.soldiers else "no soldier is idle")
 
 
@@ -5433,7 +5435,8 @@ def _army_reading_failed(reason: str) -> ActionResult:
 
 
 async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> ActionResult:
-    """Attack-move every idle soldier to an enemy's town on the minimap.
+    """Attack-move the army to an enemy's town on the minimap: all of it while nothing
+    keeps it at home, and else every idle soldier.
 
     Ctrl+comma selects up to 60 idle soldiers without moving the camera, and an
     empty grid after it means none is left. R waits for a target, shown by the
@@ -5449,8 +5452,22 @@ async def _handle_attack_army(action_dict: dict[str, object], _intent: str) -> A
     target = _attack_target(color)
     if isinstance(target, ActionResult):
         return target
-    orders = await _order_army(target.point, capture, _select_idle_soldiers)
+    orders = await _order_attackers(target.point, capture)
     return _settle_attack(color, target, orders)
+
+
+async def _order_attackers(point: tuple[int, int], capture: PreviewCapture) -> _ArmyOrders:
+    """Send the whole army to `point`, or the idle soldiers while the others are needed.
+
+    Where the whole army should go, none goes without it: on 2026-12-29 the soldiers that
+    stood in a river weren't idle, and 19 of 77 went alone.
+    """
+    if not ledger_policy_state().whole_army_free:
+        return await _order_army(point, capture, _select_idle_soldiers)
+    army = await _order_selection(point, capture, _select_any_soldiers)
+    if not army.selections:
+        return army
+    return army.followed_by(await _order_army(point, capture, _select_idle_soldiers))
 
 
 def _attack_target(color: EnemyColor) -> PlayerGroup | ActionResult:
@@ -5475,6 +5492,7 @@ def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) 
     """
     ledger = current_ledger()
     action = attack_action(color)
+    at_home = ledger_policy_state(ledger).soldiers_at_home or 0
     _note_idle_soldiers_ordered(orders)
     if orders.selections == 0:
         return ActionResult(False, orders.failure or "no idle soldier to send")
@@ -5488,8 +5506,17 @@ def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) 
     target_area = target.area if sighting is None else sighting.area
     ledger.targets.note_attack(color, target_area, _now())
     ledger.last_attack = AttackOrder(color, _now(), target_area)
-    ledger.travel.note_departure(ledger.units_bought.total())
-    log.info("army_attack_ordered", action=action, selections=orders.selections, point=target.point)
+    ledger.travel.note_departure(
+        ledger.units_bought.total(), left_behind=max(at_home - orders.soldiers, 0)
+    )
+    log.info(
+        "army_attack_ordered",
+        action=action,
+        selections=orders.selections,
+        soldiers=orders.soldiers,
+        left_behind=ledger.travel.left_behind,
+        point=target.point,
+    )
     return ActionResult(True, detail)
 
 
@@ -5498,6 +5525,8 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
     the base: the idle ones, and all of an army away that has to come home.
 
     Siege units stay where they are. They are slow, and good against buildings only.
+    Against ships the soldiers go to the edge of the base only: on 2026-12-29 about 50
+    walked into a river to reach one, and stood there for 10 minutes.
     """
     ledger = current_ledger()
     capture = _preview_capture_fn
@@ -5507,22 +5536,32 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
     seen_ago = _now() - ledger.base_watch.last_reading_at
     if target is None or seen_ago > _MINIMAP_MAX_AGE_SECONDS:
         return ActionResult(False, "no enemy moved near the base in the last readings")
-    recalled = ledger_policy_state(ledger).recall_due
-    called = await _call_army(target.point, capture) if recalled else 0
-    rest = await _order_army(target.point, capture, _select_idle_fighters)
-    return _settle_defence(target.point, called, rest)
+    point = _defence_point(target)
+    called = _ArmyOrders()
+    if ledger_policy_state(ledger).recall_due:
+        called = await _order_selection(point, capture, _select_any_fighters)
+    rest = await _order_army(point, capture, _select_idle_fighters)
+    return _settle_defence(point, called, rest)
 
 
-def _settle_defence(point: tuple[int, int], called: int, idle: _ArmyOrders) -> ActionResult:
-    """Confirm a defence that ordered soldiers: `called` selections of an army away, and
+def _defence_point(intruder: PlayerGroup) -> tuple[int, int]:
+    """Where soldiers meet `intruder`: where it is, or on land before it for a ship."""
+    base = ledger_policy_state().own_base
+    if base is None or not intruder.afloat:
+        return intruder.point
+    return edge_towards(base, intruder).point
+
+
+def _settle_defence(point: tuple[int, int], called: _ArmyOrders, idle: _ArmyOrders) -> ActionResult:
+    """Confirm a defence that ordered soldiers: those `called` home from an attack, and
     the `idle` ones."""
     ledger = current_ledger()
-    orders = replace(idle, selections=called + idle.selections)
+    orders = called.followed_by(idle)
     _note_idle_soldiers_ordered(orders)
     if orders.selections == 0:
         return ActionResult(False, orders.failure or "no idle soldier to send")
     ledger.defended_at = _now()
-    if called:
+    if called.selections:
         ledger.travel.note_call_home(_now())
     detail = f"{orders.selections} selection(s) of soldiers sent to defend at {point}"
     ledger.record_outcome(
@@ -5531,7 +5570,7 @@ def _settle_defence(point: tuple[int, int], called: int, idle: _ArmyOrders) -> A
     log.info(
         "base_defence_ordered",
         selections=orders.selections,
-        recalled=bool(called),
+        recalled=bool(called.selections),
         point=point,
     )
     return ActionResult(True, detail)
@@ -5731,13 +5770,8 @@ async def _send_repairer(building: str, intent: str) -> str | None:
     # A right-click does it. Where the last one changed nothing, the repair key is tried.
     by_key = ledger.upkeep.tries_in_vain(building) % 2 == 1
     ledger.upkeep.note_try(building, _now())
-    if not await _spatial_refresh():
-        return "no fresh view of the building"
-    villager = _verified_villager_target()
-    if villager is None:
-        return f"no villager a click can reach near the {building}"
-    if failure := await _select_unit(villager[0], "villager", f"Select a repairer ({intent})"):
-        return failure
+    if failure := await _select_villager(intent):
+        return f"no repairer near the {building}: {failure}"
     if not await _spatial_refresh():
         return "no fresh view of the building"
     target = _nearest_to_middle(frozenset({building}))
@@ -5820,12 +5854,7 @@ async def _select_building_at(place: tuple[int, int], building: str, intent: str
 
 async def _send_builder(site: Worksite, intent: str) -> str | None:
     """Order a villager in view to complete `site`; why it failed, or None."""
-    if not await _spatial_refresh():
-        return "no fresh view of the base"
-    villager = _verified_villager_target()
-    if villager is None:
-        return "no villager a click can reach near the base"
-    if failure := await _select_unit(villager[0], "villager", f"Select a builder ({intent})"):
+    if failure := await _select_villager(intent):
         return failure
     place = _place_of(site)
     if place is None:
@@ -5975,24 +6004,25 @@ async def _order_army(
 ) -> _ArmyOrders:
     """Order idle soldiers to a minimap point a selection at a time, until `select` finds
     no more."""
-    for selections in range(_ARMY_SELECTION_LIMIT):
-        selection = await select(capture)
-        if selection.failure is not None:
-            return _ArmyOrders(selections, selection.failure)
-        if not selection.soldiers:
-            return _ArmyOrders(selections)
-        if failure := await _attack_move(point, capture):
-            return _ArmyOrders(selections, failure)
-    return _ArmyOrders(_ARMY_SELECTION_LIMIT)
+    orders = _ArmyOrders()
+    for _ in range(_ARMY_SELECTION_LIMIT):
+        one = await _order_selection(point, capture, select)
+        orders = orders.followed_by(one)
+        if not one.selections:
+            break
+    return orders
 
 
-async def _call_army(point: tuple[int, int], capture: PreviewCapture) -> int:
-    """Order up to 60 soldiers, whatever they do now, to a minimap point; how many
-    selections took the order."""
-    selection = await _without_siege(_select_any_soldiers, capture)
+async def _order_selection(
+    point: tuple[int, int], capture: PreviewCapture, select: _SelectSoldiers
+) -> _ArmyOrders:
+    """Order the soldiers that `select` finds to a minimap point."""
+    selection = await select(capture)
     if not selection.soldiers:
-        return 0
-    return int(await _attack_move(point, capture) is None)
+        return _ArmyOrders(failure=selection.failure)
+    if failure := await _attack_move(point, capture):
+        return _ArmyOrders(failure=failure)
+    return _ArmyOrders(1, selection.size)
 
 
 async def _select_idle_soldiers(capture: PreviewCapture) -> _ArmySelection:
@@ -6003,6 +6033,11 @@ async def _select_idle_soldiers(capture: PreviewCapture) -> _ArmySelection:
 async def _select_any_soldiers(capture: PreviewCapture) -> _ArmySelection:
     """Select up to 60 soldiers, also those that fight."""
     return await _select_soldiers("shift", "Select the army", capture)
+
+
+async def _select_any_fighters(capture: PreviewCapture) -> _ArmySelection:
+    """Select up to 60 soldiers, also those that fight, without the siege units."""
+    return await _without_siege(_select_any_soldiers, capture)
 
 
 async def _select_idle_fighters(capture: PreviewCapture) -> _ArmySelection:

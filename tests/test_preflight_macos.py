@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from gameplay_agent import preflight
+from gameplay_agent.process_speed import SpeedReading
 from gameplay_agent.window import GameGeometry
 
 from tests.window_fakes import MAC_GAME
@@ -114,3 +115,9 @@ def test_a_layout_that_cannot_type_an_agent_key_blocks_the_run(
     assert not check.passed
     assert check.blocking
     assert "Russian layout can't type a" in check.detail
+
+
+@pytest.mark.parametrize(("wait_ms", "passed"), [(12.0, True), (104.0, False)])
+def test_an_agent_that_macos_slows_down_gets_a_warning(wait_ms: float, passed: bool) -> None:
+    check = preflight._speed_check(SpeedReading(wait_ms))
+    assert (check.passed, check.blocking) == (passed, False)

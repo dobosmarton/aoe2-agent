@@ -34,14 +34,17 @@ class ArmyReading:
 class ArmyTravel:
     """Whether the army is away from the base, by the orders it got.
 
-    Every idle soldier goes with an attack, so only those bought since then are at home.
+    At home are the soldiers that did not go with the last attack, and those bought since.
     """
 
+    left_behind: int = 0
     _bought_at_departure: int | None = None
     _called_at: float | None = None
 
-    def note_departure(self, bought: int) -> None:
-        """Note an attack order, with `bought` soldiers bought so far this game."""
+    def note_departure(self, bought: int, *, left_behind: int = 0) -> None:
+        """Note an attack order, with `bought` soldiers bought so far this game, and
+        `left_behind` of the soldiers at home not sent."""
+        self.left_behind = left_behind
         self._bought_at_departure = bought
         self._called_at = None
 

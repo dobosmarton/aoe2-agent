@@ -16,7 +16,7 @@ from ..entity_utils import resource_kind
 from .candidates import Block, BlockKind, blocked_by
 from .catalog import AGE_UPS, BY_ID, RESEARCH, TRADE_LOT, UNITS, ActionSpec, Resource
 from .forces import soldiers
-from .income import income_ways, quick_income_ways, seconds_to_afford
+from .income import income_ways, quick_income_ways, seconds_to_afford, unused_gold_buys
 from .traits import ADD_ROOM, INCOME_BUILDS
 
 if TYPE_CHECKING:
@@ -36,6 +36,10 @@ _AGE_PATIENCE_SECONDS = 240.0
 # The last part of a large price is bought at the market when the purchase waits for it:
 # at most one lot, and no more than this share of the price.
 _SMALL_SHORTFALL_SHARE = 0.25
+# A larger part of a large price, up to this share of it, is bought with gold that lies
+# unused: on 2026-12-29 the castle waited for stone beside 1,000 gold.
+_LARGE_PRICE = 3 * TRADE_LOT
+_BOUGHT_SHARE = 0.5
 # Blocks that end by themselves within moments: they don't make a need hopeless.
 _PASSING_BLOCKS: frozenset[BlockKind] = frozenset(
     {"pending", "held", "unread", "worker", "not_due", "enough"}
@@ -227,12 +231,20 @@ def _stock_step(way: ActionSpec, need: Need, state: PolicyState) -> _NextStep:
     slowest = max(waits, key=waits.__getitem__)
     if waits[slowest] <= need.patience:
         return Saving(way.id, need.name, need.rank, need.weight, MappingProxyType(cost))
-    lacking = cost[slowest] - state.uncommitted(slowest)
-    small = lacking <= min(TRADE_LOT, cost[slowest] * _SMALL_SHORTFALL_SHARE)
     no_income = state.villager_jobs.get(slowest) == 0
     rank = Rank.UNBLOCK if no_income and need.rank is Rank.GOALS else need.rank
-    ways = quick_income_ways(slowest, state) if small else income_ways(slowest, state)
+    buys = _market_completes(slowest, cost[slowest], state)
+    ways = quick_income_ways(slowest, state) if buys else income_ways(slowest, state)
     return replace(need, name=f"{slowest} income", rank=rank, ways=ways)
+
+
+def _market_completes(kind: Resource, price: int, state: PolicyState) -> bool:
+    """Whether what is missing of `price` is small, or gold nobody uses pays for it."""
+    lacking = price - state.uncommitted(kind)
+    if lacking <= min(TRADE_LOT, price * _SMALL_SHORTFALL_SHARE):
+        return True
+    in_reach = price >= _LARGE_PRICE and lacking <= price * _BOUGHT_SHARE
+    return in_reach and unused_gold_buys(kind, lacking, state)
 
 
 def _price_kept(way: ActionSpec, block: Block, need: Need, state: PolicyState) -> Saving | None:

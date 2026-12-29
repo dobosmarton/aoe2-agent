@@ -203,6 +203,18 @@ def test_defend_or_attack_the_army_defends() -> None:
     assert not [option for option in plan.options if option.action.startswith("attack_")]
 
 
+def test_castle_or_soldiers_the_first_castle_goes_before_more_soldiers() -> None:
+    ways = _ways(plan_for(_under_attack(population=85), []), "a safe base")
+    assert ways[:2] == ["defend_base", "build_castle"]
+
+
+def test_castle_or_soldiers_a_second_castle_waits_for_them() -> None:
+    standing = town().buildings_seen | {"castle"}
+    state = _under_attack(population=85, buildings_seen=standing)
+    ways = _ways(plan_for(state, []), "a safe base")
+    assert ways[-1] == "build_castle"
+
+
 @pytest.mark.parametrize(
     ("posture", "first"), [("peace", "advance_to_castle"), ("threat", "train_spearman")]
 )
@@ -256,6 +268,28 @@ def test_new_mine_or_market_the_market_serves_when_every_mine_is_dangerous() -> 
     state = town(gold=0, villager_jobs={**JOBS, "gold": 0}, mines=(mine,))
     state = replace(state, visible_classes=frozenset({"villager"}))
     assert choose(state, goal_of("gold", "800")).action.startswith("sell_")
+
+
+@pytest.mark.parametrize(
+    ("gold", "bought"), [(1200, True), (400, False)], ids=["unused gold", "little gold"]
+)
+def test_new_mine_or_market_unused_gold_buys_half_of_a_large_price(gold: int, bought: bool) -> None:
+    state = town(stone=400, gold=gold, villager_jobs={**JOBS, "stone": 1})
+    plan = plan_for(state, [goal_of("building", "castle")])
+    assert ("buy_stone" in _ways(plan, "building castle")) == bought
+
+
+@pytest.mark.parametrize("stone", [300, 100])
+def test_new_mine_or_market_more_than_half_of_a_price_is_gathered(stone: int) -> None:
+    state = town(stone=stone, gold=2000, villager_jobs={**JOBS, "stone": 1})
+    plan = plan_for(state, [goal_of("building", "castle")])
+    assert "buy_stone" not in _ways(plan, "building castle")
+
+
+def test_new_mine_or_market_gold_for_a_large_price_is_mined() -> None:
+    state = town(gold=500, food=3000, wood=3000, villager_jobs={**JOBS, "gold": 1})
+    plan = plan_for(state, [goal_of("age", "Imperial Age")])
+    assert not [option.action for option in plan.options if option.action.startswith("sell_")]
 
 
 def _without_gold(**changes: object) -> PolicyState:

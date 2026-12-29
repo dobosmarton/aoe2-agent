@@ -194,7 +194,12 @@ class DecisionLog:
 
 def log_of_run(run_file: Path) -> DecisionLog:
     """The decision log beside the run log `logs/runs/<game>.jsonl`."""
-    return DecisionLog(run_file.parent.parent / "states" / run_file.name)
+    return DecisionLog(decisions_file(run_file))
+
+
+def decisions_file(run_file: Path) -> Path:
+    """Where the decisions of the game in `run_file` are kept."""
+    return run_file.parent.parent / "states" / run_file.name
 
 
 def read_decisions(path: Path) -> Iterator[DecisionRecord]:
@@ -207,4 +212,12 @@ def read_decisions(path: Path) -> Iterator[DecisionRecord]:
                 yield reader.validate_json(line)
 
 
-__all__ = ["DecisionLog", "DecisionRecord", "Json", "as_json", "log_of_run", "read_decisions"]
+__all__ = [
+    "DecisionLog",
+    "DecisionRecord",
+    "Json",
+    "as_json",
+    "decisions_file",
+    "log_of_run",
+    "read_decisions",
+]

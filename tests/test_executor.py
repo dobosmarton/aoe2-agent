@@ -902,14 +902,6 @@ def test_a_build_detects_again_just_before_placing(
         calls.append(f"step {step.get('key') or step['type']}")
         return ex.ActionResult(True, "ok")
 
-    steps = [
-        {"type": "press", "key": ".", "intent": "select builder"},
-        {"type": "press", "key": "q", "intent": "economic menu"},
-        {"type": "press", "key": "q", "intent": "house"},
-        {"type": "click", "auto_placement": True, "intent": "place"},
-        {"type": "press", "key": "h", "intent": "clear"},
-    ]
-
     async def full_refresh() -> bool:
         pytest.fail("placement needs positions, not another HUD read")
 
@@ -917,7 +909,6 @@ def test_a_build_detects_again_just_before_placing(
     ex.set_rescan_fn(full_refresh)
     ex.set_placement_refresh_fn(detect)
     monkeypatch.setattr(ex, "build_rejection", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(ex, "build_steps", lambda *_args, **_kwargs: [dict(s) for s in steps])
     monkeypatch.setattr(ex, "execute_action", execute)
     monkeypatch.setattr(ex, "_selection_rejection", lambda _expected: None)
     result = _run(ex._handle_build({"building_key": "q", "menu": "q"}, "house"))
@@ -1665,26 +1656,17 @@ def test_resolve_coords_auto_placement_resolves_at_click_time(
     assert (detail, coords) == ("", (321, 654))
 
 
-def test_build_steps_sequence() -> None:
-    """build_steps: select villager (rescan) -> econ menu -> building key ->
-    auto-placed click -> select TC (leave the UI clean so later keys can't land
-    in a leaked menu — runs 6-7 built phantom outposts that way; escape here
-    opened the game menu when nothing needed canceling, run 8 F-32)."""
-    steps = ex.build_steps("w", "build mill")
-    assert [s["type"] for s in steps] == ["press", "press", "press", "click", "press"]
-    assert steps[0]["rescan"] is True  # '.' moves the camera → refresh entities
-    assert steps[2]["key"] == "w"  # building_key selects the structure
-    assert steps[3]["auto_placement"] is True  # placement resolved at click time (F-33)
-    assert "x" not in steps[3]  # no pre-computed spot survives the camera jump
-    assert steps[4]["key"] == "h"  # UI-state hygiene without the game menu
-
-
-def test_build_selects_by_click_when_nothing_is_idle(fake_pyautogui: _FakePyautogui) -> None:
-    """'.' is a no-op with nothing idle, so the leftover TC eats the next 'q'."""
-    ex.observe_hud(10, 30, {}, idle_present=False)
-    steps = ex.build_steps("w", "build mill")
-    assert steps[0]["type"] == "detect"
-    assert steps[1]["target_class"] == "villager"
+def test_build_menu_steps_sequence() -> None:
+    """Econ menu -> building key -> auto-placed click -> select TC (leave the UI
+    clean so later keys can't land in a leaked menu — runs 6-7 built phantom
+    outposts that way; escape here opened the game menu when nothing needed
+    canceling, run 8 F-32)."""
+    steps = ex.build_menu_steps("w", "build mill")
+    assert [s["type"] for s in steps] == ["press", "press", "click", "press"]
+    assert steps[1]["key"] == "w"  # building_key selects the structure
+    assert steps[2]["auto_placement"] is True  # placement resolved at click time (F-33)
+    assert "x" not in steps[2]  # no pre-computed spot survives the camera jump
+    assert steps[3]["key"] == "h"  # UI-state hygiene without the game menu
 
 
 def test_no_idle_build_aborts_when_fresh_detection_fails(
@@ -1698,10 +1680,9 @@ def test_no_idle_build_aborts_when_fresh_detection_fails(
     async def unavailable() -> bool:
         return False
 
-    ex.set_rescan_full_fn(unavailable)
+    ex.set_placement_refresh_fn(unavailable)
     result = _run(ex.execute_action({"type": "build", "building_key": "q", "intent": "house"}))
-    assert not result.success
-    assert not fake_pyautogui.calls
+    assert (result.success, "click" in fake_pyautogui.names()) == (False, False)
 
 
 def test_no_idle_build_rejects_low_confidence_worker_without_clicking(
@@ -1728,24 +1709,6 @@ def test_no_idle_build_rejects_low_confidence_worker_without_clicking(
     result = _run(ex.execute_action({"type": "build", "building_key": "q", "intent": "house"}))
     assert not result.success
     assert fake_pyautogui.calls == [("press", ("h",), {})]  # A look at the base, no click.
-
-
-def test_build_presses_dot_when_a_villager_is_idle(fake_pyautogui: _FakePyautogui) -> None:
-    """An idle villager is the better builder, and '.' re-centers the camera (F-33)."""
-    ex.observe_hud(10, 30, {}, idle_present=True)
-    assert ex.build_steps("w", "build mill")[0]["key"] == "."
-
-
-def test_selection_mode_is_recorded_when_the_step_is_built(
-    fake_pyautogui: _FakePyautogui,
-) -> None:
-    """Not re-derived at settlement: the pipeline runs a build one turn after it
-    is planned, and `_sync_turn_state` refreshes idle_present in between."""
-    ex.observe_hud(10, 30, {"wood": 200}, idle_present=False)
-    ex.build_steps("w", "build mill")  # planned in this turn: selects by click
-    ex.observe_hud(10, 30, {"wood": 200}, idle_present=True)  # next turn's sync
-    ex._note_pending_placement("w", point=(11, 22))  # the build finally runs
-    assert ex._build_gates.pending_placements[0].selected_by == "click"
 
 
 # ---------------------------------------------------------------------------
@@ -1984,13 +1947,13 @@ def test_the_military_menu_opens_before_its_building_key(
     fake_pyautogui: _FakePyautogui,
 ) -> None:
     """Barracks is w→q. Without the menu the same `q` would build a House."""
-    steps = ex.build_steps("q", "barracks", menu=ex.MILITARY_MENU)
-    assert [s.get("key") for s in steps[:3]] == [".", "w", "q"]
+    steps = ex.build_menu_steps("q", "barracks", menu=ex.MILITARY_MENU)
+    assert [s.get("key") for s in steps[:2]] == ["w", "q"]
 
 
 def test_the_econ_menu_stays_the_default(fake_pyautogui: _FakePyautogui) -> None:
-    steps = ex.build_steps("w", "mill")
-    assert [s.get("key") for s in steps[:3]] == [".", "q", "w"]
+    steps = ex.build_menu_steps("w", "mill")
+    assert [s.get("key") for s in steps[:2]] == ["q", "w"]
 
 
 def test_the_same_key_means_different_buildings_per_menu() -> None:

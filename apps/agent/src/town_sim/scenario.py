@@ -16,6 +16,8 @@ from ..entity_utils import ResourceKind
 from ..players import EnemyColor, MineKind
 
 AgeName: TypeAlias = Literal["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"]
+# What raiders are: a group of many kinds, or riders.
+RaiderKind: TypeAlias = Literal["soldier", "knight"]
 
 
 def _as_range(value: object) -> object:
@@ -59,6 +61,8 @@ Measure: TypeAlias = Literal[
     "attacks_on_the_dead",
     # The smallest army an attack was ordered with.
     "smallest_attack",
+    # The army the first attack was ordered with; 0 without one.
+    "first_attack",
     # 1 while the town stands, 0 once it is lost.
     "alive",
 ]
@@ -86,6 +90,7 @@ class Raids(_Part):
     first: Drawn
     every: Drawn = (6, 10)
     share: Drawn = (0.4, 0.7)
+    unit: RaiderKind = "soldier"
 
 
 class Enemy(_Part):
@@ -126,6 +131,14 @@ class Town(_Part):
 class Raid(_Part):
     color: EnemyColor
     soldiers: Drawn
+    unit: RaiderKind = "soldier"
+
+
+class Ships(_Part):
+    """Ships that stay on the water beside the base."""
+
+    color: EnemyColor
+    count: Drawn
 
 
 class Event(_Part):
@@ -134,15 +147,16 @@ class Event(_Part):
     minute: Drawn
     lose: str | None = None
     raid: Raid | None = None
+    ships: Ships | None = None
     villagers_die: Drawn | None = None
     # A mine kind near the base that is used up.
     mines_end: MineKind | None = None
 
     @model_validator(mode="after")
     def _one_thing(self) -> Self:
-        told = (self.lose, self.raid, self.villagers_die, self.mines_end)
+        told = (self.lose, self.raid, self.ships, self.villagers_die, self.mines_end)
         if sum(each is not None for each in told) != 1:
-            raise ValueError("an event is one of lose, raid, villagers_die and mines_end")
+            raise ValueError("an event is one of lose, raid, ships, villagers_die and mines_end")
         return self
 
 
@@ -150,6 +164,8 @@ class GoalLine(_Part):
     metric: str
     target: str
     priority: int = 8
+    # The minute the strategist sets it.
+    since: float = 0.0
 
 
 class Check(_Part):
@@ -211,8 +227,10 @@ __all__ = [
     "GoalLine",
     "Measure",
     "Mine",
+    "RaiderKind",
     "Raids",
     "Scenario",
+    "Ships",
     "Town",
     "load_scenario",
 ]

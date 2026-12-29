@@ -22,6 +22,7 @@ from PIL import Image
 
 from .game_profile import GameProfile, load_profile
 from .game_screen import hud_brightness, popup_open
+from .process_speed import GAME_MODE_FIX, SLOWED_ABOVE_MS, SpeedReading, measure_speed
 from .resource_ocr import (
     calibration_for,
     prepare_hud_pixels,
@@ -237,7 +238,19 @@ def _macos_checks(profile: GameProfile) -> list[PreflightCheck]:
             "choose Internet & Web (sRGB) in System Settings > Displays",
             blocking=False,
         ),
+        _speed_check(measure_speed()),
     ]
+
+
+def _speed_check(reading: SpeedReading) -> PreflightCheck:
+    """Whether the agent runs at full speed. macOS slows it only while the game fills the
+    screen, so a pass with another window in front proves little."""
+    return PreflightCheck(
+        "full_speed",
+        not reading.is_slowed,
+        f"a wait of 10 ms takes {reading.wait_ms:.0f} ms; above {SLOWED_ABOVE_MS:.0f} ms, {GAME_MODE_FIX}",
+        blocking=False,
+    )
 
 
 def _band_check(rgb: np.ndarray) -> PreflightCheck:

@@ -342,12 +342,13 @@ class Hands:
         self.ledger.army = ArmyReading(idle > 0, self.now(), min(idle, _LARGEST_SELECTION))
         return ActionResult(True, f"{idle} soldiers are idle")
 
-    def attack_army(self, order: _Order, _state: PolicyState) -> ActionResult:
+    def attack_army(self, order: _Order, state: PolicyState) -> ActionResult:
         color = cast("EnemyColor", order["color"])
         target = executor._attack_target(color)
         if isinstance(target, ActionResult):
             return target
-        sent = self._send(self.world.idle_squads(), self.world.neighbour(color).place)
+        attackers = self.world.army if state.whole_army_free else self.world.idle_squads()
+        sent = self._send(attackers, self.world.neighbour(color).place)
         self.world.siege_aimed = False
         if sent:
             self.world.note_attack(color, sent)
@@ -360,10 +361,11 @@ class Hands:
         if self._slips("defend_base"):
             return _failed("the soldiers did not take the order")
         self._leave_siege_behind()
+        point = executor._defence_point(target)
         away = [squad for squad in self.world.army if not self.world.near_base(squad)]
-        called = self._send(_fighters(away), target.place) if state.recall_due else 0
-        idle = self._send(_fighters(self.world.idle_squads()), target.place)
-        return executor._settle_defence(target.point, _orders(called).selections, _orders(idle))
+        called = self._send(_fighters(away), place_at(point)) if state.recall_due else 0
+        idle = self._send(_fighters(self.world.idle_squads()), place_at(point))
+        return executor._settle_defence(point, _orders(called), _orders(idle))
 
     def _leave_siege_behind(self) -> None:
         self.world.army = [part for squad in self.world.army for part in without_siege(squad)]
@@ -457,7 +459,7 @@ def _fighters(squads: list[Squad]) -> list[Squad]:
 
 
 def _orders(soldiers: int) -> executor._ArmyOrders:
-    return executor._ArmyOrders(math.ceil(soldiers / _LARGEST_SELECTION))
+    return executor._ArmyOrders(math.ceil(soldiers / _LARGEST_SELECTION), soldiers)
 
 
 _HANDLERS: Mapping[str, Callable[[Hands, _Order, PolicyState], ActionResult]] = MappingProxyType(

@@ -11,6 +11,7 @@ just eval-all                   # offline: replay every production scenario
 just eval apps/agent/src/scenarios/production/castle_imperial_army.yaml
 just game-report logs/runs/<game>.jsonl   # what went wrong in a game, from its log
 just town-sim                   # offline: the decisions in simulated towns, about 30 s
+just screen-sim                 # offline: one building order on a drawn screen, about 45 s
 just replay-decisions logs/states/<game>.jsonl   # what the present code would do in that game
 ```
 
@@ -52,9 +53,11 @@ Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
 | `goals.py`, `memory.py`, `memory_chain.py` | Goals and alarms, in-game memory, cross-game memory |
 | `prompts/` | `core.md`, `hotkeys.md`, `strategist.md` and one file per age |
 | `scenario_runner.py`, `scenarios/production/` | Offline replays |
-| `game_report.py` | The report on a game |
+| `game_report.py`, `pace.py` | The report on a game, and the pace of the agent in it |
+| `process_speed.py` | Noticing that macOS slows the agent down |
 | `decision_log.py`, `decision_replay.py` | Recording each decision, and asking it again |
 | `town_sim/`, `scenarios/towns/` | The simulated town, and its scenarios |
+| `screen_sim/` | The drawn screen for the detector, the text reader and the executor |
 | `synth_game_loop.py` | The loop the synthetic arena uses instead of `game_loop.py` |
 
 ## Limits

@@ -2,8 +2,9 @@
 
 The class of a need decides first. Inside a class the score decides: how much the need
 matters, how long it waits, and how probable the advisor thinks the action is. Waiting
-never moves a need to another class, but growth gets a turn after a few turns of what
-matters more. A purchase worth saving for keeps its price from everything that matters less.
+never moves a need to another class, but goals and growth each get a turn after a few turns
+of what matters more. A purchase worth saving for keeps its price from everything that
+matters less.
 """
 
 from __future__ import annotations
@@ -32,9 +33,11 @@ _LOYALTY = 0.15
 # How often in a row one need is served while another could be. Safety gets more.
 _TURNS_IN_A_ROW = 3
 _TURNS_FOR_SAFETY = 4
-# After this many turns of more important needs, one that lets the town grow is served.
-# On 2026-12-28 the goals always had an action, so for 10 minutes nobody trained villagers.
-_TURNS_BEFORE_GROWTH = 3
+# After this many turns of more important needs, a class that waits is served. On 2026-12-28
+# the goals always had an action, so for 10 minutes nobody trained villagers. On 2026-12-29
+# there were always idle villagers or too little room, so the castle that was a goal was
+# possible in 41 decisions and never built.
+_TURNS_BEFORE_WAITING_CLASS = 3
 # A need not seen for this long starts to wait anew: its action may only be held back.
 _FORGET_SECONDS = 20.0
 _NO_PROBABILITIES: Mapping[str, float] = MappingProxyType({})
@@ -67,7 +70,8 @@ class Arbiter:
     _last_seen: dict[str, float] = field(default_factory=dict)
     _last_need: str = ""
     _turns: int = 0
-    # Turns in a row that went to needs more important than growth.
+    # Turns in a row that went to needs more important than goals, and than growth.
+    _turns_without_goal: int = 0
     _turns_without_growth: int = 0
 
     def choose(
@@ -83,7 +87,7 @@ class Arbiter:
         ranked = self.ranked(plan, saving, state, now, probabilities)
         if not ranked:
             return Choice(None, saving=saving)
-        option, score = self._growth_due(ranked) or self._with_others_served(ranked)
+        option, score = self._waiting_class_due(ranked) or self._with_others_served(ranked)
         return Choice(option, score, saving)
 
     def ranked(
@@ -107,6 +111,7 @@ class Arbiter:
         """Note that `option` ran: its need stops waiting, whether it worked or not."""
         self._turns = self._turns + 1 if option.need == self._last_need else 1
         self._last_need = option.need
+        self._turns_without_goal = self._turns_without_goal + 1 if option.rank < Rank.GOALS else 0
         self._turns_without_growth = (
             self._turns_without_growth + 1 if option.rank < Rank.GROW else 0
         )
@@ -150,12 +155,14 @@ class Arbiter:
             if cost[kind]
         )
 
-    def _growth_due(self, ranked: list[tuple[Option, float]]) -> tuple[Option, float] | None:
-        """The best option that lets the town grow, once more important needs had their
-        turns. Safety never waits for it."""
-        if ranked[0][0].rank is Rank.SURVIVE or self._turns_without_growth < _TURNS_BEFORE_GROWTH:
+    def _waiting_class_due(self, ranked: list[tuple[Option, float]]) -> tuple[Option, float] | None:
+        """The best option for a goal, or else for growth, once more important needs had
+        their turns. Safety never waits for it."""
+        if ranked[0][0].rank is Rank.SURVIVE:
             return None
-        return next((item for item in ranked if item[0].rank is Rank.GROW), None)
+        waited = ((Rank.GOALS, self._turns_without_goal), (Rank.GROW, self._turns_without_growth))
+        due = [rank for rank, turns in waited if turns >= _TURNS_BEFORE_WAITING_CLASS]
+        return next((item for rank in due for item in ranked if item[0].rank is rank), None)
 
     def _with_others_served(self, ranked: list[tuple[Option, float]]) -> tuple[Option, float]:
         """The first option, unless its need had its turns and another need has one."""

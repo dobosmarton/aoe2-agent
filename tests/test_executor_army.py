@@ -4,6 +4,7 @@ scouts and crowds of idle villagers."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +12,7 @@ from gameplay_agent import executor as ex
 from gameplay_agent.army_panel import SelectedArmy
 from gameplay_agent.players import DarkPlace, PlayerGroup, Surroundings
 from gameplay_agent.policy.army import ArmyReading
+from gameplay_agent.policy.posture import PostureTracker
 
 from tests.army_frames import ArmyGame, play
 
@@ -100,6 +102,17 @@ def test_an_army_at_home_gets_only_its_idle_soldiers_ordered(
     raided.travel = ex.ArmyTravel()
     _, game = _defend(monkeypatch, _FIGHTERS)
     assert game.keys == ["ctrl+,", "r", "ctrl+,"]
+
+
+def test_soldiers_meet_a_ship_on_land(
+    monkeypatch: pytest.MonkeyPatch, raided: ex.ActionLedger
+) -> None:
+    """On 2026-12-29 about 50 soldiers stood in a river for 10 minutes to reach one."""
+    ship = replace(_RAIDERS, point=(2700, 1700), place=(0.6, 0.4), afloat=True)
+    raided.base_watch.posture = PostureTracker()
+    raided.base_watch.posture.observe(_HOME.place, (ship,), ex._now())
+    _, game = _defend(monkeypatch, _FIGHTERS)
+    assert game.clicks == [(2750, 1700)]
 
 
 @pytest.mark.usefixtures("raided")

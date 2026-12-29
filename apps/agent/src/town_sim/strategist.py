@@ -116,10 +116,12 @@ _ENEMY_PRIORITY = 7
 _ARMY_AGES = frozenset({"Castle Age", "Imperial Age"})
 
 
-def goals_for(scenario: Scenario, game: GameState, out: frozenset[EnemyColor]) -> list[Goal]:
-    """The goals in force: the scenario's own, or those of the age."""
+def goals_for(
+    scenario: Scenario, game: GameState, out: frozenset[EnemyColor], minute: float
+) -> list[Goal]:
+    """The goals in force: the scenario's own at that `minute`, or those of the age."""
     if scenario.goals:
-        return [_goal_of(line) for line in scenario.goals]
+        return [_goal_of(line) for line in scenario.goals if line.since <= minute]
     aims = list(_phase_of(game).aims)
     nearest = _nearest_enemy(game, out)
     if nearest is not None and game.current_age in _ARMY_AGES:

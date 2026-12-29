@@ -58,6 +58,7 @@ from .mac_memory import agent_peak_mb, read_memory
 from .memory import AgentMemory
 from .models import validate_actions
 from .policy.civilization import BASE_GAME, civilization_named
+from .process_speed import watch_speed
 from .providers.strategist import StrategistProvider, get_default_goals
 from .resource_ocr import warm_up_ocr
 from .screen import capture_pixels_after
@@ -293,6 +294,7 @@ async def _run_clocks(
         asyncio.create_task(deliberate_loop(ctx, strategist, provider), name="deliberate"),
         asyncio.create_task(_stop_on_budget(ctx), name="budget"),
         asyncio.create_task(_watch_memory(ctx.stop), name="memory"),
+        asyncio.create_task(watch_speed(ctx.stop), name="speed"),
     ]
     try:
         # FIRST_COMPLETED, not gather: a clock only returns when the game is
@@ -364,7 +366,7 @@ async def game_loop(
             decisions=decisions,
         )
         memory.latency = ctx.latency
-        _connect_executor(ctx.frames)
+        connect_executor(ctx.frames)
 
         memory.memories_loaded = list(provider.loaded_memory_titles)
         log.info(
@@ -460,7 +462,7 @@ async def _stop_warm_ups(warm_ups: list[asyncio.Task[None]]) -> None:
     await asyncio.gather(*warm_ups, return_exceptions=True)
 
 
-def _connect_executor(frames: FramePipe) -> None:
+def connect_executor(frames: FramePipe) -> None:
     """Give the executor perception's refreshes, its capture and its pause.
 
     Perception owns captures; selection/HUD reads need not wait for YOLO.

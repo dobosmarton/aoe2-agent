@@ -132,6 +132,11 @@ export const SECTIONS: Section[] = [
         blurb: "The agent's real decisions in a modelled town: scenarios, checks, limits.",
       },
       {
+        slug: "screen-sim",
+        title: "Screen simulator",
+        blurb: "The agent's real eyes and hands on a drawn screen: what it draws, what it measures, limits.",
+      },
+      {
         slug: "ranking",
         title: "Ranking",
         blurb: "Round-robin play over scenarios, Bradley-Terry ratings, bootstrap intervals.",

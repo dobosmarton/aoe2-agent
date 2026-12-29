@@ -23,6 +23,7 @@ from ..policy.candidates import eligible
 from ..policy.catalog import BY_ID, POPULATION_LIMIT
 from ..policy.request import policy_goals
 from ..reading_filter import ExactReadings
+from ..window import NullBackend, use_backend
 from . import eyes
 from .hands import Hands, notice_finished
 from .strategist import allocation_for, goals_for
@@ -225,7 +226,8 @@ class _Game:
             return
         self._goals_at = self.world.second + _GOALS_SECONDS
         game = self.memory.game_state
-        self.goals.set_goals(goals_for(self.scenario, game, self.ledger.players_out))
+        minute = self.world.second / 60
+        self.goals.set_goals(goals_for(self.scenario, game, self.ledger.players_out, minute))
         self.goals.set_allocation(allocation_for(game))
 
     def _act(self) -> None:
@@ -296,11 +298,15 @@ def play(scenario: Scenario, seed: int, decider: Decider, log: DecisionLog | Non
 
 @contextmanager
 def _bound(game: _Game) -> Generator[None]:
-    """Give the executor's bookkeeping the simulated ledger and clock, and take them back."""
+    """Give the executor's bookkeeping the simulated ledger and clock, and take them back.
+
+    It gets no window either: an open game would change the ground it measures.
+    """
     token = executor.bind_ledger(game.ledger)
     executor.set_clock(game.now)
     try:
-        yield
+        with use_backend(NullBackend()):
+            yield
     finally:
         executor.set_clock(time.monotonic)
         executor.set_detected_entities([])

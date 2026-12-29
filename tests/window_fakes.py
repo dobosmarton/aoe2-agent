@@ -21,8 +21,10 @@ class FakeWindowBackend:
     # Answers to `in_front`, used in order before falling back to `front`.
     front_answers: list[bool] = field(default_factory=list)
     focus_calls: int = 0
+    geometry_calls: int = 0
 
     def geometry(self) -> GameGeometry | None:
+        self.geometry_calls += 1
         return self.game
 
     def input_scale(self) -> float:

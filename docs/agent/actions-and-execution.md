@@ -22,7 +22,7 @@ There are 26 action types.
 | `train_unit` | `unit` (12 units) | Goes to the building, verifies the selection, presses the unit key up to 10 times |
 | `assign_idle` | `resource`, `villagers` (`one` or `all`) | Sends an idle villager to a resource, or all of them with one order |
 | `reassign` | `source`, `resource` | Moves a working villager from one resource to another |
-| `attack_army` | `color` | Sends idle soldiers to that enemy's town on the minimap |
+| `attack_army` | `color` | Sends the army to that enemy's town on the minimap: all of it, or the idle soldiers while the others are needed |
 | `defend_base` | none | Sends soldiers to the largest group of enemies that moves near the base: the idle ones, or all of them when the army is away |
 | `gather_army` | none | Sends idle soldiers to the meeting point beside the base |
 | `scout` | none | Sends one idle soldier to the nearest unseen part of the map near the base |
@@ -84,7 +84,7 @@ A villager is clicked at 35% of its box height, on the body above any animal at 
 
 ## Building placement
 
-The builder is an idle villager (`.`), or a detected villager when none is idle. After the menu and building keys, the handler lists the spots worth trying:
+The builder is an idle villager (`.`), or a detected villager when none is idle or the key selects nobody. A click on a villager can miss, because the villager walks on, and a view can be older than 1.5 s once it is read. Then the handler takes a new view and clicks another villager, 3 at most, and as many again at the Town Center. `finish_building` and `repair` select their villager in the same way, without the look at the Town Center. The event `villager_click_missed` says what a click selected instead. After the menu and building keys, the handler lists the spots worth trying:
 
 | Building | Candidate spots |
 |---|---|
@@ -128,16 +128,16 @@ Ground the game refused is remembered as an offset from the Town Center, and the
 `attack_army` works without moving the camera, and checks the command grid's icons after each step:
 
 1. Refuse if the minimap was last read more than 10 s ago, or shows no group of that colour.
-2. Ctrl+`,` selects up to 60 idle soldiers. The Patrol icon proves that some are selected.
+2. While the army is at home and no enemy is near the base, Shift+`,` selects up to 60 soldiers, also those that have an order. Otherwise, and for the soldiers that are left, Ctrl+`,` selects up to 60 idle ones. The Patrol icon proves that some are selected.
 3. `R` arms attack-move. The cancel icon proves that it waits for a target.
 4. A click on the minimap gives the order. The Stop icon proves it. If it does not appear, the handler clicks cancel, never Escape.
-5. Repeat while soldiers are idle, up to 4 selections.
+5. Repeat while soldiers are idle, up to 4 selections. Without the first selection of the whole army nobody goes: in one game about 50 of 77 soldiers stood in a river, never counted as idle, and the 19 others went alone.
 
 The ledger records the attack as `confirmed` when the order is given; it does not track the outcome of the fight. Later minimap readings show how much of the enemy is left.
 
-`defend_base` and `gather_army` give their orders the same way, to another point. `scout` and `search_enemy` select one soldier with `,` alone, which moves the camera to it, so they end with `h`. They look at up to 4 idle soldiers for one that is no siege unit.
+`defend_base` and `gather_army` give their orders the same way, to another point. Against ships `defend_base` sends the soldiers to the edge of the base on the way to them: most soldiers can't reach a ship, and those that walk into the water stay there. `scout` and `search_enemy` select one soldier with `,` alone, which moves the camera to it, so they end with `h`. They look at up to 4 idle soldiers for one that is no siege unit.
 
-**An army that is away.** An attack order notes that the army left. Only the soldiers bought after that count as the guard of the base. When the base needs the army, `defend_base` selects all soldiers with Shift+`,`, also those that fight, and falls back to the idle ones. The army counts as home again 60 s after such an order, or after a `gather_army` order for an army that rests away.
+**An army that is away.** An attack order notes that the army left, and how many soldiers the selections held. Only those it left behind and those bought after that count as the guard of the base. When the base needs the army, `defend_base` selects all soldiers with Shift+`,`, also those that fight, and falls back to the idle ones. The army counts as home again 60 s after such an order, or after a `gather_army` order for an army that rests away.
 
 **Siege units stay out of the defence.** `army_panel.py` reads the pictures in the selection panel and knows 5 siege units by their picture. A Ctrl+Shift+click on such a picture takes all units of that kind out of the selection. If the click does not work, it is not tried again in that game.
 
@@ -160,7 +160,7 @@ Live games have proven the looks and the completed buildings: the agent reads th
 
 ### Keys no game has proven yet
 
-The key files of the game name these inputs, but no live game has shown them: Shift+`,` (all soldiers), `B` and `V` at the Town Center (the bell, and back to work), Ctrl+Shift+click in the selection panel, and `F` for the tower. The game of 2026-12-29 proved Shift+`.` (all idle villagers: 13 went to work with one order) and Ctrl+Shift+letter (all buildings of a kind: several barracks trained at once). Each one but the tower key and the bell keys falls back to the older way when the panel does not show what it should.
+The key files of the game name these inputs, but no live game has shown them: `B` and `V` at the Town Center (the bell, and back to work), Ctrl+Shift+click in the selection panel, and `F` for the tower. The games of 2026-12-29 proved Shift+`,` (all soldiers: it called the army home 3 times), Shift+`.` (all idle villagers: 13 went to work with one order) and Ctrl+Shift+letter (all buildings of a kind: several barracks trained at once). Each one but the tower key and the bell keys falls back to the older way when the panel does not show what it should.
 
 ## Input on Windows and macOS
 
@@ -260,11 +260,11 @@ The ledger also counts each building that is built. A "go to" key reaches any bu
 
 ## Game report
 
-`just game-report logs/runs/<game>.jsonl` prints what went wrong in a game: idle villagers, missing houses, weak gold income, failures in a row, attacks on the base and lost buildings. Give it several logs to compare games.
+`just game-report logs/runs/<game>.jsonl` prints what went wrong in a game: idle villagers, missing houses, weak gold income, failures in a row, attacks on the base and lost buildings. It also prints the pace of the agent: the time per order, the orders per minute, the age of the picture at an order, and how much of the first 20 minutes the Town Center could train a villager and did not. Give it several logs to compare games.
 
 ## Offline scenario runner
 
-The scenario runner tests this path without the game. The loops, handlers and ledger are the real ones; the input, the window, the frames and the policy's answer are scripted. The script names each action itself, so the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) take no part; the [town simulator](../arena/town-sim.md) tests those. The one fixture plays from the Dark Age to the Imperial Age.
+The scenario runner tests this path without the game. The loops, handlers and ledger are the real ones; the input, the window, the frames and the policy's answer are scripted. The script names each action itself, so the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) take no part; the [town simulator](../arena/town-sim.md) tests those. The frames hold no picture either; the [screen simulator](../arena/screen-sim.md) draws one. The one fixture plays from the Dark Age to the Imperial Age.
 
 ```yaml
 steps:
@@ -295,6 +295,9 @@ Paths are under `apps/agent/src/`.
 | `worksites.py`, `farms.py`, `life_bar.py` | The paid buildings to look at; the farms nobody works on; how much life a building has left |
 | `providers/action_tools.py` | The LLM executor's tools |
 | `keyboard_macos.py`, `window.py` | Keyboard layout; the game window and input scale |
-| `preflight.py`, `scenario_runner.py`, `game_report.py` | The setup check; the offline replay; the report on a game |
+| `preflight.py`, `scenario_runner.py` | The setup check; the offline replay |
+| `game_report.py`, `pace.py` | The report on a game; how fast the agent was in it |
+| `process_speed.py` | Noticing that macOS slows the agent down |
 | `decision_log.py`, `decision_replay.py` | The record of each decision; the same decisions asked again |
 | `town_sim/`, `scenarios/towns/` | The simulated town the decisions are tested in |
+| `screen_sim/` | The drawn screen the detector, the text reader and the executor are tested on |

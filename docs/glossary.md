@@ -10,7 +10,7 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | ActionOutcome | One ledger record, with status pending, purchased, confirmed, failed, uncertain or cancelled. | [Actions and execution](agent/actions-and-execution.md) |
 | Allocation focus | TypeSafe's `balanced`, `food`, `wood`, `gold` or `stone` choice. At confidence 0.65 or above it adds one villager slot to the per-age mix. | [Decision loops](agent/decision-loops.md) |
 | Arbiter | The code that picks one action from everything that serves a need (`apps/agent/src/policy/arbiter.py`). The class of the need decides first, then a score. | [Decision loops](agent/decision-loops.md#the-arbiter) |
-| Army attack | The `attack_<colour>` catalog actions, which send idle soldiers to an enemy's largest group on the minimap. Offered only when that enemy shows on the minimap and the army is free and large enough for it. | [Decision loops](agent/decision-loops.md) |
+| Army attack | The `attack_<colour>` catalog actions, which send the army, or its idle soldiers, to an enemy's largest group on the minimap. Offered only when that enemy shows on the minimap and the army is free and large enough for it. | [Decision loops](agent/decision-loops.md) |
 | Belief | What the agent holds true about a building: `standing`, `doubtful` or `lost`. Each press of its "go to" key is evidence. | [Actions and execution](agent/actions-and-execution.md#what-the-agent-believes-stands) |
 | camera_revision | Ledger counter bumped by camera inputs and by detected pans or resets. A box from another revision cannot be clicked. | [Perception](agent/perception.md) |
 | capture_id | Increasing number of a native capture within one `GameSource`. Boxes and HUD readings each record the capture they came from. | [Perception](agent/perception.md) |
@@ -81,6 +81,7 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | Reaper | The API task that drops a closed fork's broker buffer after a grace period. | [Web architecture](web/architecture.md) |
 | Scenario | A named starting `WorldState` for ranking: balanced, food-poor, wood-poor or late-start. | [Ranking](arena/ranking.md) |
 | score_valid | False when the ledger holds uncertain operations or the game profile is missing or unverified. | [Autoresearch](autoresearch/overview.md) |
+| Screen simulator | The drawn game screen on which the real capture, detector, text reader and executor carry out one building order (`apps/agent/src/screen_sim/`). | [Screen simulator](arena/screen-sim.md) |
 | Seq | Per-run sequence number the broker assigns to each event, giving a total order for replay and resume. | [Event broker](arena/event-broker.md) |
 | SSE | Server-sent events: one-way HTTP streaming that the dashboard uses to read run events. | [Web architecture](web/architecture.md) |
 | Town scenario | A YAML file in `apps/agent/src/scenarios/towns/`: how a simulated town starts, what happens to it, and what must hold at the end. | [Town simulator](arena/town-sim.md) |

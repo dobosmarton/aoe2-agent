@@ -45,6 +45,13 @@ def quick_income_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
     return (*_trades_for(kind, state), *_gathering_ways(kind, state))
 
 
+def unused_gold_buys(kind: Resource, amount: int, state: PolicyState) -> bool:
+    """Whether gold that nothing else needs buys `amount` of `kind` at the market. Gold
+    itself is never bought this way: a new mine goes before a sale."""
+    lots = math.ceil(amount / TRADE_LOT)
+    return kind != "gold" and state.spare("gold") >= lots * TRADE_GOLD_PRICE + _KEPT_WHEN_SOLD
+
+
 def _gathering_ways(kind: Resource, state: PolicyState) -> tuple[str, ...]:
     return (*_sending_ways(kind), *new_sources(kind, state))
 
@@ -213,4 +220,5 @@ __all__ = [
     "seconds_to_afford",
     "surplus_trades",
     "trading_places",
+    "unused_gold_buys",
 ]

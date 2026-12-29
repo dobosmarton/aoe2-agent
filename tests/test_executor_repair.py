@@ -66,9 +66,8 @@ def _play(monkeypatch: pytest.MonkeyPatch, town: _Town) -> None:
     monkeypatch.setattr(ex, "_spatial_refresh", town.see)
     monkeypatch.setattr(ex, "_selection_refresh", town.read)
     monkeypatch.setattr(ex, "_move_view", town.move_view)
-    monkeypatch.setattr(
-        ex, "_verified_villager_target", lambda: ("villager_1", (900, 900)) if town.seen else None
-    )
+    seen = ("villager_1", (900, 900)) if town.seen else None
+    monkeypatch.setattr(ex, "_verified_villager_target", lambda **_: seen)
 
 
 def _repair(

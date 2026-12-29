@@ -41,13 +41,18 @@ def _no_counts() -> Mapping[str, int]:
 _NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
 
 
-# Soldiers that make the base safe from the enemies near it: some against anyone, and two
-# for each enemy unit, which covers about 4 minimap pixels.
+# What one unit alone covers on the minimap: a square of about 5 by 5 pixels, less where
+# another square lies on it. Units that stand together cover each other: 10 of them show
+# about 80 pixels, and 20 about 120.
+UNIT_PIXELS = 20
+# Soldiers that make the base safe from the enemies near it: some against anyone, and
+# some for each unit's square, as others can hide under it.
 _SMALLEST_GUARD = 15
-_GUARDS_PER_PIXEL = 0.5
-# Enemies near the base that cover this many minimap pixels, about 10 units, are worth
-# the army's way home. Fewer are left to new soldiers and to the buildings that shoot.
-_LARGE_RAID = 40
+_GUARDS_PER_UNIT = 3
+# Enemies near the base that cover this many minimap pixels, about 10 units, are worth the
+# army's way home. Fewer are left to new soldiers and to the buildings that shoot. On
+# 2026-12-29 one unit was taken for 5, and 3 raiders brought an army back that had just left.
+_LARGE_RAID = 4 * UNIT_PIXELS
 # The game selects at most this many units at once.
 SELECTION_LIMIT = 60
 # This share of the soldiers away stands idle when their fight is over.
@@ -152,8 +157,10 @@ class PolicyState:
     search_places: tuple[DarkPlace, ...] = ()
     # Soldiers bought since the idle ones last got an order.
     new_soldiers: int = 0
-    # Soldiers bought since the army left for an attack; None while it is at home.
+    # Soldiers bought since the army left for an attack; None while it is at home. And
+    # those that did not go with it.
     soldiers_since_departure: int | None = None
+    soldiers_left_behind: int = 0
     # The enemies the score list crosses out: they are no targets any more.
     players_out: frozenset[EnemyColor] = frozenset()
     # Enemies the last attacks took nothing from: they may be out of the game.
@@ -198,6 +205,11 @@ class PolicyState:
         return elapsed_ms(self.captured_at)
 
     @property
+    def room_left(self) -> int:
+        """How many more units the houses have room for, those on order counted."""
+        return self.population_cap - self.population - self.pending_population
+
+    @property
     def military(self) -> int | None:
         """Army units in the population, or None while either count is unread."""
         if not self.population_known or self.villagers is None:
@@ -208,13 +220,13 @@ class PolicyState:
     def soldiers_at_home(self) -> int | None:
         """The soldiers that can defend the base now, or None while they are not known.
 
-        All idle soldiers go with an attack, so those bought since then are the ones at
-        home. On 2026-12-28 the 90 soldiers at another enemy's town counted too, and
-        nobody was trained for 5 minutes while half of the villagers died.
+        Once an army left, those are the ones it left behind and those bought since. On
+        2026-12-28 the 90 soldiers at another enemy's town counted too, and nobody was
+        trained for 5 minutes while half of the villagers died.
         """
         if self.military is None or self.soldiers_since_departure is None:
             return self.military
-        return min(self.military, self.soldiers_since_departure)
+        return min(self.military, self.soldiers_left_behind + self.soldiers_since_departure)
 
     @property
     def base_in_danger(self) -> bool:
@@ -238,25 +250,37 @@ class PolicyState:
         return self.soldiers_since_departure is not None
 
     @property
+    def whole_army_free(self) -> bool:
+        """Whether every soldier can leave for an attack, whatever it does now: all are at
+        home, and no enemy is near."""
+        return not self.army_away and self.intruder is None
+
+    @property
     def recall_due(self) -> bool:
-        """Whether the army away has to come home: a large raid, and too few soldiers there."""
+        """Whether the army away has to come home: a raid worth its way, and too few
+        soldiers there."""
         return self.army_away and self.army_needed_at_home
 
     @property
     def army_needed_at_home(self) -> bool:
         """Whether no soldier can leave for an enemy's town. An army that is away goes on
         while only a few enemies are near the base: new soldiers meet those."""
-        small_raid = self.army_away and self.intruders_area < _LARGE_RAID
-        return self.base_in_danger and not small_raid
+        return self.base_in_danger and (self._raid_worth_the_way or not self.army_away)
+
+    @property
+    def _raid_worth_the_way(self) -> bool:
+        """Whether a raid is large, or kills villagers that too few soldiers defend."""
+        unopposed = self.villagers_dying and not self.outnumbers_intruders
+        return self.intruders_area >= _LARGE_RAID or unopposed
 
     @property
     def army_rests_away(self) -> bool:
         """Whether most of the army stands idle where it was sent: its enemy is out, or out
         of sight. On 2026-12-28 about 40 soldiers stood in a town they had won until the
         game ended."""
-        if self.soldiers_since_departure is None or self.army is None or not self.army.idle:
+        if not self.army_away or self.army is None or not self.army.idle:
             return False
-        away = (self.military or 0) - self.soldiers_since_departure
+        away = (self.military or 0) - (self.soldiers_at_home or 0)
         resting = self.army.soldiers - self.new_soldiers
         return resting > 0 and resting >= min(away, SELECTION_LIMIT) * _MOST_OF_THE_ARMY
 
@@ -264,7 +288,8 @@ class PolicyState:
     def guard_needed(self) -> float:
         """How many soldiers make the base safe from what moves near it."""
         largest = 0 if self.intruder is None else self.intruder.area
-        return _SMALLEST_GUARD + max(self.intruders_area, largest) * _GUARDS_PER_PIXEL
+        squares = max(self.intruders_area, largest) / UNIT_PIXELS
+        return _SMALLEST_GUARD + squares * _GUARDS_PER_UNIT
 
     @property
     def calm(self) -> bool:

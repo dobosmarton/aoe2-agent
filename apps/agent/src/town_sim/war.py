@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from ..game_profile import PlayerColor
     from ..players import EnemyColor, MapPlace
+    from .scenario import RaiderKind
 
 # Map widths a soldier walks in a second, and a siege unit.
 _STEP = 0.0055
@@ -42,8 +43,16 @@ _SIEGE_RAZES: Mapping[str, float] = MappingProxyType(
 _AIMED_TREBUCHET_RAZES = 8.0
 # The strength of a building that shoots.
 SHOOTS: Mapping[str, float] = MappingProxyType({"castle": 7.0, "tower": 2.0, "town_center": 2.0})
+# What a unit is worth against riders, for its price. Two spearmen cost less than a knight
+# and beat it; archers and skirmishers do it hardly any harm.
+_AGAINST_RIDERS: Mapping[str, float] = MappingProxyType(
+    {"spearman": 1.2, "militia": 0.65, "archer": 0.4, "skirmisher": 0.2}
+)
+_RIDERS = frozenset({"knight", "scout_cavalry"})
 # What raiders need for a villager, and for a building, in seconds of one's strength.
-SECONDS_PER_VILLAGER = 260.0
+# Riders catch those that run: on 2026-12-29 about 12 of them killed 35 in 3 minutes.
+_SECONDS_PER_VILLAGER = 260.0
+_RIDERS_KILL_FASTER = 3.0
 _TOUGH: Mapping[str, float] = MappingProxyType(
     {"house": 350.0, "castle": 4500.0, "town_center": 2600.0, "tower": 1200.0}
 )
@@ -63,6 +72,8 @@ class Squad:
     goal: MapPlace | None = None
     # Whether they were told to fight what is near, or only shoot back.
     ordered: bool = False
+    # Whether they are ships: no soldier reaches those.
+    afloat: bool = False
     wounds: float = 0.0
 
     @property
@@ -105,6 +116,7 @@ class Neighbour:
     next_raid: float = math.inf
     raid_every: tuple[float, float] = (math.inf, math.inf)
     raid_share: tuple[float, float] = (0.0, 0.0)
+    raiders: RaiderKind = "soldier"
     full_size: float = field(init=False)
 
     def __post_init__(self) -> None:
@@ -115,12 +127,25 @@ class Neighbour:
         return self.size <= self.full_size * _BEATEN_SHARE
 
 
-def strength(units: Counter[str], researched: Collection[str]) -> float:
-    """What soldiers are worth in a fight with units."""
+def strength(units: Counter[str], researched: Collection[str], *, riders: float = 0.0) -> float:
+    """What soldiers are worth in a fight with units, of which `riders` is the share that
+    rides."""
     upgrades = sum(f"research_{name}" in _ARMY_UPGRADES for name in researched)
     return (1 + _UPGRADE_ADDS * upgrades) * sum(
-        count * _worth(unit) for unit, count in units.items()
+        count * _worth(unit) * (1 - riders + riders * _AGAINST_RIDERS.get(unit, 1.0))
+        for unit, count in units.items()
     )
+
+
+def share_of_riders(squads: Iterable[Squad]) -> float:
+    """The part of the soldiers in `squads` that rides."""
+    units = sum((squad.units for squad in squads), Counter[str]())
+    return sum(units[unit] for unit in _RIDERS) / units.total() if units else 0.0
+
+
+def seconds_per_villager(riders: float) -> float:
+    """What raiders need for a villager, when `riders` is the share of them that rides."""
+    return _SECONDS_PER_VILLAGER / (1 + riders * (_RIDERS_KILL_FASTER - 1))
 
 
 def razing(units: Counter[str], aimed_trebuchets: int) -> float:
@@ -184,7 +209,7 @@ def _together(one: Squad, other: Squad) -> bool:
 
 
 def _worth(unit: str) -> float:
-    """Raiders are named `soldier` and worth 1."""
+    """Raiders of no one kind are named `soldier` and worth 1."""
     spec = UNITS.get(unit)
     if spec is None or not spec.cost:
         return 1.0
@@ -196,7 +221,6 @@ _ARMY_UPGRADES = frozenset(ARMY_UPGRADES)
 
 __all__ = [
     "AT_PLACE",
-    "SECONDS_PER_VILLAGER",
     "SECONDS_TO_KILL",
     "SHOOTS",
     "Neighbour",
@@ -204,6 +228,8 @@ __all__ = [
     "hurt",
     "joined",
     "razing",
+    "seconds_per_villager",
+    "share_of_riders",
     "strength",
     "toughness",
     "without_siege",

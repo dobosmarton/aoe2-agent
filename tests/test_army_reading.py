@@ -44,20 +44,21 @@ _RED = _group("red", 48, (0.6, 0.2))
 
 
 def _army(**changes: object) -> PolicyState:
-    """Game 17's stall: 101 soldiers, red at 48 of the 136 pixels it covered."""
+    """Game 17's stall: 101 soldiers away, red at 48 of the 136 pixels it covered."""
     state = PolicyState(
         population=200,
         population_cap=200,
         villagers=99,
         minimap_groups=(_BASE, _RED),
         enemy_peaks={"red": 136},
+        soldiers_since_departure=0,
         captured_at=_NOW,
     )
     return replace(state, **changes)
 
 
 def _read(seconds_ago: float, *, idle: bool) -> ArmyReading:
-    return ArmyReading(idle=idle, at=_NOW - seconds_ago)
+    return ArmyReading(idle=idle, at=_NOW - seconds_ago, soldiers=60 if idle else 0)
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +71,17 @@ def test_an_army_never_read_is_read() -> None:
 
 
 def test_an_army_is_not_read_before_an_enemy_shows() -> None:
-    assert not army_reading_due(_army(minimap_groups=(_BASE,), enemy_peaks={}))
+    unseen = _army(minimap_groups=(_BASE,), enemy_peaks={}, soldiers_since_departure=None)
+    assert not army_reading_due(unseen)
+
+
+def test_an_army_that_is_all_free_is_not_read() -> None:
+    assert not army_reading_due(_army(soldiers_since_departure=None))
+
+
+def test_an_army_with_enemies_near_its_base_is_read() -> None:
+    raider = _group("cyan", 20, (0.25, 0.2))
+    assert army_reading_due(_army(soldiers_since_departure=None, intruder=raider))
 
 
 def test_no_army_is_not_read() -> None:
@@ -79,6 +90,11 @@ def test_no_army_is_not_read() -> None:
 
 def test_idle_soldiers_are_not_read_again() -> None:
     assert not army_reading_due(_army(army=_read(600, idle=True)))
+
+
+def test_an_army_with_a_few_idle_soldiers_is_read_again_after_a_while() -> None:
+    few = replace(_read(ARMY_READING_SECONDS, idle=True), soldiers=5)
+    assert army_reading_due(_army(army=few))
 
 
 def test_a_busy_army_is_read_again_after_a_while() -> None:

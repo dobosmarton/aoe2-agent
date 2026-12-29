@@ -1,0 +1,25 @@
+name: ships_at_the_shore
+about: >-
+  2026-12-29, sixth game, minute 38: the army was sent to a ship in the river beside the
+  base. About 50 of 77 soldiers stood in the water for 10 minutes, and an attack went out
+  with the 19 others.
+minutes: 12
+town:
+  age: Castle Age
+  bank: {food: [2000, 4000], wood: [2000, 4000], gold: [1500, 3000], stone: [100, 400]}
+  workers: {food: 34, wood: 24, gold: 14}
+  idle: 0
+  soldiers: {knight: 70}
+  buildings: {town_center: 1, house: 28, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 34
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies: [{color: yellow, size: [600, 900], soldiers: [10, 20]}]
+events: [{minute: [0, 0], ships: {color: yellow, count: [2, 4]}}]
+checks:
+  - {measure: minutes_to_order, of: attack_yellow, at_most: 5}
+  - {measure: first_attack, at_least: 60}

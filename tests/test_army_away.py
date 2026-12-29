@@ -3,6 +3,7 @@ doesn't stay where its fight is over. An enemy nobody sees is looked for."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,19 +22,21 @@ if TYPE_CHECKING:
 
 _BUSY = ArmyReading(idle=False, at=1000.0)
 _LARGE_RAID = 130
-_SMALL_RAID = 12
+# What 3 raiders showed on 2026-12-29, when the army was called home for them.
+_SMALL_RAID = 60
 
 
 def _raid(area: int, **changes: object) -> PolicyState:
     """A raid while 90 soldiers are at red's town and none is left at home."""
+    raiders = replace(RAIDERS, area=area)
     known: dict[str, object] = {
         "population": 170,
         "population_cap": 200,
         "posture": "attack",
-        "intruder": RAIDERS,
+        "intruder": raiders,
         "intruders_area": area,
-        "raiders": (RAIDERS,),
-        "minimap_groups": (BASE, RED, RAIDERS),
+        "raiders": (raiders,),
+        "minimap_groups": (BASE, RED, raiders),
         "enemy_peaks": {"red": 300, "cyan": 200},
         "soldiers_since_departure": 0,
         "army": _BUSY,
@@ -53,6 +56,12 @@ def _actions(state: PolicyState) -> set[str]:
 
 def test_an_army_that_never_left_is_at_home() -> None:
     assert ArmyTravel().bought_since_departure(40, 0.0) is None
+
+
+@pytest.mark.parametrize(("left_behind", "at_home"), [(0, 6), (58, 64), (90, 90)])
+def test_soldiers_that_did_not_go_with_it_are_at_home(left_behind: int, at_home: int) -> None:
+    state = town(population=170, soldiers_since_departure=6, soldiers_left_behind=left_behind)
+    assert state.soldiers_at_home == at_home
 
 
 def test_soldiers_bought_after_it_left_are_at_home() -> None:
@@ -101,6 +110,15 @@ def test_the_call_is_not_repeated_at_once() -> None:
 
 def test_a_small_raid_does_not() -> None:
     assert blocked_by(BY_ID["defend_base"], _raid(_SMALL_RAID)) is not None
+
+
+def test_a_small_raid_that_kills_villagers_nobody_defends_does() -> None:
+    assert blocked_by(BY_ID["defend_base"], _raid(_SMALL_RAID, villagers_dying=True)) is None
+
+
+def test_a_small_raid_does_not_while_enough_soldiers_are_left_behind() -> None:
+    guarded = _raid(_SMALL_RAID, villagers_dying=True, soldiers_left_behind=30)
+    assert not guarded.recall_due
 
 
 @pytest.mark.parametrize("area", [_SMALL_RAID, _LARGE_RAID])

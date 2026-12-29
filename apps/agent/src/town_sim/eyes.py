@@ -7,19 +7,27 @@ import math
 from typing import TYPE_CHECKING
 
 from ..players import OWN_COLOR, DarkPlace, MineSquare, PlayerGroup, Surroundings
+from ..policy.state import UNIT_PIXELS
 from ..policy.traits import WORKER_HOME
 
 if TYPE_CHECKING:
     from ..players import MapPlace
     from ..resource_ocr import ResourceReadings
+    from .war import Squad
     from .world import World
 
 # The minimap's pixels for one map width.
 _MAP_PIXELS = 1000
-# The minimap pixels of one unit, of a building, and of a mine that holds this much.
-_UNIT_PIXELS = 4
+# Units that stand together cover each other: in the recorded games 10 of them showed about
+# 80 minimap pixels, and 20 about 120.
+_CROWDING = 0.6
+# The minimap pixels of a building, and what a mine holds for each of its own.
 _BUILDING_PIXELS = 14
 _MINE_PIXELS_PER = 195.0
+# Between the buildings of the base the own squares cover a part of the enemies': on
+# 2026-12-29 about 12 riders showed 40 pixels there.
+_BETWEEN_BUILDINGS = 0.1
+_SHOWN_BETWEEN_BUILDINGS = 0.45
 # Map widths from the base to the edge of its view.
 _VIEW_REACH = 0.1
 # Groups smaller than this are too small for the minimap reading to keep as a player's.
@@ -65,7 +73,7 @@ def minimap_groups(world: World) -> tuple[PlayerGroup, ...]:
         place=town.place,
     )
     army = (
-        PlayerGroup(OWN_COLOR, point_at(squad.place), _UNIT_PIXELS * squad.size, squad.place)
+        PlayerGroup(OWN_COLOR, point_at(squad.place), _pixels_of(squad.size), squad.place)
         for squad in world.army
         if not world.near_base(squad)
     )
@@ -116,19 +124,37 @@ def entities_in_view(world: World) -> list[dict[str, object]]:
     return [{"id": WORKER_HOME, "class": WORKER_HOME, "center": (0, 0)}]
 
 
+def _pixels_of(units: float) -> int:
+    """What units that stand together cover on the minimap."""
+    return round(UNIT_PIXELS * math.pow(units, _CROWDING))
+
+
+def _shown_of(raid: Squad, base: MapPlace) -> int:
+    """What raiders show on the minimap: less of them between the own buildings."""
+    pixels = _pixels_of(raid.size)
+    hidden = raid.is_at(base, _BETWEEN_BUILDINGS)
+    return round(pixels * _SHOWN_BETWEEN_BUILDINGS) if hidden else pixels
+
+
 def _enemies(world: World) -> list[PlayerGroup]:
     towns = [
         PlayerGroup(
             color=each.color,
             point=point_at(each.place),
-            area=round(each.size) + _UNIT_PIXELS * round(each.soldiers),
+            area=round(each.size) + _pixels_of(each.soldiers),
             place=each.place,
         )
         for each in world.neighbours
         if not each.hidden and each.size > 0
     ]
     raiders = [
-        PlayerGroup(raid.color, point_at(raid.place), _UNIT_PIXELS * raid.size, raid.place)
+        PlayerGroup(
+            color=raid.color,
+            point=point_at(raid.place),
+            area=_shown_of(raid, world.town.place),
+            place=raid.place,
+            afloat=raid.afloat,
+        )
         for raid in world.raiders
     ]
     return [*towns, *raiders]

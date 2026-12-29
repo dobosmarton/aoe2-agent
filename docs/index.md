@@ -69,6 +69,7 @@ The agent and the arena run separately. The agent plays the real game; the arena
 | [Overview](arena/overview.md) | The `aoe2-arena` commands, profiles, how a variant plays, the Docker stack |
 | [World sim](arena/world-sim.md) | The AoE2-lite economy model and what the arena model sees |
 | [Town simulator](arena/town-sim.md) | The agent's real decisions in a modelled town: scenarios, checks, limits |
+| [Screen simulator](arena/screen-sim.md) | The agent's real eyes and hands on a drawn screen: what it draws, what it measures, limits |
 | [Ranking](arena/ranking.md) | Round-robin play over scenarios, Bradley-Terry ratings, bootstrap intervals |
 | [Event broker](arena/event-broker.md) | The `EventBroker` protocol, in-process and Redis Streams backends, backpressure |
 | [Event log and replay](arena/event-log-and-replay.md) | Event types, the DuckDB log, forking a run |

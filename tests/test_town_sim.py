@@ -14,8 +14,11 @@ import structlog
 from gameplay_agent import executor as ex
 from gameplay_agent.decision_log import DecisionLog, read_decisions
 from gameplay_agent.decision_replay import replay
-from gameplay_agent.policy import candidates, needs
+from gameplay_agent.memory import GameState
+from gameplay_agent.policy import candidates, needs, plan
+from gameplay_agent.policy.arbiter import Arbiter
 from gameplay_agent.policy.candidates import Block
+from gameplay_agent.policy.forces import defenders
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
 from gameplay_agent.town_sim.hands import Hands
@@ -23,14 +26,20 @@ from gameplay_agent.town_sim.measures import Judged, judge, measure
 from gameplay_agent.town_sim.play import play
 from gameplay_agent.town_sim.run import SCENARIOS, Outcome, Verdict, main, silence_logs
 from gameplay_agent.town_sim.scenario import Check, Scenario, load_scenario
+from gameplay_agent.town_sim.strategist import goals_for
 from gameplay_agent.town_sim.timeline import timeline
 from gameplay_agent.town_sim.town import MineState, OwnTown
-from gameplay_agent.town_sim.war import Squad
+from gameplay_agent.town_sim.war import Squad, strength
 from gameplay_agent.town_sim.world import World, world_of
+from gameplay_agent.window import use_backend
+
+from tests.window_fakes import FakeWindowBackend
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+
+    from gameplay_agent.policy.plan import Option
 
 _FILES = sorted(SCENARIOS.glob("*.yaml"))
 _SEEDS = (1, 2, 3)
@@ -98,6 +107,14 @@ def test_the_same_seed_gives_the_same_run() -> None:
     assert first.orders == second.orders
 
 
+def test_a_run_never_looks_at_a_real_window() -> None:
+    """A game left open once made the simulator 6 times slower, and changed its ground."""
+    window = FakeWindowBackend()
+    with use_backend(window):
+        play(_scenario("opening", minutes=10), 4, ByNeed())
+    assert window.geometry_calls == 0
+
+
 def test_another_seed_gives_another_run() -> None:
     scenario = _scenario("opening", minutes=10)
     first, second = (play(scenario, seed, ByNeed()) for seed in (4, 5))
@@ -130,6 +147,10 @@ def _never_recall(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(PolicyState, "recall_due", property(lambda _state: False))
 
 
+def _walk_into_the_water(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(ex, "_defence_point", lambda intruder: intruder.point)
+
+
 def _never_gather(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(candidates, "_gather_block", lambda _state: Block("not_due"))
 
@@ -159,6 +180,7 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
     ("name", "break_rule"),
     [
         ("army_away", _never_recall),
+        ("ships_at_the_shore", _walk_into_the_water),
         ("army_in_a_won_town", _never_gather),
         ("army_in_a_won_town", _let_the_army_rest),
         ("no_gold_left", _trade_only_when_idle),
@@ -174,6 +196,33 @@ def test_a_scenario_fails_without_the_rule_it_guards(
     with_rule = _good_runs(scenario)
     break_rule(monkeypatch)
     assert with_rule >= _GOOD_RUNS_WITH_A_RULE > _good_runs(scenario)
+
+
+def _forget_the_goals(patch: pytest.MonkeyPatch) -> None:
+    record = Arbiter.record_attempt
+
+    def record_without_goals(self: Arbiter, option: Option, now: float) -> None:
+        record(self, option, now)
+        self._turns_without_goal = 0
+
+    patch.setattr(Arbiter, "record_attempt", record_without_goals)
+
+
+def _soldiers_before_the_castle(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(needs, "_reinforcements", defenders)
+
+
+def _leave_gold_unused(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(plan, "unused_gold_buys", lambda *_: False)
+
+
+def test_riders_always_win_without_the_rules_they_led_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = _scenario("riders_in_the_base")
+    with_rules = _good_runs(scenario)
+    _forget_the_goals(monkeypatch)
+    _soldiers_before_the_castle(monkeypatch)
+    _leave_gold_unused(monkeypatch)
+    assert with_rules > _good_runs(scenario) == 0
 
 
 @pytest.mark.parametrize("name", ["army_away", "no_gold_left", "two_castles", "unseen_enemy"])
@@ -233,6 +282,33 @@ def test_raiders_kill_villagers_and_burn_buildings() -> None:
     for _ in range(120):
         world.pass_time(1)
     assert {"villager_died", "lost"} <= {each.kind for each in world.happened}
+
+
+def _deaths(unit: str) -> int:
+    """How many villagers 10 raiders kill in 2 minutes."""
+    world = _world(idle=40)
+    world.raiders.append(Squad("red", Counter({unit: 10}), _BASE))
+    for _ in range(120):
+        world.pass_time(1)
+    return sum(each.kind == "villager_died" for each in world.happened)
+
+
+def test_riders_kill_more_villagers_than_a_mixed_group() -> None:
+    assert _deaths("knight") > 2 * _deaths("soldier")
+
+
+@pytest.mark.parametrize(("riders", "better"), [(0.0, "militia"), (1.0, "spearman")])
+def test_what_a_soldier_is_worth_depends_on_the_enemy(riders: float, better: str) -> None:
+    worth = {
+        unit: strength(Counter({unit: 10}), (), riders=riders) for unit in ("militia", "spearman")
+    }
+    assert max(worth, key=worth.__getitem__) == better
+
+
+def test_a_goal_counts_from_its_minute() -> None:
+    scenario = _scenario("riders_in_the_base")
+    early, late = (len(goals_for(scenario, GameState(), frozenset(), at)) for at in (0, 5))
+    assert (early, late) == (3, 5)
 
 
 def test_a_lost_camp_leaves_its_miners_idle() -> None:

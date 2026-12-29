@@ -204,18 +204,25 @@ def _survival_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
 
 def _reinforcements(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     """What the defence asks for besides the soldiers there are: nothing, once they are
-    clearly more than the enemies near the base."""
+    clearly more than the enemies near the base.
+
+    While no building shoots at the enemies, the strongest one comes before more soldiers:
+    on 2026-12-29 the bank held its price for 5 minutes, and each new group of soldiers
+    was lost to the raid.
+    """
     if not state.base_in_danger:
         return ()
-    return (*defenders(state, aims), *_DEFENCES)
+    fighters = defenders(state, aims)
+    if any(state.count_of(building) for building in DEFENSIVE_BUILDINGS):
+        return (*fighters, *_DEFENCES)
+    strongest, *others = _DEFENCES
+    return (strongest, *fighters, *others)
 
 
 def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     if housing_needed(state):
-        full = state.population + state.pending_population >= state.population_cap
-        yield Need(
-            "room", Rank.UNBLOCK, (ADD_ROOM,), _NO_ROOM_WEIGHT if full else _LITTLE_ROOM_WEIGHT
-        )
+        weight = _LITTLE_ROOM_WEIGHT if state.room_left > 0 else _NO_ROOM_WEIGHT
+        yield Need("room", Rank.UNBLOCK, (ADD_ROOM,), weight)
     if state.idle_present:
         idle = state.idle_count or 1
         yield Need(

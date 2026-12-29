@@ -115,14 +115,15 @@ uv run --package gameplay-agent aoe2-agent
 3. Set the display colour profile to Internet & Web (sRGB), because the detector learned sRGB colours. Preflight reports this as a warning, not a failure.
 4. Copy `apps/agent/profiles/magyars_highland_4v4.macos.example.json`. Keep `platform: macos` and `capture_height: 1898`, and set `command_button` (the example uses `left`), `zoom_steps` (steps in from full zoom-out, 0 to 30) and `modifier_map` to match the game's bindings. Point `AOE2_GAME_PROFILE` at the copy.
 5. Put the weights in place and leave `AOE2_DETECTION_HOST` empty to detect in-process, or run `just server` on the same Mac and point the variable at `http://127.0.0.1:8420`.
-6. Start a game full screen on a mostly green map, such as Highland, select a villager or the Town Center, close every menu, and run preflight from Terminal.app:
+6. Start a game full screen on a mostly green map, such as Highland, and turn Game Mode off for it: press Command-Esc, open the settings of the Game Overlay and switch Game Mode off (macOS 26; on macOS 14 and 15 it is in the game menu of the menu bar). macOS remembers this for the game, so do it once. With Game Mode on, macOS runs the agent as a background program: on an M2 Pro a wait of 10 ms took 104 ms instead of 12, and reading the resource bar 1.2 s instead of 0.1. The agent cannot change this itself.
+7. Select a villager or the Town Center, close every menu, and run preflight from Terminal.app:
 
    ```bash
    uv run --package gameplay-agent python -m gameplay_agent.preflight --profile my-macos-profile.json
    ```
 
-   It prints each check as JSON and sends no clicks or keys, but it moves the cursor to the middle of the game and reads it back. It exits 1 while any blocking check fails, including the roster, hotkey and ownership-colour flags of an unverified profile; fix the window, HUD, permission, popup and geometry checks before a first run. `scripts/macos_probe.py` (`info`, `capture`, `snap`, `input`) probes capture and input in more depth and writes to `logs/mac-probe/`.
-7. Run `just agent` from Terminal.app. The agent brings the game forward once, refuses to start if a menu dims the screen, and sets the profile's zoom. After that it sends input only while the game is the front window, so switching to another app stops it.
+   It prints each check as JSON and sends no clicks or keys, but it moves the cursor to the middle of the game and reads it back. It exits 1 while any blocking check fails, including the roster, hotkey and ownership-colour flags of an unverified profile; fix the window, HUD, permission, popup and geometry checks before a first run. `scripts/macos_probe.py` (`info`, `capture`, `snap`, `input`) probes capture and input in more depth and writes to `logs/mac-probe/`; `scripts/macos_speed_probe.py` measures the speed beside a running game.
+8. Run `just agent` from Terminal.app. The agent brings the game forward once, refuses to start if a menu dims the screen, and sets the profile's zoom. After that it sends input only while the game is the front window, so switching to another app stops it.
 
 ## Verification
 
@@ -132,6 +133,7 @@ A healthy start logs these events, on the console and in `logs/runs/<UTC start>.
 |---|---|
 | `run_log_file` | Path of the run's JSON-lines file |
 | `provider_created` | `wire` and executor `model` |
+| `agent_speed` | `wait_ms` near 12. `agent_slowed` instead means that Game Mode is on |
 | `game_profile_loaded` | The profile path, or `None`, and the command button |
 | `tracker_backend` | `backend=native` |
 | `detector_initialized` | `mode=remote server=http://...` on the VM; `mode=onnx` in-process on the Mac. `mode=mock` means no weights were found |

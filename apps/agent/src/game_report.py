@@ -3,7 +3,8 @@
 Usage: python -m gameplay_agent.game_report logs/runs/<game>.jsonl [more logs]
 
 Give it two games, or a game before and after a change, to compare them. The measures
-are the weaknesses found in the game lost on 2026-12-27.
+are the weaknesses found in the game lost on 2026-12-27, and the pace of the agent. The
+time of the Town Center comes from the decisions in logs/states/, where they were kept.
 """
 
 import argparse
@@ -17,6 +18,8 @@ from typing import Annotated, Literal, NamedTuple, TypeAlias, cast
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from .decision_log import DecisionRecord, decisions_file, read_decisions
+from .pace import OPENING_MINUTES, OrderRun, Pace, pace_of, unused_town_center
 from .policy.beliefs import BeliefState
 from .policy.catalog import BY_ID, POPULATION_LIMIT
 from .policy.posture import Posture
@@ -32,6 +35,8 @@ _MAX_GOLD_RISE = 200
 _BOUGHT = frozenset({"purchased", "confirmed"})
 # How many of a ranking's entries the report prints.
 _SHOWN_ENTRIES = 3
+# How wide the column with the names of the measures is.
+_NAME_WIDTH = 34
 
 
 class _Logged(BaseModel):
@@ -63,6 +68,11 @@ class ActionOutcome(_Logged):
 class ActDecided(_Logged):
     event: Literal["act_decided"] = "act_decided"
     action: str
+    state_age_ms: float
+
+
+class OrderEnded(_Logged):
+    event: Literal["act_execution_outcome"] = "act_execution_outcome"
 
 
 class AttackOrdered(_Logged):
@@ -82,7 +92,13 @@ class BeliefChanged(_Logged):
 
 
 LogEvent: TypeAlias = (
-    HudReading | ActionOutcome | ActDecided | AttackOrdered | PostureChanged | BeliefChanged
+    HudReading
+    | ActionOutcome
+    | ActDecided
+    | OrderEnded
+    | AttackOrdered
+    | PostureChanged
+    | BeliefChanged
 )
 _LOG_EVENT: TypeAdapter[LogEvent] = TypeAdapter(Annotated[LogEvent, Field(discriminator="event")])
 # How the log writes each event the report reads. The rest of a log, most of it one
@@ -93,6 +109,7 @@ _MARKERS = tuple(
         "ocr_readings",
         "action_outcome",
         "act_decided",
+        "act_execution_outcome",
         "army_attack_ordered",
         "posture_changed",
         "belief_changed",
@@ -136,6 +153,9 @@ class GameReport:
     # The minute each attack on the base was noticed.
     alarms: Sequence[float]
     losses: Sequence[Loss]
+    pace: Pace | None
+    # The share of the opening in which the Town Center could train a villager and did not.
+    town_center_unused: float | None
 
     @property
     def blacksmith_upgrades(self) -> int:
@@ -176,12 +196,13 @@ def read_log(path: Path) -> Iterator[Timed]:
                 yield Timed(minute, _LOG_EVENT.validate_json(line))
 
 
-def report_on(events: Iterable[Timed]) -> GameReport:
+def report_on(events: Iterable[Timed], decisions: Sequence[DecisionRecord] = ()) -> GameReport:
     timed = list(events)
     moments = _hud_moments(timed)
+    minutes = moments[-1].minute if moments else 0.0
     outcomes = [event for _, event in timed if isinstance(event, ActionOutcome)]
     return GameReport(
-        minutes=moments[-1].minute if moments else 0.0,
+        minutes=minutes,
         ages=_first_read(moments),
         peak_population=max((room.used for _, room in _rooms(moments)), default=0),
         peak_villagers=max((hud.villagers or 0 for *_, hud in moments), default=0),
@@ -210,7 +231,19 @@ def report_on(events: Iterable[Timed]) -> GameReport:
             if isinstance(event, PostureChanged) and event.posture == "attack"
         ],
         losses=_losses(timed),
+        pace=pace_of(_order_runs(timed), minutes),
+        town_center_unused=unused_town_center(decisions),
     )
+
+
+def _order_runs(timed: Sequence[Timed]) -> list[OrderRun]:
+    """Each order with its end; one the game ended before is left out."""
+    steps = [each for each in timed if isinstance(each.event, ActDecided | OrderEnded)]
+    return [
+        OrderRun(began, ended, decided.state_age_ms)
+        for (began, decided), (ended, after) in pairwise(steps)
+        if isinstance(decided, ActDecided) and isinstance(after, OrderEnded)
+    ]
 
 
 def _hud_moments(timed: Sequence[Timed]) -> list[_HudMoment]:
@@ -325,7 +358,26 @@ def rows(report: GameReport) -> list[tuple[str, str]]:
         ("Attacks on the base from", _listed(f"{at:.1f}" for at in report.alarms)),
         ("Buildings lost", _listed(_loss_text(loss) for loss in report.losses)),
         ("Decisions", f"{report.decisions.total()}: {_shares_text(report.decisions)}"),
+        *_pace_rows(report.pace),
+        (
+            f"Town Center unused, first {OPENING_MINUTES} min",
+            _share_text(report.town_center_unused),
+        ),
     ]
+
+
+def _pace_rows(pace: Pace | None) -> list[tuple[str, str]]:
+    if pace is None:
+        return [("Time per order", "unknown")]
+    return [
+        ("Time per order", f"{pace.mean_seconds:.1f} s, 1 in 10 over {pace.slow_seconds:.1f} s"),
+        ("Orders per minute", f"{pace.per_minute:.1f}, busy {pace.busy:.0%} of the time"),
+        ("Age of the picture at an order", f"{pace.picture_age_ms / 1000:.1f} s"),
+    ]
+
+
+def _share_text(share: float | None) -> str:
+    return "unknown" if share is None else f"{share:.0%}"
 
 
 def _weak_gold_text(began: Sequence[int]) -> str:
@@ -352,14 +404,20 @@ def _listed(texts: Iterable[str]) -> str:
     return ", ".join(texts) or "none"
 
 
+def _decisions_of(run_file: Path) -> list[DecisionRecord]:
+    """The decisions of the game in `run_file`; none for a game before they were kept."""
+    kept = decisions_file(run_file)
+    return list(read_decisions(kept)) if kept.exists() else []
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
     # argparse types every parsed argument as Any.
     for path in cast("list[Path]", parser.parse_args().logs):
         print(f"\n{path.stem}")
-        for name, value in rows(report_on(read_log(path))):
-            print(f"  {name:<30}{value}")
+        for name, value in rows(report_on(read_log(path), _decisions_of(path))):
+            print(f"  {name:<{_NAME_WIDTH}}{value}")
 
 
 if __name__ == "__main__":

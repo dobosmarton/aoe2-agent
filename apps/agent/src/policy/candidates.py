@@ -78,7 +78,9 @@ _MOST_OF_A_KIND = 5
 # lost one after another in the game against the Standard AI (2026-12-27).
 _SMALLEST_ATTACK = 20
 _AREA_PER_SOLDIER = 15
-_LARGEST_ATTACK = 40
+LARGEST_ATTACK = 40
+# Fewer than this many don't follow an army that already fights: they walk on their own.
+_SMALLEST_REINFORCEMENT = 5
 # How long the army stays with the enemy it was sent against before it turns to another.
 _ATTACK_FOCUS_SECONDS = 240.0
 # Soldiers trained since the army was last ordered, before they are sent to join it.
@@ -152,8 +154,7 @@ def housing_needed(state: PolicyState) -> bool:
     return (
         state.population_known
         and 0 < state.population_cap < POPULATION_LIMIT
-        and state.population_cap - state.population - state.pending_population
-        <= _room_wanted(state)
+        and state.room_left <= _room_wanted(state)
     )
 
 
@@ -412,7 +413,7 @@ def _age_up_block(action_id: str, state: PolicyState) -> Block | None:
 def _training_block(spec: ActionSpec, state: PolicyState) -> Block | None:
     if not state.population_known or state.population_cap <= 0:
         return Block("unread", "population")
-    if state.population + state.pending_population >= state.population_cap:
+    if state.room_left <= 0:
         return Block("room")
     bought = state.units_bought.get(spec.subject, 0)
     if spec.subject in NEEDS_TARGET and not state.siege_aimed and bought >= _UNPROVEN_SIEGE:
@@ -451,8 +452,7 @@ def training_batch(spec: ActionSpec, state: PolicyState) -> int:
         int(state.spare(kind) * TRAINING_BANK_SHARE) // price
         for kind, price in state.civilization.cost_of(spec)
     )
-    room = state.population_cap - state.population - state.pending_population
-    return max(1, min(_largest_batch(spec, state, affordable), affordable, room))
+    return max(1, min(_largest_batch(spec, state, affordable), affordable, state.room_left))
 
 
 def _largest_batch(spec: ActionSpec, state: PolicyState, affordable: int) -> int:
@@ -517,19 +517,30 @@ def _line_reached(earlier: str, state: PolicyState) -> bool:
 
 def _attack_block(color: str, state: PolicyState) -> Block | None:
     """What keeps the army from a `color` attack: nobody to send it to, no soldier known
-    to be free, another enemy it fights now, or too few soldiers."""
-    army_busy = state.army is not None and not state.army.idle
+    to be free, another enemy it fights now, too few soldiers, or too few of them free."""
     if (
         color not in ENEMY_COLORS
         or not state.military
-        or army_busy
         or color in state.fruitless_targets
         or state.town_of(color) is None
+        or _has_other_work(color, state)
     ):
         return Block("target")
     if _fights_another(color, state):
         return Block("not_due")
-    return None if strong_enough(color, state) else Block("strength")
+    if not strong_enough(color, state):
+        return Block("strength")
+    return None if _enough_would_go(color, state) else Block("not_due")
+
+
+def _has_other_work(color: EnemyColor, state: PolicyState) -> bool:
+    """Whether the army has an order that it doesn't leave for `color`.
+
+    One that is all free leaves any, once it is strong enough. Until then it doesn't ask
+    for more soldiers: in the simulated games those made the next age 3 minutes late.
+    """
+    busy = state.army is not None and not state.army.idle
+    return busy and not (state.whole_army_free and strong_enough(color, state))
 
 
 def _fights_another(color: str, state: PolicyState) -> bool:
@@ -546,19 +557,43 @@ def _fights_another(color: str, state: PolicyState) -> bool:
 
 def strong_enough(color: EnemyColor, state: PolicyState) -> bool:
     """Whether the army can take on what the minimap shows of `color`, and what moves near
-    the base besides: every idle soldier goes with an attack.
+    the base besides.
 
     A full population can't make it any stronger, so it goes then as it is.
     """
-    sighting = sighting_of(color, state.enemies)
     if state.military is None:
         return False
     if state.population >= POPULATION_LIMIT - TRAINING_BATCH_LIMIT:
         return True
-    area = 0 if sighting is None else sighting.area
-    needed = min(_SMALLEST_ATTACK + area // _AREA_PER_SOLDIER, _LARGEST_ATTACK)
     at_home = 0.0 if state.posture == "peace" else state.guard_needed
-    return state.military >= needed + at_home
+    return state.military >= _attack_size(color, state) + at_home
+
+
+def _attack_size(color: EnemyColor, state: PolicyState) -> int:
+    """How many soldiers what the minimap shows of `color` calls for."""
+    sighting = sighting_of(color, state.enemies)
+    area = 0 if sighting is None else sighting.area
+    return min(_SMALLEST_ATTACK + area // _AREA_PER_SOLDIER, LARGEST_ATTACK)
+
+
+def _enough_would_go(color: EnemyColor, state: PolicyState) -> bool:
+    """Whether the soldiers an attack order reaches now are enough for `color`.
+
+    Those that do something else stay where they are, unless the whole army is free. On
+    2026-12-29 an army of 77 was strong enough, but only 19 of them stood idle, and those
+    went alone.
+    """
+    if state.whole_army_free or state.army is None:
+        return True
+    joins = _joins_an_attack(color, state)
+    needed = _SMALLEST_REINFORCEMENT if joins else _attack_size(color, state)
+    return state.army.soldiers >= min(needed, state.military or 0)
+
+
+def _joins_an_attack(color: EnemyColor, state: PolicyState) -> bool:
+    """Whether soldiers sent to `color` meet the army there."""
+    order = state.last_attack
+    return state.army_away and order is not None and order.color == color
 
 
 def _defence_block(state: PolicyState) -> Block | None:
@@ -808,6 +843,7 @@ def candidate_by_id(candidate_id: str, state: PolicyState) -> ActionCandidate | 
 
 
 __all__ = [
+    "LARGEST_ATTACK",
     "ActionCandidate",
     "Block",
     "BlockKind",

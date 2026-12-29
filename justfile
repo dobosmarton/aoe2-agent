@@ -101,6 +101,10 @@ replay-decisions *ARGS:
 town-sim *ARGS:
     uv run --package gameplay-agent python -m gameplay_agent.town_sim.run {{ARGS}}
 
+# Let the agent build a house on a drawn screen: real detector, text reader and executor.
+screen-sim *ARGS:
+    uv run --package gameplay-agent python -m gameplay_agent.screen_sim.run {{ARGS}}
+
 # ── Experiments (ledger: experiments/results.tsv) ──────────────────────────
 #
 # Every behavior-affecting change needs at least one recorded game before it

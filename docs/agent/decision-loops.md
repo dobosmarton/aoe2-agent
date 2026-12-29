@@ -82,7 +82,7 @@ The filter judges what the game allows. `blocked_by` in `policy/candidates.py` a
 | Train | Population read and below the cap, pending units included. At most 2 villagers pending for each Town Center, or 5 when no age advance has to wait behind them or many villagers were lost. No villager while 5 or more are idle. A siege unit is an option only while an enemy's town shows |
 | Assign | An idle villager; no gather order pending; the resource in view, a free farm for food, or a safe mine with a camp; no gold or stone in the Dark Age |
 | Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; a villager and its resource in view, and a source of the target known |
-| Attack | Soldiers exist, are not known to be busy, and are at least 20 plus 1 for each 15 pixels the target covers (40 at most), plus the soldiers the base needs while enemies move near it; a full population always attacks. That colour's town shows on the minimap: a large group that is no raid on the base, or a small building, and no other enemy was attacked in the last 4 minutes and still stands. An enemy that 2 attacks in a row left as it was gets a rest of 5 minutes, and up to 20 |
+| Attack | Soldiers exist, and are at least 20 plus 1 for each 15 pixels the target covers (40 at most), plus the soldiers the base needs while enemies move near it; a full population always attacks. The army is at home with no enemy near the base, and then all of it goes. Otherwise only the idle soldiers go, and they must be enough alone, or at least 5 where the army already fights that enemy. That colour's town shows on the minimap: a large group that is no raid on the base, or a small building, and no other enemy was attacked in the last 4 minutes and still stands. An enemy that 2 attacks in a row left as it was gets a rest of 5 minutes, and up to 20 |
 | Defend | An enemy moves near the base; soldiers exist and are not known to be busy. A large army goes at most once every 90 s. An army that is away and has to come home is called whatever it does, at most once every 30 s |
 | Repair | The base is not in danger; a building with a "go to" key was last seen below 90% of its life, or was not looked at since the last danger |
 | Finish | The base is not in danger; a paid building should stand by now and nobody saw it finished |
@@ -132,21 +132,21 @@ So one rule covers a building that never stood, a building that was lost and a m
 1. Workers go to a known mine that has a camp.
 2. A camp goes up at the nearest safe free mine. Mines within 0.35 map widths of the base come first, and mines further away once the near ones end. A far mine needs more room from enemies. A mine that is nearly used up does not count as one with a camp, so the next camp stands before the mine ends.
 3. When no known mine lasts, one soldier looks at the nearest unseen part of the map. This search also starts without a shortage.
-4. The market sells food and wood, when no villager can be sent to a mine: none is known and safe, or the ways to it failed 3 times. The last part of a large price is bought there first. Stone is bought with gold, so without gold a sale comes first. The market itself goes up while the last mine still gives.
+4. The market sells food and wood, when no villager can be sent to a mine: none is known and safe, or the ways to it failed 3 times. The last part of a large price is bought there first: up to a quarter of it, or up to half of it with gold that nothing else needs. Gold itself is never bought that way, because a new mine goes before a sale. Stone is bought with gold, so without gold a sale comes first. The market itself goes up while the last mine still gives.
 
 A goal that has a way without gold never asks for gold: while there were soldiers to train for food alone, the bank stayed at 3 gold beside 12,000 wood. So a resource has a need of its own, in class 2, when the bank has less than 300 of it and fewer than a quarter of its villagers gather it. The ways are the same: villagers, a new camp, a search, and then a trade of a stock above 1,000 that nothing is saved from. All orders to send a villager go to the same mines, so when one of them keeps failing, the others don't count as a way either.
 
 **The army.** New soldiers gather at a meeting point beside the base, on the side of the nearest enemy, until the army is strong enough for an attack. The base is in danger when the posture is `attack` and the soldiers at home are not clearly more than the enemies there, or villagers die all the same. An army that left for an attack is not at home: in one game 90 soldiers at an enemy's town counted as the guard, and nobody was trained for 5 minutes while half of the villagers died. A clearly larger guard sends soldiers to the enemies, and the attacks and the economy go on.
 
-An army that is away comes home for a large raid (40 or more minimap pixels, about 10 units). New soldiers meet a smaller one. The army also comes home when its fight is over, so that it can go to the next enemy. That is a goal, not growth: an army that rests away attacks the next enemy it is strong enough for, and otherwise comes home at once.
+One unit alone covers about 20 minimap pixels, and units that stand together cover each other: 10 of them show about 80 pixels. The base needs 15 soldiers, and 3 more for each 20 pixels. An army that is away comes home for a large raid (80 or more pixels), or for a smaller one that kills villagers while too few soldiers are at home. Otherwise new soldiers meet it. In one game a unit was taken for 5, and 3 raiders brought an army back that had just left. The army also comes home when its fight is over, so that it can go to the next enemy. That is a goal, not growth: an army that rests away attacks the next enemy it is strong enough for, and otherwise comes home at once.
 
-Most soldiers serve every purpose. Siege units are only for an enemy's town: they are not trained without one, and they are not sent to defend. Units with a range come first against ships.
+Most soldiers serve every purpose. Siege units are only for an enemy's town: they are not trained without one, and they are not sent to defend. Units with a range come first against ships, and soldiers of any kind meet other enemies first.
 
 **Hidden enemies.** An enemy whose town the minimap does not show cannot be attacked. With 10 soldiers, single soldiers go to the largest unseen parts of the map until a town shows. When every known enemy is out and the game goes on, another one must hide.
 
 **The town bell** is the very last way (`policy/shelter.py`). It stops the whole economy, and villagers that find no place inside stand idle beside the building, in the middle of the attack. So it rings only when all of this is true: enemies are in the base and 2 or more villagers died within 60 s; fewer than 5 soldiers are left anywhere; no soldier, tower or castle can be bought; every villager finds a place inside (15 in a Town Center, 20 in a castle, 5 in a tower); and it did not ring in the last 10 minutes. The villagers go back to work when the attack is over, or after 90 s at the latest. That order is given twice, from each Town Center. Events: `town_bell_rung`, `villagers_called_back`.
 
-**Guards.** The agent counts from which side enemies come to the base. An attacked side without a castle or a tower gets one, the castle if the bank pays for it. If the building is lost, the side is open again.
+**Guards.** The agent counts from which side enemies come to the base. An attacked side without a castle or a tower gets one, the castle if the bank pays for it. If the building is lost, the side is open again. While no castle and no tower stands and the base is in danger, a castle goes before more soldiers if the bank pays for it. In the game lost on 2026-12-29 its price lay in the bank for 5 minutes, and each new group of soldiers died in the raid.
 
 **Upgrades.** An upgrade is worth the share of strength it adds to every unit of its kind, the ones alive and half of the ones bought so far, against its price. The best one is offered, and the next 3 that the bank pays for.
 
@@ -169,18 +169,20 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 1. The class decides first. Nothing moves a need to another class.
 2. Inside a class the score decides: the weight of the need (a goal's priority), plus the time it has waited (1 for each minute, up to 0.5, and up to 4 in class 4, so that all growth needs get their turn), plus the policy's probability for the action.
 3. The need that ran last gets 0.15 more, so the agent does not change direction at every step. After 3 turns in a row (4 in class 1) another need gets one.
-4. After 3 turns that went to classes 2 and 3, the best need of class 4 gets one. In class 1 it waits.
+4. After 3 turns in class 2, the best goal (class 3) gets one. After 3 turns in classes 2 and 3, the best need of class 4 gets one. Both wait while class 1 has an option. In a town that grows, somebody is always idle or a house is missing: on 2026-12-29 a castle that was a goal was possible in 41 decisions and never chosen.
 5. The first purchase worth saving for keeps its price. A purchase that matters less can spend only what is left. While the building it waits for goes up, its price is kept as well.
 
 Which rule wins when two disagree:
 
 | Conflict | Rule |
 |---|---|
-| Defend or attack | While the base is in danger no new attack starts, and an army that is away comes home. A clearly larger guard does both. For a small raid the army away goes on, and new soldiers defend |
+| Defend or attack | While the base is in danger no new attack starts, and an army that is away comes home. A clearly larger guard does both. For a small raid the army away goes on, and new soldiers defend, unless villagers die and too few soldiers are there |
 | Bell or any other defence | Any other defence. The bell is an option only when none is possible |
 | Search or mine | Both can send a scout. The search takes 1 of 10 or more soldiers, and neither goes while the base is in danger |
 | Shares or a crowd | 6 or more idle villagers get work first, the shares come later |
 | Guard or another purchase | The guard takes only what the bank pays now, so it never holds back a saving |
+| First castle or more soldiers | In danger the castle, if the bank pays for it now and nothing that shoots stands yet. After that the soldiers go first |
+| Goal or work for the idle | The work, but every fourth turn is the goal's |
 | Repair or fight | Repair waits until the base is out of danger, and then goes before the goals |
 | Next age or army | In peace the age keeps its price; in danger the army goes first |
 | Lost villagers or defence | The defence. After 4 turns in a row it leaves one to another need, and lost villagers weigh the most there |
@@ -188,7 +190,7 @@ Which rule wins when two disagree:
 | Replace or expand | Replace first, if a goal needs the lost building |
 | Rebuild during an attack | It waits until the enemies are gone |
 | One enemy or another | The army stays with the enemy it was sent against for 4 minutes, while something of it stands |
-| New mine or market | The mine, unless all are dangerous or nobody reaches one. A search goes before the first sale |
+| New mine or market | The mine, unless all are dangerous or nobody reaches one. A search goes before the first sale. Unused gold buys up to half of a large price |
 | Trade or a goal | The trade, only while the resource is almost gone, hardly anybody gathers it, and the stock that pays is larger than 1,000 |
 | Attack or come home | The attack, if the army is strong enough for another enemy |
 | Upgrade or more units | An upgrade counts half while the army is under 20 |
@@ -248,7 +250,7 @@ Some facts can only be read by looking them up in the game, so the act loop runs
 | Reading | Due when |
 |---|---|
 | `read_unique_unit` | A castle stands and its unique unit is unread, or, in the Imperial Age, the elite upgrade's price |
-| `read_army` | An attack or a defence would follow: once, then every 30 s while the last look found none idle |
+| `read_army` | An order for the idle soldiers would follow: once, then every 30 s while the last look found fewer of them than an attack needs. An attack of the whole army needs no look |
 
 ## Goals
 

@@ -171,6 +171,10 @@ def _smallest_attack(played: Played, _of: str) -> float:
     return min((each.soldiers for each in _happened(played, "attack")), default=math.inf)
 
 
+def _first_attack(played: Played, _of: str) -> float:
+    return next((each.soldiers for each in _happened(played, "attack")), 0)
+
+
 def _enemies_left(played: Played, _of: str) -> float:
     return sum(not each.is_out for each in played.world.neighbours)
 
@@ -200,6 +204,7 @@ _MEASURES: Mapping[Measure, Callable[[Played, str], float]] = MappingProxyType(
         "minutes_army_rests_away": _minutes_army_rests_away,
         "attacks_on_the_dead": _attacks_on_the_dead,
         "smallest_attack": _smallest_attack,
+        "first_attack": _first_attack,
         "alive": lambda played, _: float(played.world.alive),
     }
 )

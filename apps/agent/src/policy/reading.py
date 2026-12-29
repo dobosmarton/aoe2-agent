@@ -14,10 +14,11 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .candidates import ActionCandidate, search_due, strong_enough
+from .candidates import LARGEST_ATTACK, ActionCandidate, search_due, strong_enough
 from .catalog import ELITE_UNIQUE_UNIT, UNIQUE_UNIT, age_reached
 
 if TYPE_CHECKING:
+    from .army import ArmyReading
     from .state import PolicyState
 
 READ_UNIQUE_UNIT = "read_unique_unit"
@@ -38,8 +39,9 @@ READ_ARMY_CANDIDATE = ActionCandidate(
     actions=(MappingProxyType({"type": READ_ARMY, "intent": READ_ARMY}),),
 )
 
-# How long a look that found no idle soldier holds. One that found some holds until
-# the army is ordered: nothing but the agent orders it.
+# How long a look holds that found too few idle soldiers for an attack: others end their
+# fight or their way meanwhile. One that found enough holds until the army is ordered:
+# nothing but the agent orders it.
 ARMY_READING_SECONDS = 30.0
 
 
@@ -68,17 +70,24 @@ def army_reading_due(state: PolicyState) -> bool:
     army = state.army
     if army is None:
         return True
-    return not army.idle and state.captured_at - army.at >= ARMY_READING_SECONDS
+    outdated = state.captured_at - army.at >= ARMY_READING_SECONDS
+    return outdated and not _enough_idle(army, state.military)
+
+
+def _enough_idle(army: ArmyReading, military: int) -> bool:
+    """Whether the look found enough idle soldiers for any order."""
+    return army.idle and army.soldiers >= min(military, LARGEST_ATTACK)
 
 
 def _has_order_for_army(state: PolicyState) -> bool:
     """Whether idle soldiers would be sent somewhere: to defend, to attack, home from a
-    town they won, or out to look for an enemy."""
+    town they won, or out to look for an enemy. An attack of the whole army takes the
+    others too, so it needs no look."""
     if state.base_in_danger:
         return state.intruder is not None
     if state.army_away or (search_due(state) and state.search_places):
         return True
-    return any(
+    return not state.whole_army_free and any(
         enemy.area > 0
         and enemy.color not in state.fruitless_targets
         and strong_enough(enemy.color, state)

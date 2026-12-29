@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import pytest
 from gameplay_agent.players import PlayerGroup
 from gameplay_agent.policy.posture import PostureTracker
 
 from tests.minimap_games import readings
 
 _BASE = (0.85, 0.35)
+_SHIP = PlayerGroup("cyan", (0, 0), 60, (0.95, 0.35), afloat=True)
+_LANDED = PlayerGroup("red", (0, 0), 20, (0.85, 0.45))
 
 
 def _enemy(distance: float, area: int = 20) -> PlayerGroup:
@@ -150,3 +153,16 @@ def test_harm_long_ago_does_not_count() -> None:
     tracker.note_harm(0.0)
     _watch(tracker, None, 30, 30)
     assert tracker.posture == "peace"
+
+
+@pytest.mark.parametrize(
+    ("near", "met"),
+    [((_SHIP, _LANDED), _LANDED), ((_SHIP,), _SHIP)],
+    ids=["somebody ashore", "only ships"],
+)
+def test_a_ship_is_met_only_where_nobody_came_by_land(
+    near: tuple[PlayerGroup, ...], met: PlayerGroup
+) -> None:
+    tracker = PostureTracker()
+    tracker.observe(_BASE, near, 0.0)
+    assert tracker.intruder == met

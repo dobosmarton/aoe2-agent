@@ -62,12 +62,19 @@ def minimap() -> np.ndarray:
 
 
 class ArmyGame:
-    """Idle soldiers in groups of up to 60, and the command grid the game shows them."""
+    """Idle soldiers in groups of up to 60, others that do something, and the command grid
+    the game shows them."""
 
     def __init__(
-        self, idle_groups: int, *, arms_on_r: bool = True, takes_minimap_click: bool = True
+        self,
+        idle_groups: int,
+        *,
+        others: bool = False,
+        arms_on_r: bool = True,
+        takes_minimap_click: bool = True,
     ) -> None:
         self.idle_groups = idle_groups
+        self.others = others
         self.arms_on_r = arms_on_r
         self.takes_minimap_click = takes_minimap_click
         self.selected = False
@@ -81,7 +88,8 @@ class ArmyGame:
         modifiers = action.get("modifiers", [])
         self.keys.append("+".join([*modifiers, key]) if isinstance(modifiers, list) else key)
         if key == ",":
-            self.selected, self.armed, self.ordered = self.idle_groups > 0, False, False
+            found = self.idle_groups > 0 or (modifiers == ["shift"] and self.others)
+            self.selected, self.armed, self.ordered = found, False, False
         elif key == "r" and self.selected and self.arms_on_r:
             self.armed = True
         return ex.ActionResult(True, "ok")
@@ -94,7 +102,7 @@ class ArmyGame:
             self.armed = False
         elif self.takes_minimap_click:
             self.armed, self.ordered = False, True
-            self.idle_groups -= 1
+            self.idle_groups = max(self.idle_groups - 1, 0)
 
     async def capture(self, _after: float) -> np.ndarray:
         if self.armed:

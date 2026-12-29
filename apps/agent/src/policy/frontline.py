@@ -90,11 +90,16 @@ class Frontline:
 
     def post_towards(self, base: PlayerGroup, enemy: PlayerGroup) -> GuardPost | None:
         """The place at the edge of the base on the way to `enemy`, unless it has a guard."""
-        post = _on_the_way(base, _offset(base.point, enemy.point), _offset(base.place, enemy.place))
+        post = edge_towards(base, enemy)
         return None if self._guarded(post) else post
 
     def _guarded(self, post: GuardPost) -> bool:
         return any(math.dist(post.place, place) <= _GUARD_REACH for _, place in self._guards)
+
+
+def edge_towards(base: PlayerGroup, enemy: PlayerGroup) -> GuardPost:
+    """The place at the edge of the base on the way to `enemy`."""
+    return _on_the_way(base, _offset(base.point, enemy.point), _offset(base.place, enemy.place))
 
 
 def _side_of(base: PlayerGroup, raider: PlayerGroup) -> int:
@@ -125,4 +130,4 @@ def _moved(
     return (mean[0] + (value[0] - mean[0]) * share, mean[1] + (value[1] - mean[1]) * share)
 
 
-__all__ = ["Frontline", "GuardPost"]
+__all__ = ["Frontline", "GuardPost", "edge_towards"]

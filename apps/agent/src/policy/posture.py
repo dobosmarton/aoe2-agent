@@ -25,7 +25,8 @@ _SEVERITY: Mapping[Posture, int] = {"peace": 0, "threat": 1, "attack": 2}
 # Map widths from the centre of the base. A full base reaches about 0.15.
 _ATTACK_DISTANCE = 0.2
 _THREAT_DISTANCE = 0.3
-# Minimap pixels of moving enemies that count: one unit covers about 4.
+# Minimap pixels of moving enemies that count: less than one unit's square, as the squares
+# of the own side can cover a part of it.
 _MIN_MOVING_AREA = 8
 # A square within this distance of its earlier place, for this long, is a building.
 _SAME_PLACE = 0.012
@@ -72,8 +73,8 @@ class _Near:
     groups: tuple[PlayerGroup, ...]
 
     @property
-    def largest(self) -> PlayerGroup:
-        return max(self.groups, key=lambda group: group.area)
+    def main_group(self) -> PlayerGroup:
+        return max(self.groups, key=lambda group: (not group.afloat, group.area))
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,8 +110,9 @@ class PostureTracker:
 
     @property
     def intruder(self) -> PlayerGroup | None:
-        """The largest group of moving enemies near the base, as it was last seen."""
-        return self._near[-1].largest if self._near else None
+        """The largest group of moving enemies near the base, as it was last seen: a ship
+        only where nobody came by land, as most soldiers can't reach it."""
+        return self._near[-1].main_group if self._near else None
 
     @property
     def near_area(self) -> int:

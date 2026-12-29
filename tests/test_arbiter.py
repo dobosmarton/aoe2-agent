@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from types import MappingProxyType
 
 import pytest
@@ -93,6 +94,38 @@ def test_growth_gets_a_turn_after_a_few_of_what_matters_more(
         _option("build_castle", "castle", rank), _option("queue_villager", "villagers", Rank.GROW)
     )
     assert _after_turns(rank, turns).choose(plan, _RICH, 0.0).action == action
+
+
+@pytest.mark.parametrize(
+    ("rank", "turns", "action"),
+    [
+        (Rank.UNBLOCK, 2, "assign_wood"),
+        (Rank.UNBLOCK, 3, "build_castle"),
+        (Rank.SURVIVE, 9, "assign_wood"),
+    ],
+    ids=["too early", "after what blocks", "never before safety"],
+)
+def test_a_goal_gets_a_turn_after_a_few_of_what_matters_more(
+    rank: Rank, turns: int, action: str
+) -> None:
+    plan = _plan(_option("assign_wood", "idle", rank, 1.0), _option("build_castle", "castle"))
+    assert _after_turns(rank, turns).choose(plan, _RICH, 0.0).action == action
+
+
+def test_goals_and_growth_both_get_their_turn() -> None:
+    arbiter = Arbiter()
+    plan = _plan(
+        *(_option("assign_wood", f"work {index}", Rank.UNBLOCK) for index in range(4)),
+        _option("build_castle", "castle"),
+        _option("queue_villager", "villagers", Rank.GROW),
+    )
+    served: list[str] = []
+    for turn in range(10):
+        choice = arbiter.choose(plan, _RICH, float(turn))
+        assert choice.option is not None
+        arbiter.record_attempt(choice.option, float(turn))
+        served.append(choice.action)
+    assert Counter(served) == {"assign_wood": 6, "build_castle": 2, "queue_villager": 2}
 
 
 def test_growth_gets_only_one_turn_at_a_time() -> None:

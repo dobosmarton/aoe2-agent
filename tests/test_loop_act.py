@@ -849,6 +849,7 @@ def test_an_army_whose_state_is_unknown_is_read_without_asking(tmp_path, gates) 
             population=100,
             population_cap=200,
             villagers=40,
+            soldiers_since_departure=0,
             minimap_groups=(
                 PlayerGroup("blue", (0, 0), 900, (0.2, 0.2)),
                 PlayerGroup("red", (9, 9), 136, (0.8, 0.8)),

@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 JOBS = {"food": 30, "wood": 20, "gold": 20, "stone": 10}
 BASE = PlayerGroup("blue", (2800, 1700), 900, (0.8, 0.4))
 RED = PlayerGroup("red", (2600, 1750), 200, (0.3, 0.4))
-RAIDERS = PlayerGroup("cyan", (2790, 1710), 30, (0.75, 0.4))
+# About 15 units that stand together.
+RAIDERS = PlayerGroup("cyan", (2790, 1710), 100, (0.75, 0.4))
 DARK = DarkPlace((2690, 1690), (0.65, 0.4))
 
 

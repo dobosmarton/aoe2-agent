@@ -249,7 +249,7 @@ def test_a_pending_ocr_warm_up_does_not_leak_on_exit(loop_seams, monkeypatch) ->
 
 def test_the_executor_pauses_this_games_background_perception() -> None:
     pipe = FramePipe()
-    gl._connect_executor(pipe)
+    gl.connect_executor(pipe)
     try:
         with ex._background_pause_fn():
             assert not pipe.background_allowed()
@@ -259,7 +259,7 @@ def test_the_executor_pauses_this_games_background_perception() -> None:
 
 def test_a_finished_game_leaves_the_executor_no_pause() -> None:
     pipe = FramePipe()
-    gl._connect_executor(pipe)
+    gl.connect_executor(pipe)
     ex.clear_refresh_callbacks()
     with ex._background_pause_fn():
         assert pipe.background_allowed()

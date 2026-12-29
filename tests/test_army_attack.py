@@ -1,18 +1,20 @@
 """The army action: offered when soldiers and an enemy show, and carried out by
-attack-moving every idle soldier to the enemy on the minimap."""
+attack-moving the whole army, or its idle soldiers, to the enemy on the minimap."""
 
 from __future__ import annotations
 
 import asyncio
 import functools
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent import executor as ex
+from gameplay_agent.army_panel import SelectedArmy
 from gameplay_agent.command_grid import icon_point
 from gameplay_agent.minimap import read_minimap
 from gameplay_agent.models import AttackArmyAction, validate_action
-from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, PlayerGroup
+from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, AttackOrder, PlayerGroup
 from gameplay_agent.policy.army import ArmyReading
 from gameplay_agent.policy.candidates import candidate_by_id, feasible_candidates
 from gameplay_agent.policy.catalog import BY_ID
@@ -20,6 +22,9 @@ from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.strategist_brief import strategist_brief
 
 from tests.army_frames import FRAME_SIZE, ArmyGame, minimap, play
+
+if TYPE_CHECKING:
+    from gameplay_agent.players import EnemyColor
 
 _ATTACKS = frozenset(spec.id for spec in BY_ID.values() if spec.kind == "attack")
 
@@ -128,6 +133,21 @@ def ledger(ledger: ex.ActionLedger) -> ex.ActionLedger:
     return ledger
 
 
+@pytest.fixture
+def army_away(ledger: ex.ActionLedger) -> None:
+    ledger.travel.note_departure(0)
+    ledger.last_attack = AttackOrder("red", ex._now(), _red().area)
+
+
+@pytest.fixture
+def near_enemies(ledger: ex.ActionLedger) -> None:
+    """A few raiders near the base, and more soldiers there than they can fight."""
+    base = ex.ledger_policy_state(ledger).own_base
+    assert base is not None
+    raiders = PlayerGroup("cyan", base.point, 20, base.place)
+    ledger.base_watch.posture.observe(base.place, (raiders,), ex._now())
+
+
 def _attack(monkeypatch: pytest.MonkeyPatch, game: ArmyGame, color: str = "red") -> ex.ActionResult:
     play(monkeypatch, game)
     return asyncio.run(ex._handle_attack_army({"color": color}, "attack_red"))
@@ -141,10 +161,46 @@ def test_every_idle_group_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("ledger")
-def test_the_army_is_selected_until_none_is_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_whole_army_is_called_and_then_the_idle_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    game = ArmyGame(idle_groups=2)
+    _attack(monkeypatch, game)
+    assert game.keys == ["shift+,", "r", "ctrl+,", "r", "ctrl+,"]
+
+
+@pytest.mark.usefixtures("ledger")
+def test_an_army_at_home_goes_whatever_it_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    game = ArmyGame(idle_groups=0, others=True)
+    assert (_attack(monkeypatch, game).success, game.clicks) == (True, [_red().point])
+
+
+@pytest.mark.usefixtures("ledger")
+def test_nobody_goes_without_the_army(monkeypatch: pytest.MonkeyPatch) -> None:
+    game = ArmyGame(idle_groups=1, others=True, arms_on_r=False)
+    assert (_attack(monkeypatch, game).success, "ctrl+," in game.keys) == (False, False)
+
+
+@pytest.mark.usefixtures("army_away")
+def test_only_idle_soldiers_follow_an_army_that_is_away(monkeypatch: pytest.MonkeyPatch) -> None:
     game = ArmyGame(idle_groups=2)
     _attack(monkeypatch, game)
     assert game.keys == ["ctrl+,", "r", "ctrl+,", "r", "ctrl+,"]
+
+
+@pytest.mark.usefixtures("near_enemies")
+def test_only_idle_soldiers_go_while_enemies_are_near_the_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    game = ArmyGame(idle_groups=1)
+    _attack(monkeypatch, game)
+    assert "shift+," not in game.keys
+
+
+def test_the_soldiers_an_attack_leaves_behind_are_at_home(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    monkeypatch.setattr(ex, "read_selected_army", lambda _frame: SelectedArmy(fighters=45))
+    _attack(monkeypatch, ArmyGame(idle_groups=1))
+    assert ex.ledger_policy_state(ledger).soldiers_at_home == 15
 
 
 @pytest.mark.usefixtures("ledger")
@@ -171,7 +227,7 @@ def test_an_order_leaves_no_soldier_idle(
     assert ledger.army is not None and not ledger.army.idle
 
 
-@pytest.mark.usefixtures("ledger")
+@pytest.mark.usefixtures("army_away")
 def test_at_most_four_groups_are_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Four selections of 60 hold the population limit; more would mean a loop."""
     game = ArmyGame(idle_groups=10)
@@ -185,10 +241,10 @@ def test_no_idle_soldier_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("ledger")
-def test_no_idle_soldier_presses_no_attack_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_soldier_presses_no_attack_key(monkeypatch: pytest.MonkeyPatch) -> None:
     game = ArmyGame(idle_groups=0)
     _attack(monkeypatch, game)
-    assert game.keys == ["ctrl+,"]
+    assert game.keys == ["shift+,"]
 
 
 def test_finding_no_idle_soldier_is_a_reading(
@@ -198,9 +254,32 @@ def test_finding_no_idle_soldier_is_a_reading(
     assert ledger.army is not None and not ledger.army.idle
 
 
-def test_no_attack_is_offered_while_no_soldier_is_idle() -> None:
-    busy = _army_state(army=ArmyReading(idle=False, at=0.0))
+def test_no_attack_is_offered_while_an_army_away_has_no_idle_soldier() -> None:
+    busy = _army_state(army=ArmyReading(idle=False, at=0.0), soldiers_since_departure=0)
     assert not {candidate.id for candidate in feasible_candidates(busy)} & _ATTACKS
+
+
+@pytest.mark.parametrize(
+    ("idle", "last_target", "goes"),
+    [(19, "yellow", False), (40, "yellow", True), (4, "red", False), (5, "red", True)],
+    ids=["too few", "enough", "too few to join the army", "enough to join it"],
+)
+def test_the_idle_soldiers_alone_must_be_enough(
+    idle: int, last_target: EnemyColor, goes: bool
+) -> None:
+    """On 2026-12-29 19 of 77 soldiers went alone, as the whole army was counted."""
+    away = _army_state(
+        soldiers_since_departure=0,
+        army=ArmyReading(idle=True, at=0.0, soldiers=idle),
+        last_attack=AttackOrder(last_target, 0.0, 100),
+        captured_at=1000.0,
+    )
+    assert (candidate_by_id("attack_red", away) is not None) is goes
+
+
+def test_the_whole_army_goes_from_home_whatever_the_last_look_found() -> None:
+    few = _army_state(army=ArmyReading(idle=True, at=0.0, soldiers=2))
+    assert candidate_by_id("attack_red", few) is not None
 
 
 @pytest.mark.usefixtures("ledger")
