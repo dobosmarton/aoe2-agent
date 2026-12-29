@@ -41,8 +41,20 @@ def test_the_buildings_that_answer_their_key_stand(
 
 def test_a_new_game_has_nothing_to_look_for(ledger: ex.ActionLedger, pressed: list[str]) -> None:
     _people(ledger, 4)
-    assert (asyncio.run(ex.take_stock()), pressed) == (True, [])
+    asyncio.run(ex.take_stock())
+    assert pressed == []
 
 
-def test_stock_waits_for_the_population(ledger: ex.ActionLedger, pressed: list[str]) -> None:
-    assert (asyncio.run(ex.take_stock()), pressed) == (False, [])
+def test_stock_waits_for_the_population(ledger: ex.ActionLedger) -> None:
+    assert not ex.stock_is_due()
+
+
+def test_stock_is_due_once_the_population_is_read(ledger: ex.ActionLedger) -> None:
+    _people(ledger, 85)
+    assert ex.stock_is_due()
+
+
+def test_stock_is_taken_once(ledger: ex.ActionLedger, pressed: list[str]) -> None:
+    _people(ledger, 85)
+    asyncio.run(ex.take_stock())
+    assert not ex.stock_is_due()

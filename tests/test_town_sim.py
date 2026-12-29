@@ -10,6 +10,7 @@ from random import Random
 from typing import TYPE_CHECKING
 
 import pytest
+import structlog
 from gameplay_agent import executor as ex
 from gameplay_agent.decision_log import DecisionLog, read_decisions
 from gameplay_agent.decision_replay import replay
@@ -28,7 +29,7 @@ from gameplay_agent.town_sim.war import Squad
 from gameplay_agent.town_sim.world import World, world_of
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _FILES = sorted(SCENARIOS.glob("*.yaml"))
@@ -40,8 +41,10 @@ _BASE = (0.35, 0.5)
 
 
 @pytest.fixture(autouse=True, scope="module")
-def _quiet() -> None:
+def _quiet() -> Iterator[None]:
     silence_logs()
+    yield
+    structlog.reset_defaults()  # Other tests read structlog's plain default output.
 
 
 def _scenario(name: str, **changes: object) -> Scenario:

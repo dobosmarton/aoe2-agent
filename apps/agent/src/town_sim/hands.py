@@ -382,7 +382,7 @@ class Hands:
         unit = next(iter(without_siege(squads[0])[0].units))
         squads[0].units -= Counter({unit: 1})
         scout = replace(squads[0], units=Counter({unit: 1}), wounds=0.0)
-        scout.march(target.place, ordered=True)
+        scout.march(target.place)
         self.world.army.append(scout)
         self.ledger.base_watch.scouts.note_sent(target.place, self.now())
         return ActionResult(True, "one soldier sent")
@@ -405,7 +405,7 @@ class Hands:
         """Order `squads` to `place`; how many soldiers go."""
         self.ledger.note_selection_input()
         for squad in squads:
-            squad.march(place, ordered=True)
+            squad.march(place)
         return sum(squad.size for squad in squads)
 
     def read_unique_unit(self, _order: _Order, _state: PolicyState) -> ActionResult:

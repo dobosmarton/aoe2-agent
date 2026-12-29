@@ -69,8 +69,9 @@ class Squad:
     def size(self) -> int:
         return self.units.total()
 
-    def march(self, goal: MapPlace, *, ordered: bool) -> None:
-        self.goal, self.ordered = goal, ordered
+    def march(self, goal: MapPlace) -> None:
+        """Go to `goal`, and fight what is near on the way."""
+        self.goal, self.ordered = goal, True
 
     def is_at(self, place: MapPlace, reach: float = AT_PLACE) -> bool:
         return math.dist(self.place, place) <= reach
@@ -122,10 +123,10 @@ def strength(units: Counter[str], researched: Collection[str]) -> float:
     )
 
 
-def razing(units: Counter[str], aimed: bool) -> float:
+def razing(units: Counter[str], aimed_trebuchets: int) -> float:
     """How fast soldiers take a town down, in minimap pixels a second."""
     siege = sum(count * _SIEGE_RAZES.get(unit, 0.0) for unit, count in units.items())
-    trebuchets = units["trebuchet"] * _AIMED_TREBUCHET_RAZES if aimed else 0.0
+    trebuchets = aimed_trebuchets * _AIMED_TREBUCHET_RAZES
     return (strength(units, ()) + siege + trebuchets) * _RAZED_PER_SECOND
 
 

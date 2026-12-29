@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..config import config
-from ..executor import REST_LIMIT_SECONDS, ActionOutcome, take_stock
+from ..executor import REST_LIMIT_SECONDS, ActionOutcome, stock_is_due, take_stock
 from ..models import validate_actions
 from ..policy.aims import building_targets
 from ..policy.allocation import focused
@@ -59,7 +59,6 @@ async def act_loop(ctx: LoopContext, advisor: PolicyAdvisor) -> None:
     consumed_version = 0
     last_started_at = -_POLICY_START_INTERVAL
     tick = 0
-    stock_taken = False
     try:
         while not ctx.stopping:
             try:
@@ -74,9 +73,9 @@ async def act_loop(ctx: LoopContext, advisor: PolicyAdvisor) -> None:
                 frame = ctx.frames.latest() or frame
             if ctx.stopping:
                 return
-            if not stock_taken:
+            if stock_is_due():
                 async with ctx.input_lock:
-                    stock_taken = await take_stock()
+                    await take_stock()
                 frame = ctx.frames.latest() or frame
             last_started_at = time.monotonic()
             tick += 1

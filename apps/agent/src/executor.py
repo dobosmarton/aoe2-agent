@@ -644,6 +644,8 @@ class ActionLedger:
     """
 
     population: tuple[int, int] | None = None
+    # Whether the agent looked which buildings stood when it joined the game.
+    stock_taken: bool = False
     last_known_population: int | None = None
     villagers: int | None = None
     last_known_villagers: int | None = None
@@ -4888,24 +4890,29 @@ async def _press_goto(key: str, modifiers: tuple[str, ...], intent: str) -> str 
 _MOST_PEOPLE_AT_A_START = 12
 
 
-async def take_stock() -> bool:
-    """Learn which buildings stand, when the agent joins a game that already runs; whether
-    that is done, or needs a population reading first.
+def stock_is_due() -> bool:
+    """Whether the agent still has to look which buildings stood when it joined the game:
+    once, as soon as the population is read."""
+    ledger = current_ledger()
+    return ledger.population is not None and not ledger.stock_taken
+
+
+async def take_stock() -> None:
+    """Learn which buildings stand, when the agent joins a game that already runs.
 
     Without it only a building the agent bought itself counts. After a restart on
     2026-12-29 it saw its barracks and its stable, so it built no others, but it did not
     know them, so it trained nobody for 5 minutes.
     """
-    population = current_ledger().population
-    if population is None:
-        return False
-    people, _ = population
-    if people > _MOST_PEOPLE_AT_A_START:
-        standing = [building for building in buildings_with_a_key() if await _stands(building)]
-        record_confirmed_buildings(standing)
-        log.info("stock_taken", standing=standing)
-        await _look_at_base()
-    return True
+    ledger = current_ledger()
+    ledger.stock_taken = True
+    people, _ = ledger.population or (0, 0)
+    if people <= _MOST_PEOPLE_AT_A_START:
+        return
+    standing = [building for building in buildings_with_a_key() if await _stands(building)]
+    record_confirmed_buildings(standing)
+    log.info("stock_taken", standing=standing)
+    await _look_at_base()
 
 
 async def _stands(building: str) -> bool:
@@ -4986,26 +4993,16 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
         return ActionResult(False, "unknown gathering resource")
     if not eligible(BY_ID[f"assign_{resource}"], ledger_policy_state()):
         return ActionResult(False, "idle assignment no longer eligible against observed state")
-    result = await execute_action(
-        {
-            "type": "press",
-            "key": _IDLE_VILLAGER_KEY,
-            "rescan": True,
-            "intent": "Select idle villager",
-        }
-    )
-    if not result.success:
-        current_ledger().defer_action(
-            f"assign_{resource}", _ASSIGNMENT_REFRESH_RETRY_DELAY, "no idle villager selected"
-        )
-        return ActionResult(False, result.detail)
-    if selection_error := _selection_rejection("villager"):
-        return ActionResult(False, selection_error)
     kind = cast("ResourceKind", resource)
-    if action_dict.get("villagers") == "all":
-        crowd = await _select_idle_crowd(kind)
-        if not crowd.success:
-            return crowd
+    if failure := await _select_idle_villager(kind):
+        return ActionResult(False, failure)
+    if action_dict.get("villagers") == "all" and (failure := await _select_idle_crowd(kind)):
+        return ActionResult(False, failure)
+    return await _order_selected_to(kind, intent)
+
+
+async def _order_selected_to(kind: ResourceKind, intent: str) -> ActionResult:
+    """Send the selected idle villagers to `kind`: in view, or where a source is known."""
     target = _target_in_view(kind)
     if target is not None:
         return await _order_to_gather(target, kind, None, intent)
@@ -5023,9 +5020,27 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
     return result
 
 
-async def _select_idle_crowd(kind: ResourceKind) -> ActionResult:
+async def _select_idle_villager(kind: ResourceKind) -> str | None:
+    """Select the next idle villager and show it; why none is selected, or None."""
+    selected = await execute_action(
+        {
+            "type": "press",
+            "key": _IDLE_VILLAGER_KEY,
+            "rescan": True,
+            "intent": "Select idle villager",
+        }
+    )
+    if not selected.success:
+        current_ledger().defer_action(
+            f"assign_{kind}", _ASSIGNMENT_REFRESH_RETRY_DELAY, "no idle villager selected"
+        )
+        return selected.detail
+    return _selection_rejection("villager")
+
+
+async def _select_idle_crowd(kind: ResourceKind) -> str | None:
     """Select every idle villager, for one order; they spread over what grows or lies
-    around its target.
+    around its target. Why the view is not known after it, or None.
 
     If the press selects nobody, the one villager selected before still gets the order.
     The view is read again after it: a target found before the press is refused.
@@ -5039,9 +5054,10 @@ async def _select_idle_crowd(kind: ResourceKind) -> ActionResult:
             "intent": "Select every idle villager",
         }
     )
-    if selected.success:
-        log.info("idle_crowd_ordered", resource=kind, idle=current_ledger().idle_count)
-    return selected
+    if not selected.success:
+        return selected.detail
+    log.info("idle_crowd_selected", resource=kind, idle=current_ledger().idle_count)
+    return None
 
 
 async def _look_for_source(

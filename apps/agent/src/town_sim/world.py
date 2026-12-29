@@ -201,7 +201,7 @@ class World:
             return
         self._note("raid", color, soldiers)
         raid = Squad(color, Counter({_RAIDER: soldiers}), self.neighbour(color).place)
-        raid.march(self.town.place, ordered=True)
+        raid.march(self.town.place)
         self.raiders.append(raid)
 
     def _look_around(self) -> None:
@@ -290,10 +290,15 @@ class World:
             enemy.soldiers = max(before - power * seconds / SECONDS_TO_KILL, 0.0)
             hurt(attackers, before + SHOOTS[WORKER_HOME], seconds, self.rng)
             if enemy.soldiers <= 0:
-                razed = sum(razing(squad.units, self.siege_aimed) for squad in attackers)
+                razed = sum(
+                    razing(squad.units, self._aimed_trebuchets(squad)) for squad in attackers
+                )
                 enemy.size = max(enemy.size - razed * seconds, 0.0)
             if enemy.is_out:
                 self._note("beaten", enemy.color)
+
+    def _aimed_trebuchets(self, squad: Squad) -> int:
+        return squad.units["trebuchet"] if self.siege_aimed else 0
 
     # ── Planned events ────────────────────────────────────────────────────
 
@@ -321,6 +326,25 @@ class World:
 def world_of(scenario: Scenario, seed: int) -> World:
     """The start of one run: every range gets its number from `seed`."""
     rng = Random(seed)
+    town = _town_of(scenario, rng)
+    world = World(
+        town=town,
+        neighbours=[_neighbour(enemy, rng) for enemy in scenario.enemies],
+        rng=rng,
+        schedule=[(60 * rng.uniform(*event.minute), event) for event in scenario.events],
+    )
+    hidden = [each.place for each in (*world.neighbours, *town.mines) if each.hidden]
+    world.dark = [*hidden, *(_anywhere(rng) for _ in range(scenario.dark_places))]
+    start = scenario.town
+    if start.soldiers:
+        away = start.soldiers_at
+        place = town.place if away is None else world.neighbour(away).place
+        world.army.append(Squad(OWN_COLOR, Counter(start.soldiers), place))
+    return world
+
+
+def _town_of(scenario: Scenario, rng: Random) -> OwnTown:
+    """The agent's own town at the start, with its buildings up and its villagers at work."""
     start = scenario.town
     town = OwnTown(
         place=_BASE,
@@ -342,19 +366,7 @@ def world_of(scenario: Scenario, seed: int) -> World:
         for _ in range(count):
             town.send_idle(kind)
     town.idle += start.idle
-    world = World(
-        town=town,
-        neighbours=[_neighbour(enemy, rng) for enemy in scenario.enemies],
-        rng=rng,
-        schedule=[(60 * rng.uniform(*event.minute), event) for event in scenario.events],
-    )
-    hidden = [each.place for each in (*world.neighbours, *town.mines) if each.hidden]
-    world.dark = [*hidden, *(_anywhere(rng) for _ in range(scenario.dark_places))]
-    if start.soldiers:
-        away = start.soldiers_at
-        place = town.place if away is None else world.neighbour(away).place
-        world.army.append(Squad(OWN_COLOR, Counter(start.soldiers), place))
-    return world
+    return town
 
 
 def _mine(mine: Mine, rng: Random) -> MineState:
