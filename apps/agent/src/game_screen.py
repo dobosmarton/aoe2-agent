@@ -6,8 +6,10 @@ Mac at 3024x1898 they measured 66 and 150-156 across eight scenes, and 13 and 31
 with the Main Menu open. Input sent then lands on the menu instead (the screen's
 centre is its Load Game button), and Escape doesn't close it.
 
-The victory and defeat screens dim the same artwork (28 and 33 on the Mac) and hide
-the resource bar, so without this check a finished game looks like a stalled economy.
+The victory and defeat screens hide that artwork and show the dimmed map in its place, so
+without this check a finished game looks like a stalled economy. The resource bar's place
+then is as bright as the map behind it: it measured 28 after one game, and 40 over grass
+and water after another. The panel's place measured 33 and 4.
 """
 
 from __future__ import annotations
@@ -59,20 +61,22 @@ def popup_open(rgb: Frame) -> bool:
 
 def game_result(rgb: Frame) -> GameResult | None:
     """How the game ended, read from the result screen's title. None while it is on."""
-    if not popup_open(rgb):
+    _, panel = hud_brightness(rgb)
+    if panel >= PANEL_LIT:
         return None
 
+    title = _title(rgb)
+    return next((result for word, result in _TITLES if word in title), None)
+
+
+def _title(rgb: Frame) -> str:
+    """The text where the result screen puts its title, in small letters."""
     height, width, _ = rgb.shape
-    title = rgb[
+    band = rgb[
         round(height * TITLE_ROWS[0]) : round(height * TITLE_ROWS[1]),
         round(width * TITLE_COLUMNS[0]) : round(width * TITLE_COLUMNS[1]),
     ]
-    text = " ".join(piece.text for piece in read_text_lines(title)).lower()
-
-    for word, result in _TITLES:
-        if word in text:
-            return result
-    return None
+    return " ".join(piece.text for piece in read_text_lines(band)).lower()
 
 
 __all__ = ["GameResult", "game_result", "hud_brightness", "popup_open"]

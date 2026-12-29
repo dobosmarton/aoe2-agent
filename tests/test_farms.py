@@ -1,9 +1,9 @@
-"""Which farms in view nobody works on."""
+"""Which farms are in view, and which of them a villager works."""
 
 from __future__ import annotations
 
 import pytest
-from gameplay_agent.farms import free_farms
+from gameplay_agent.farms import farms_in_view
 from gameplay_agent.hud_layout import Rect
 
 _TILE = 100.0
@@ -30,14 +30,17 @@ def _villager(x: int, feet: int) -> dict[str, object]:
     }
 
 
+def _worked(*entities: dict[str, object]) -> list[bool]:
+    return [farm.worked for farm in farms_in_view(entities, _TILE)]
+
+
 @pytest.mark.parametrize(
-    ("villager", "free"),
-    [((1000, 1000), False), ((1100, 1020), False), ((1300, 1000), True)],
+    ("villager", "worked"),
+    [((1000, 1000), True), ((1100, 1020), True), ((1300, 1000), False)],
     ids=["in the middle", "near the edge", "beside it"],
 )
-def test_a_farm_is_free_without_a_villager_on_it(villager: tuple[int, int], free: bool) -> None:
-    found = free_farms([_farm("f", 1000), _villager(*villager)], _TILE)
-    assert ("f" in found) is free
+def test_a_farm_with_a_villager_on_it_is_worked(villager: tuple[int, int], worked: bool) -> None:
+    assert _worked(_farm("f", 1000), _villager(*villager)) == [worked]
 
 
 @pytest.mark.parametrize(
@@ -46,20 +49,20 @@ def test_a_farm_is_free_without_a_villager_on_it(villager: tuple[int, int], free
     ids=["unsure", "too small"],
 )
 def test_only_a_sure_farm_counts(farm: dict[str, object]) -> None:
-    assert not free_farms([farm], _TILE)
+    assert _worked(farm) == []
 
 
 @pytest.mark.parametrize(
-    ("villager", "free"),
-    [((1250, 1000), False), ((1500, 1000), True)],
+    ("villager", "worked"),
+    [((1250, 1000), True), ((1500, 1000), False)],
     ids=["on one of them", "beside them"],
 )
-def test_farms_in_one_box_are_free_without_a_villager(
-    villager: tuple[int, int], free: bool
+def test_farms_in_one_box_are_worked_with_a_villager_on_them(
+    villager: tuple[int, int], worked: bool
 ) -> None:
-    found = free_farms([_farm("f", 1000, tiles=6.6), _villager(*villager)], _TILE)
-    assert ("f" in found) is free
+    assert _worked(_farm("f", 1000, tiles=6.6), _villager(*villager)) == [worked]
 
 
-def test_a_farm_that_goes_up_waits_for_its_builder() -> None:
-    assert not free_farms([_farm("f", 1000)], _TILE, [Rect(800, 900, 1200, 1100)])
+def test_a_farm_that_goes_up_is_worked_by_its_builder() -> None:
+    (farm,) = farms_in_view([_farm("f", 1000)], _TILE, [Rect(800, 900, 1200, 1100)])
+    assert farm.worked

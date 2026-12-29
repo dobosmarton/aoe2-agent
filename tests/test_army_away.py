@@ -221,6 +221,12 @@ def test_a_siege_unit_gets_its_order_where_a_town_shows(
     assert (blocked_by(BY_ID["aim_siege"], state) is not None) is waits
 
 
+@pytest.mark.parametrize("dying", [False, True])
+def test_a_guard_that_does_not_keep_the_villagers_alive_is_not_enough(dying: bool) -> None:
+    guarded = _raid(_SMALL_RAID, soldiers_since_departure=None, villagers_dying=dying)
+    assert guarded.base_in_danger is dying
+
+
 def test_an_attacked_side_gets_a_building_that_shoots() -> None:
     post = GuardPost((2740, 1720), (0.7, 0.4))
     assert {"build_castle", "build_tower"} <= _actions(town(guard_post=post))

@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+from unittest.mock import MagicMock
 
 import pytest
 from gameplay_agent import executor as ex
@@ -29,6 +30,9 @@ from gameplay_agent.policy.catalog import BUILDINGS
 from gameplay_agent.policy.sites import KnownMine
 
 from tests.army_frames import ArmyGame, minimap, play
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 _MINE = KnownMine("gold", (2700, 1700), (0.7, 0.4), 0.1, safe=True, has_camp=False)
 _RAIDERS = PlayerGroup("cyan", (2790, 1710), 30, (0.75, 0.4))
@@ -179,6 +183,16 @@ def test_looking_at_a_place_clicks_the_minimap(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
     assert _look(monkeypatch, ledger, "villager")[1] == [_MINE.point]
+
+
+def test_the_cursor_leaves_the_minimap_after_the_look(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """While it stays there, its tooltip covers a part of the view."""
+    mouse = MagicMock()
+    monkeypatch.setattr(ex, "pyautogui", mouse)
+    _look(monkeypatch, ledger, "villager")
+    mouse.moveTo.assert_called_once_with(*ex._layout().selection_panel_point)
 
 
 def test_looking_at_a_place_succeeds_with_the_villager_still_selected(
@@ -376,25 +390,53 @@ def test_the_warning_says_nothing_while_the_army_attacks(
 # ---------------------------------------------------------------------------
 
 
+_GOLD = Surroundings(mines=(MineSquare("gold", _MINE.point, _MINE.place, 20),))
+
+
 def _mine_known(ledger: ex.ActionLedger) -> bool:
     return bool(ledger.base_watch.mines([_MINE.place]))
 
 
-def test_a_mine_where_villagers_find_nothing_is_forgotten(
+def _known_after(
+    ledger: ex.ActionLedger, clock: list[float], looks: Sequence[Callable[[], None]]
+) -> bool:
+    """Whether the mine on the minimap is still known after `looks` at it."""
+    for look in [lambda: None] * 4 + list(looks):
+        clock[0] += 25.0
+        look()
+        ledger.base_watch.observe(_HOME, _GOLD, clock[0])
+    return _mine_known(ledger)
+
+
+def _look_in_vain() -> None:
+    ex._note_vain_look(_MINE)
+
+
+@pytest.mark.parametrize(
+    ("looks", "known"),
+    [
+        ([], True),
+        ([_look_in_vain, _look_in_vain], False),
+        ([ex._note_no_room, ex._note_no_room], False),
+        ([ex._note_no_room, ex._note_room, ex._note_no_room], True),
+    ],
+    ids=["never looked at", "nothing to gather", "no room for a camp", "room in between"],
+)
+def test_a_mine_that_is_of_no_use_is_forgotten(
+    ledger: ex.ActionLedger,
+    clock: list[float],
+    looks: Sequence[Callable[[], None]],
+    known: bool,
+) -> None:
+    ledger.building_at = _MINE.place
+    assert _known_after(ledger, clock, looks) is known
+
+
+def test_a_building_for_no_mine_says_nothing_about_one(
     ledger: ex.ActionLedger, clock: list[float]
 ) -> None:
-    gold = MineSquare("gold", _MINE.point, _MINE.place, 20)
-    known = []
-    for _ in range(4):
-        clock[0] += 25.0
-        ledger.base_watch.observe(_HOME, Surroundings(mines=(gold,)), clock[0])
-    known.append(_mine_known(ledger))
-    for _ in range(2):
-        clock[0] += 25.0
-        ex._note_look(_MINE, None)
-        ledger.base_watch.observe(_HOME, Surroundings(mines=(gold,)), clock[0])
-    known.append(_mine_known(ledger))
-    assert known == [True, False]
+    ledger.building_at = None
+    assert _known_after(ledger, clock, [ex._note_no_room] * 2)
 
 
 @pytest.mark.parametrize("look_failure", [None, "the villager is no longer selected"])

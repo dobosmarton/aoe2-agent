@@ -222,11 +222,13 @@ def _age_gap_line(state: PolicyState) -> str:
         for kind, price in state.civilization.cost_of(spec)
     )
     standing = state.buildings_seen & age_up.buildings
-    missing = max(age_up.buildings_needed - len(standing), 0)
+    missing = age_up.missing(standing)
     verdict = "requirement met" if missing == 0 else f"{missing} more needed"
+    alone = f", or a {_names(age_up.enough_alone)} alone" if age_up.enough_alone else ""
     return (
         f"{_next_age(state.age)} costs {costs}. It also needs any {age_up.buildings_needed} of "
-        f"{_names(age_up.buildings)}: {len(standing)} standing ({_names(standing)}), {verdict}."
+        f"{_names(age_up.buildings)}{alone}: {len(standing)} standing ({_names(standing)}), "
+        f"{verdict}."
     )
 
 

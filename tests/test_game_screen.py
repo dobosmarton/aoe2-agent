@@ -73,6 +73,12 @@ def test_the_title_tells_a_result_from_a_menu(
     assert game_result(_frame(28, 33)) == expected
 
 
+def test_a_bright_map_behind_the_result_does_not_hide_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """After the game won on 2026-12-29 the resource bar's place measured 40.4."""
+    _titled(monkeypatch, "YOU ARE VICTORIOUS!")
+    assert game_result(_frame(41, 4)) == "victory"
+
+
 def test_a_lit_game_is_never_a_result(monkeypatch: pytest.MonkeyPatch) -> None:
     """Text over play, such as a chat line, cannot end the game."""
     _titled(monkeypatch, "You are victorious!")

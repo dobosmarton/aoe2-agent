@@ -38,6 +38,10 @@ _RAISE_SECONDS = 10.0
 _LOWER_SECONDS = 60.0
 # Harm to the own side, such as villagers that die, counts for this long.
 _HARM_SECONDS = 20.0
+# Enemies near the base count this long after the last reading that showed them: units that
+# fight cover each other's squares. On 2026-12-29 every second reading of an attack showed
+# no enemy, and each time a turn went to an upgrade or a farm.
+_NEAR_SECONDS = 20.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +65,18 @@ class _Square:
 
 
 @dataclass(frozen=True, slots=True)
+class _Near:
+    """The moving enemies near the base in one reading that showed some."""
+
+    at: float
+    groups: tuple[PlayerGroup, ...]
+
+    @property
+    def largest(self) -> PlayerGroup:
+        return max(self.groups, key=lambda group: group.area)
+
+
+@dataclass(frozen=True, slots=True)
 class _Trend:
     """A run of readings that all point above, or all below, the posture in force."""
 
@@ -81,16 +97,25 @@ class _Trend:
 @dataclass(slots=True)
 class PostureTracker:
     posture: Posture = "peace"
-    # The moving enemies near the base in the last reading, the largest group of them.
-    intruder: PlayerGroup | None = None
-    # The minimap pixels all of them cover.
-    near_area: int = 0
-    # Every group of them, and the enemy squares anywhere that stay in one place.
+    # The moving enemies near the base in the last reading, and the enemy squares anywhere
+    # that stay in one place.
     raiders: tuple[PlayerGroup, ...] = ()
     buildings: tuple[PlayerGroup, ...] = ()
+    # The readings of the last seconds that showed enemies near the base, the newest last.
+    _near: tuple[_Near, ...] = ()
     _squares: tuple[_Square, ...] = ()
     _trend: _Trend | None = None
     _harmed_at: float = -math.inf
+
+    @property
+    def intruder(self) -> PlayerGroup | None:
+        """The largest group of moving enemies near the base, as it was last seen."""
+        return self._near[-1].largest if self._near else None
+
+    @property
+    def near_area(self) -> int:
+        """The most minimap pixels moving enemies near the base covered lately."""
+        return max((_total_area(near.groups) for near in self._near), default=0)
 
     def note_harm(self, at: float) -> None:
         """Note evidence of an attack on the base from outside the minimap."""
@@ -103,9 +128,8 @@ class PostureTracker:
         self._squares = _tracked(self._squares, enemies, at)
         moving = _moving(self._squares, enemies, at)
         near = _within(base, moving, _THREAT_DISTANCE)
-        self.intruder = max(near, key=lambda group: group.area, default=None)
-        self.near_area = _total_area(near)
         self.raiders = tuple(near)
+        self._near = _near_lately(self._near, self.raiders, at)
         self.buildings = tuple(group for group in enemies if group not in moving)
         harmed = at - self._harmed_at <= _HARM_SECONDS
         shown = _shown_with_harm(near) if harmed else _shown(base, moving)
@@ -124,6 +148,14 @@ class PostureTracker:
         if self._trend is None or self._trend.worsening != worsening:
             return _Trend(worsening, at, shown)
         return self._trend.joined_by(shown)
+
+
+def _near_lately(
+    readings: Sequence[_Near], raiders: tuple[PlayerGroup, ...], at: float
+) -> tuple[_Near, ...]:
+    """`readings` with this one, if it showed `raiders`, and without those too old to count."""
+    recent = [near for near in readings if at - near.at <= _NEAR_SECONDS]
+    return (*recent, _Near(at, raiders)) if raiders else tuple(recent)
 
 
 def _tracked(

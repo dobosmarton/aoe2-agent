@@ -137,6 +137,9 @@ class Hands:
         self.ledger.building_at = self._map_place(order, building, state)
         if self._slips(spec.id) or (building == "farm" and not self.world.town.farms_fit):
             return _failed(f"no free ground for the {building} in view")
+        if not self._has_room(self.ledger.building_at):
+            executor._note_no_room()
+            return _failed(f"no free ground for the {building} at the mine")
         pending = executor._note_pending_placement(key, menu=menu, point=self._any_point())
         if pending is None:
             return _failed("no resource baseline")
@@ -166,6 +169,14 @@ class Hands:
         near = [mine for mine in town.mines if math.dist(mine.place, around) <= reach]
         free = [mine for mine in near if not mine.camp and not mine.hidden]
         return min(free, key=lambda mine: math.dist(mine.place, around), default=None)
+
+    def _has_room(self, place: MapPlace | None) -> bool:
+        """Whether a camp finds free ground at the mine at `place`, if one is there."""
+        return place is None or all(
+            mine.room
+            for mine in self.world.town.mines
+            if math.dist(mine.place, place) <= _MINE_OF_CAMP
+        )
 
     def _any_point(self) -> tuple[int, int]:
         """A point in the view of the base; where exactly doesn't matter here."""
@@ -248,7 +259,7 @@ class Hands:
     def _note_empty_mine(self, kind: ResourceKind) -> None:
         mine = executor._mine_worked(kind)
         if mine is not None and self._mined_out(mine.place):
-            executor._note_look(mine, found=False)
+            executor._note_vain_look(mine)
 
     def _mined_out(self, place: MapPlace) -> bool:
         near = (m for m in self.world.town.mines if math.dist(m.place, place) <= _MINE_OF_CAMP)

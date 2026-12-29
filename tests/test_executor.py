@@ -926,6 +926,22 @@ def test_a_build_detects_again_just_before_placing(
     assert calls == ["step .", "step q", "step q", "detect", "step click", "step h"]
 
 
+def test_the_building_on_the_cursor_is_off_the_map_when_the_place_is_detected(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the middle of the view its picture covers the mine that a camp is for."""
+    cursor_at_detection: list[tuple[object, ...]] = []
+
+    async def detect() -> bool:
+        moves = [args for name, args, _ in fake_pyautogui.calls if name == "moveTo"]
+        cursor_at_detection.append(moves[-1])
+        return True
+
+    monkeypatch.setattr(ex, "_spatial_refresh", detect)
+    assert _run(ex._refresh_without_preview())
+    assert cursor_at_detection == [ex._translate(*ex._layout().selection_panel_point)]
+
+
 # ---------------------------------------------------------------------------
 # House feasibility — housing timing belongs to strategy, not preflight
 # ---------------------------------------------------------------------------

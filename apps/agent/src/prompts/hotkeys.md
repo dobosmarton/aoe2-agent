@@ -73,7 +73,8 @@ feudal_age needs 2 Dark-Age buildings standing (for example mill and lumber
 camp; barracks and mining camp also qualify, but houses do not). castle_age
 needs 2 Feudal-Age buildings standing (archery range, stable,
 blacksmith, or market; the Dark-Age barracks does not count). imperial_age needs
-2 Castle-Age buildings standing (for example siege workshop and monastery).
+a castle, or 2 other Castle-Age buildings standing (siege workshop, monastery,
+university).
 
 ### Military, blacksmith, university and castle upgrades
 

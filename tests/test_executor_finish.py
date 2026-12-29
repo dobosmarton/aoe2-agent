@@ -119,6 +119,12 @@ def test_an_unfinished_building_is_not_bought_again_while_it_is_completed(
     assert "barracks" in ledger.building_purchases
 
 
+@pytest.mark.parametrize("building", ["castle", "barracks", "mining_camp"])
+def test_a_paid_building_is_kept_for_a_few_looks_after_it_should_stand(building: str) -> None:
+    first_look = ex._construction_seconds(building) + ex._LOOK_DELAY_SECONDS
+    assert ex._completion_seconds(building) >= first_look + 2 * ex._NEXT_LOOK_SECONDS
+
+
 def test_a_building_that_stands_counts_after_the_look(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, clock: list[float]
 ) -> None:
@@ -208,23 +214,19 @@ def test_farms_that_found_no_ground_are_tried_again_at_a_new_mill(
     assert ("build_farm" in ex.ledger_policy_state().resting_actions) is resting
 
 
-@pytest.mark.parametrize(
-    ("views", "count"),
-    [((3,), 1), ((3, 3), 3), ((3, 1), 1)],
-    ids=["one view", "2 agree", "2 differ"],
-)
-def test_a_count_is_at_least_what_2_views_of_the_base_show(
-    ledger: ex.ActionLedger, views: tuple[int, ...], count: int
-) -> None:
-    ledger.buildings_confirmed.add("mill")
-    for mills in views:
+def test_the_view_does_not_change_how_many_of_a_building_count(ledger: ex.ActionLedger) -> None:
+    """On 2026-12-29 the detector took other buildings for markets, and 1 counted as 4."""
+    ledger.buildings_confirmed.add("market")
+    for _ in range(3):
         ex.record_observed_buildings(
-            [("tc", "town_center"), *((f"mill_{number}", "mill") for number in range(mills))]
+            [("tc", "town_center"), *((f"market_{number}", "market") for number in range(4))]
         )
-    assert ex.ledger_policy_state().count_of("mill") == count
+    assert ex.ledger_policy_state().count_of("market") == 1
 
 
-def test_an_idle_villager_can_be_sent_to_a_free_farm(ledger: ex.ActionLedger) -> None:
+def test_an_idle_villager_can_be_sent_to_a_free_farm(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
     farm = {
         "id": "farm_1",
         "class": "farm",
@@ -232,6 +234,8 @@ def test_an_idle_villager_can_be_sent_to_a_free_farm(ledger: ex.ActionLedger) ->
         "bbox": (1760, 930, 2040, 1070),
         "confidence": 0.8,
     }
-    ex.set_detected_entities([_TOWN_CENTER, _VILLAGER, farm])
+    for _ in range(5):
+        clock[0] += 6.0
+        ex.set_detected_entities([_TOWN_CENTER, _VILLAGER, farm])
     target = ex._target_in_view("food")
     assert target is not None and target.entity_id == "farm_1"

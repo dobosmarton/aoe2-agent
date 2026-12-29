@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from gameplay_agent.army_panel import SelectedArmy, read_selected_army
+from gameplay_agent.army_panel import SelectedArmy, count_pictures, read_selected_army
 from gameplay_agent.policy.traits import is_siege_name
 
 from tests.army_frames import blank, panel, paste
@@ -17,6 +17,11 @@ def test_the_soldiers_of_a_mixed_army_are_counted() -> None:
 
 def test_its_siege_units_are_told_from_them() -> None:
     assert len(read_selected_army(paste(blank(), "selection_49")).siege) == 11
+
+
+@pytest.mark.parametrize(("name", "pictures"), [("barracks_4", 4), ("life_full", 0)])
+def test_several_buildings_show_a_picture_each(name: str, pictures: int) -> None:
+    assert count_pictures(panel(name)) == pictures
 
 
 @pytest.mark.parametrize("name", ["life_full", "life_777_of_2100", "nothing_selected"])

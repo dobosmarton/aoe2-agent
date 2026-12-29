@@ -77,8 +77,8 @@ The filter judges what the game allows. `blocked_by` in `policy/candidates.py` a
 | Kind | Eligible only when |
 |---|---|
 | Any but `wait` | Not pending or held back; offered by the player's civilization; age reached; required buildings confirmed; the stock minus reservations covers the price. An unread stock counts as not enough; an unread age blocks research and anything past the Dark Age |
-| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one in view is free. Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A tower needs an attacked side of the base without a castle or tower |
-| Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age |
+| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one is [free](actions-and-execution.md#gather-orders). Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A tower needs an attacked side of the base without a castle or tower |
+| Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age; a castle alone is enough for the Imperial Age |
 | Train | Population read and below the cap, pending units included. At most 2 villagers pending for each Town Center, or 5 when no age advance has to wait behind them or many villagers were lost. No villager while 5 or more are idle. A siege unit is an option only while an enemy's town shows |
 | Assign | An idle villager; no gather order pending; the resource in view, a free farm for food, or a safe mine with a camp; no gold or stone in the Dark Age |
 | Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; a villager and its resource in view, and a source of the target known |
@@ -99,7 +99,7 @@ Every colour but blue counts as an enemy. The player's civilization changes the 
 |---|---|
 | Feudal Age | Mill, lumber camp, mining camp, barracks |
 | Castle Age | Archery range, stable, blacksmith, market |
-| Imperial Age | Siege workshop, monastery, university, castle |
+| Imperial Age | Siege workshop, monastery, university; or a castle alone |
 
 What each action does in the game is in [actions and execution](actions-and-execution.md). What the policy is asked, and how, is in [LLM providers](llm-providers.md#typesafe-policy-client).
 
@@ -136,7 +136,7 @@ So one rule covers a building that never stood, a building that was lost and a m
 
 A goal that has a way without gold never asks for gold: while there were soldiers to train for food alone, the bank stayed at 3 gold beside 12,000 wood. So a resource has a need of its own, in class 2, when the bank has less than 300 of it and fewer than a quarter of its villagers gather it. The ways are the same: villagers, a new camp, a search, and then a trade of a stock above 1,000 that nothing is saved from. All orders to send a villager go to the same mines, so when one of them keeps failing, the others don't count as a way either.
 
-**The army.** New soldiers gather at a meeting point beside the base, on the side of the nearest enemy, until the army is strong enough for an attack. The base is in danger when the posture is `attack` and the soldiers at home are not clearly more than the enemies there. An army that left for an attack is not at home: in one game 90 soldiers at an enemy's town counted as the guard, and nobody was trained for 5 minutes while half of the villagers died. A clearly larger guard sends soldiers to the enemies, and the attacks and the economy go on.
+**The army.** New soldiers gather at a meeting point beside the base, on the side of the nearest enemy, until the army is strong enough for an attack. The base is in danger when the posture is `attack` and the soldiers at home are not clearly more than the enemies there, or villagers die all the same. An army that left for an attack is not at home: in one game 90 soldiers at an enemy's town counted as the guard, and nobody was trained for 5 minutes while half of the villagers died. A clearly larger guard sends soldiers to the enemies, and the attacks and the economy go on.
 
 An army that is away comes home for a large raid (40 or more minimap pixels, about 10 units). New soldiers meet a smaller one. The army also comes home when its fight is over, so that it can go to the next enemy. That is a goal, not growth: an army that rests away attacks the next enemy it is strong enough for, and otherwise comes home at once.
 
@@ -160,7 +160,7 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 
 **Numbers.** Villagers grow to 110, or to a goal's higher number up to 140, and the other places are the army's.
 
-**Failures.** After 3 failures in a row a way rests, and the need's other ways go first. A need that nothing can serve is told to the strategist with the reason.
+**Failures.** After 3 failures in a row a way rests for 1 to 4 minutes, and the need's other ways go first. Then it gets another try. A need that nothing can serve is told to the strategist with the reason.
 
 ## The arbiter
 
@@ -234,7 +234,7 @@ The fallback takes the first feasible match:
 2. **The top unmet goal**, for villagers, food workers, an age, an enemy (attack it) or a unit (train it).
 3. **An idle villager**, sent to the most-wanted resource.
 4. **A house**, when housing is needed.
-5. **The next age**: the advance itself, then two buildings that count toward it.
+5. **The next age**: the advance itself, then the buildings that it needs.
 6. **Villagers**, up to 30 ordered in the Dark Age and 35 in the Feudal Age, uncapped later.
 7. **Army and economy**: barracks, archery range, stable, the age's units, then five economy technologies.
 8. **`wait`.**

@@ -56,6 +56,8 @@ class MineState:
     camp: bool = False
     # Whether nobody has seen it yet.
     hidden: bool = False
+    # Whether a camp finds free ground beside it.
+    room: bool = True
     workers: int = 0
 
     @property

@@ -4,6 +4,7 @@ With several units selected the panel shows one picture for each, 15 in a row an
 most, sorted by unit. The number of them covers the upper left of the first picture. A
 click on a picture with ctrl and shift held takes every unit of its kind out of the
 selection, so the agent can order those that fight units and leave the siege units.
+Several buildings of one kind show in the same way, so the pictures also count them.
 """
 
 from __future__ import annotations
@@ -73,16 +74,27 @@ class SelectedArmy:
         return alone or kept
 
 
+def count_pictures(frame: NDArray[np.uint8]) -> int:
+    """How many units or buildings the selection panel of an RGB frame shows a picture of:
+    0 for a single one, whose panel has another layout."""
+    return len(_pictures(frame))
+
+
 def read_selected_army(frame: NDArray[np.uint8]) -> SelectedArmy:
     """The soldiers the selection panel of an RGB frame shows."""
-    pictures = list(
-        itertools.takewhile(lambda corner: _shows_picture(frame, corner), _corners(len(frame)))
-    )
+    pictures = _pictures(frame)
     siege = [corner for corner in pictures if _shows_siege(frame, corner)]
     half = _picture_size(len(frame)) // 2
     return SelectedArmy(
         fighters=len(pictures) - len(siege),
         siege=tuple((x + half, y + half) for x, y in siege),
+    )
+
+
+def _pictures(frame: NDArray[np.uint8]) -> list[tuple[int, int]]:
+    """The upper left corner of each picture the panel shows."""
+    return list(
+        itertools.takewhile(lambda corner: _shows_picture(frame, corner), _corners(len(frame)))
     )
 
 
@@ -160,4 +172,4 @@ def _siege_samples(frame_height: int) -> tuple[NDArray[np.uint8], ...]:
     return tuple(samples)
 
 
-__all__ = ["SelectedArmy", "read_selected_army"]
+__all__ = ["SelectedArmy", "count_pictures", "read_selected_army"]

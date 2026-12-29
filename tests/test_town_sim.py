@@ -147,6 +147,10 @@ def _let_the_army_rest(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(PolicyState, "army_rests_away", property(lambda _state: False))
 
 
+def _ignore_missing_room(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(ex, "_note_no_room", lambda: None)
+
+
 def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(needs, "_workers_come_first", lambda _state: False)
 
@@ -159,6 +163,7 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
         ("army_in_a_won_town", _let_the_army_rest),
         ("no_gold_left", _trade_only_when_idle),
         ("many_idle", _ignore_crowds),
+        ("mine_without_room", _ignore_missing_room),
         ("villagers_killed", _ignore_lost_workers),
     ],
 )

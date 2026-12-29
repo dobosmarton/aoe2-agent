@@ -27,7 +27,7 @@ A method the platform lacks raises `ValueError`. Without a game window, macOS ra
 
 On macOS the agent refuses to start while a menu is open (`menu_open`). The game dims everything behind its menus, so `game_screen.popup_open` checks the brightness of the resource bar and the bottom panel.
 
-The victory and defeat screens dim the game too. When an HUD capture is dimmed, `game_screen.game_result` reads the title in the middle of the screen, and the run ends as `victory` or `defeat`. A menu has no such title, so the run continues.
+The victory and defeat screens dim the game too, and hide the resource bar and the bottom panel. When the place of the bottom panel is dark in an HUD capture, `game_screen.game_result` reads the title in the middle of the screen, and the run ends as `victory` or `defeat`. A menu has no such title, so the run continues.
 
 ## Three lanes
 
@@ -100,8 +100,8 @@ The HUD lane also reads the minimap (`minimap.py`). It finds groups of pixels in
 
 It also reads the mines, the enemy squares of every size and the black parts of the map that nobody has seen (`read_surroundings`). The ledger turns them into 4 facts that the [needs](decision-loops.md#needs-and-the-ways-to-serve-them) use:
 
-- **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it), `unseen` for 3 minutes or `empty`. A mine is empty for 10 minutes after 2 looks, at least 20 s apart, found nothing to gather there. One that covers less than 45% of its largest area for 60 s is nearly used up. Event: `mine_sites`, once a minute.
-- **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Harm raises it: with an enemy near the base it is an attack, without one a threat. Event: `posture_changed`.
+- **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it), `unseen` for 3 minutes or `empty`. A mine is empty for 10 minutes after 2 looks, at least 20 s apart, found nothing to gather there or no room for a camp. One that covers less than 45% of its largest area for 60 s is nearly used up. Event: `mine_sites`, once a minute.
+- **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Harm raises it: with an enemy near the base it is an attack, without one a threat. The enemies near the base count for 20 s after the last reading that showed them, with the largest area of those readings, because units that fight cover each other's squares. Event: `posture_changed`.
 - **Unseen places** (`policy/scouting.py`): the parts of the map near the base a scout can look at. A place that stays black after a visit is left alone for 10 minutes. For the search for a hidden enemy, the black parts of the whole map count. Event: `scout_sent`.
 - **Attacked sides** (`policy/frontline.py`): the base has 8 sides, and enemies that move near it count for the side they stand on. A side with enough of them is where the next castle or tower goes, until one stands there.
 

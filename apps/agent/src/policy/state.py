@@ -218,12 +218,14 @@ class PolicyState:
 
     @property
     def base_in_danger(self) -> bool:
-        """Whether enemies attack the base and the soldiers there aren't clearly more.
+        """Whether enemies attack the base and the soldiers there aren't clearly more, or
+        don't keep the villagers alive.
 
         A large army keeps the base safe while other work goes on: on 2026-12-27 the
         whole economy waited for a safe base for 126 of 184 minutes.
         """
-        return self.posture == "attack" and not self.outnumbers_intruders
+        guarded = self.outnumbers_intruders and not self.villagers_dying
+        return self.posture == "attack" and not guarded
 
     @property
     def outnumbers_intruders(self) -> bool:

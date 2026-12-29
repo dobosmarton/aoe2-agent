@@ -20,7 +20,7 @@ from gameplay_agent.policy import plan as plan_module
 from gameplay_agent.policy.advice import PolicyGoal
 from gameplay_agent.policy.aims import worker_target
 from gameplay_agent.policy.allocation import Allocation
-from gameplay_agent.policy.catalog import SPECS
+from gameplay_agent.policy.catalog import AGE_UPS, SPECS
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.plan import Plan, Rank
 from gameplay_agent.policy.sites import KnownMine
@@ -96,7 +96,18 @@ def test_an_earlier_upgrade_is_bought_first() -> None:
 def test_a_unit_of_a_later_age_leads_to_that_age() -> None:
     state = town(food=2000, gold=2000, buildings_seen=town().buildings_seen | {"castle"})
     ways = _ways(plan_for(state, [goal_of("unit", "5 trebuchets")]), "unit 5 trebuchets")
-    assert ways == ["build_monastery", "build_siege_workshop", "build_university"]
+    assert ways == ["advance_to_imperial"]
+
+
+@pytest.mark.parametrize(
+    ("standing", "missing"),
+    [((), 2), (("monastery",), 1), (("monastery", "university"), 0), (("castle",), 0)],
+    ids=["nothing", "one of two", "two", "a castle alone"],
+)
+def test_the_imperial_age_asks_for_two_buildings_or_a_castle(
+    standing: tuple[str, ...], missing: int
+) -> None:
+    assert AGE_UPS["Castle Age"].missing(frozenset(standing)) == missing
 
 
 def test_the_next_age_leads_to_its_missing_buildings_the_cheapest_first() -> None:

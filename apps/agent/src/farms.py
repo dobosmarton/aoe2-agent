@@ -1,4 +1,4 @@
-"""Farms in view that nobody works on.
+"""The farms in view, and whether a villager is on each.
 
 After the attack of 2026-12-28 many farms stood empty, and the few villagers left built
 new ones: an order to a farm was never given, because one farm feeds one villager only.
@@ -6,6 +6,7 @@ new ones: an order to a farm was never given, because one farm feeds one village
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .entity_snapshot import snapshot_entities
@@ -27,27 +28,37 @@ _NARROWEST_TILES = 2.0
 _FARMER_REACH_TILES = 1.7
 
 
-def free_farms(
+@dataclass(frozen=True, slots=True)
+class FarmInView:
+    id: str
+    center: tuple[float, float]
+    # Whether a villager stands on it, or walks to it as its builder.
+    worked: bool
+
+
+def farms_in_view(
     entities: Sequence[object], tile_width: float, builders_ground: Sequence[Rect] = ()
-) -> frozenset[str]:
-    """The ids of the farms in view that no villager stands on, or walks to as its builder.
+) -> tuple[FarmInView, ...]:
+    """The farms in view, each with whether it is worked.
 
     Farms side by side are often detected as one wide box. With a villager on it nobody can
     tell which of them is free; without one they all are, and the box counts as one farm.
     """
     scene = snapshot_entities(entities)
     farmers = [_feet(entity) for entity in scene if entity.class_name == _VILLAGER]
-    return frozenset(
-        entity.id
+    return tuple(
+        FarmInView(
+            entity.id,
+            entity.center,
+            worked=any(ground.contains(entity.center) for ground in builders_ground)
+            or _has_farmer(entity, farmers, tile_width),
+        )
         for entity in scene
-        if _is_farm(entity)
-        and _tiles_wide(entity, tile_width) >= _NARROWEST_TILES
-        and not any(ground.contains(entity.center) for ground in builders_ground)
-        and not _is_worked(entity, farmers, tile_width)
+        if _is_farm(entity) and _tiles_wide(entity, tile_width) >= _NARROWEST_TILES
     )
 
 
-def _is_worked(
+def _has_farmer(
     farm: EntitySnapshot, farmers: Sequence[tuple[float, float]], tile_width: float
 ) -> bool:
     farms_across = max(_tiles_wide(farm, tile_width) / _FARM_TILES, 1.0)
@@ -74,4 +85,4 @@ def _feet(villager: EntitySnapshot) -> tuple[float, float]:
     return ((left + right) / 2, bottom)
 
 
-__all__ = ["free_farms"]
+__all__ = ["FarmInView", "farms_in_view"]

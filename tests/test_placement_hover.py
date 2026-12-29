@@ -68,6 +68,19 @@ def test_every_spot_red_means_no_placement(cursor: _Cursor) -> None:
     assert (point, "preview was red at 3 spots" in detail) == (None, True)
 
 
+@pytest.mark.parametrize(
+    ("red", "noted"), [(set(_SPOTS), "_note_no_room"), (set(_SPOTS[:1]), "_note_room")]
+)
+def test_the_mine_learns_whether_it_has_room(
+    cursor: _Cursor, monkeypatch: pytest.MonkeyPatch, red: set[tuple[int, int]], noted: str
+) -> None:
+    notes: list[str] = []
+    monkeypatch.setattr(ex, "_note_room", lambda: notes.append("_note_room"))
+    monkeypatch.setattr(ex, "_note_no_room", lambda: notes.append("_note_no_room"))
+    _place(_capture_red_at(cursor, red))
+    assert notes == [noted]
+
+
 def test_the_cursor_rests_over_the_command_panel_before_hovering(cursor: _Cursor) -> None:
     _place(_capture_red_at(cursor, set()))
     assert not ex._layout().on_map(cursor.moves[0])

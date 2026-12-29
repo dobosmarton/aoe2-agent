@@ -22,7 +22,7 @@ import structlog
 from PIL import Image
 from pydantic import BaseModel
 
-from .army_panel import SelectedArmy, read_selected_army
+from .army_panel import SelectedArmy, count_pictures, read_selected_army
 from .background import in_background
 from .base_watch import BaseWatch
 from .camera_motion import MOBILE_CLASSES
@@ -44,7 +44,7 @@ from .entity_utils import (
     iter_attrs,
     nearest_center_of_classes,
 )
-from .farms import free_farms
+from .farms import FarmInView, farms_in_view
 from .ground_look import Plot, smooth_ground_first
 from .ground_search import Ground, Meets, boxes_meet, diamonds_meet, free_spots, spread
 from .help_panel import NO_PANEL, ButtonHelp, Unread, button_point, read_help_panel
@@ -101,6 +101,7 @@ from .policy.catalog import (
     goto_keys,
 )
 from .policy.civilization import BASE_GAME, Civilization, UniqueUnit
+from .policy.farm_watch import FarmLook, FarmPlace, FarmWatch
 from .policy.frontline import GuardPost
 from .policy.losses import VillagerWatch
 from .policy.reading import READ_ARMY, READ_UNIQUE_UNIT, elite_upgrade_unread
@@ -282,6 +283,7 @@ def set_detected_entities(entities: Sequence[object]) -> None:
     # poison the gates (run 7: a misdetected mill unlocked impossible farms
     # AND blocked the real mill).
     record_building_sightings(str(e.get("class", "")) for e in normalized)
+    _watch_farms()
     log.debug("detected_entities_set", count=len(_detected_entities))
 
 
@@ -362,6 +364,8 @@ _NO_POINT = (0, 0)
 # limit used to be, so a stalled house is replaced after 60 s.
 _HOUSE_COMPLETION_SECONDS = 60.0
 _BUILDING_COMPLETION_SECONDS = 240.0
+# A slow building gets this many times its construction time, for a few looks at it.
+_COMPLETION_TIMES = 2.0
 # A building's foundation is detected as the finished class, so a sighting proves
 # completion only once the building could have been built: its construction time
 # with one builder (the catalog's `seconds`) after the click, plus the builder's
@@ -719,8 +723,8 @@ class ActionLedger:
     worksites: Worksites = field(default_factory=Worksites)
     # The buildings that keep apart from their kind, and where they stand from the Town Center.
     apart_places: list[tuple[str, tuple[int, int]]] = field(default_factory=list)
-    # How many of each building the last view of the base showed.
-    seen_together: Counter[str] = field(default_factory=Counter)
+    # The farms around the Town Center, and which of them nobody works on.
+    farm_watch: FarmWatch = field(default_factory=FarmWatch)
     # Ground the game refused a building on, by a refused click or a red preview:
     # offsets from the Town Center and when, newest last.
     refused_ground: list[RefusedGround] = field(default_factory=list)
@@ -776,6 +780,8 @@ class ActionLedger:
     retry_after: dict[str, float] = field(default_factory=dict)
     # Failures in a row of each action since it last succeeded.
     failures_in_a_row: Counter[str] = field(default_factory=Counter)
+    # Until when each action that keeps failing rests.
+    rests_until: dict[str, float] = field(default_factory=dict)
     outcomes: list[ActionOutcome] = field(default_factory=list)
     next_operation_id: int = 1
     known_resources: frozenset[str] = frozenset()
@@ -921,9 +927,16 @@ class ActionLedger:
         longer hold of its own. Without it, an action whose target the executor
         refused was chosen again every few seconds: 208 times in game 13.
         No hold set here is longer than `longest`.
+
+        The rest ends without a success too, or nobody would find out that the action
+        works again: on 2026-12-29 the camp for a new mine rested for 31 minutes, and
+        every idle villager went to wood.
         """
         self.failures_in_a_row[action] += 1
-        seconds = min(_hold_seconds(self.failures_in_a_row[action]), longest)
+        failures = self.failures_in_a_row[action]
+        if failures >= _FAILURES_BEFORE_REST:
+            self.rests_until[action] = _now() + _hold_seconds(failures)
+        seconds = min(_hold_seconds(failures), longest)
         held_for = self.retry_after.get(action, 0.0) - _now()
         if held_for < seconds - _HOLD_TOLERANCE_SECONDS:
             self.defer_action(action, seconds, "failed again")
@@ -1048,21 +1061,17 @@ class ActionLedger:
         self.forget_failures(action)
         self.retry_after.pop(action, None)
 
-    def raise_counts(self, in_view: Counter[str]) -> None:
-        """Count at least as many of a building as 2 views of the base in a row show.
-
-        One under way is left out: it is counted when it stands.
-        """
-        under_way = {placement.building_class for placement in self.pending_placements}
-        for building in self.buildings_confirmed - under_way - self.building_purchases.keys():
-            shown = min(in_view[building], self.seen_together[building])
-            if shown > self.building_counts.get(building, 1):
-                self.building_counts[building] = shown
-        self.seen_together = in_view
+    def correct_count(self, building: str, standing: int) -> None:
+        """Take over how many of `building` stand, as the game itself showed it."""
+        counted = self.building_counts.get(building, 1)
+        if counted != standing:
+            log.info("building_count_corrected", building=building, was=counted, now=standing)
+        self.building_counts[building] = standing
 
     def forget_failures(self, action: str) -> None:
         """Start the count of failures in a row again after an attempt that worked."""
         self.failures_in_a_row.pop(action, None)
+        self.rests_until.pop(action, None)
 
     def defer_action(self, action: str, seconds: float, reason: str) -> None:
         """Avoid repeating an action before its missing evidence can change."""
@@ -1211,13 +1220,9 @@ def _stalled(progress_at: float | None, now: float) -> bool:
     return progress_at is not None and now - progress_at >= _STALL_SECONDS
 
 
-def _resting_actions(ledger: ActionLedger) -> frozenset[str]:
-    """The actions that failed so often in a row that another way comes first."""
-    return frozenset(
-        action
-        for action, failures in ledger.failures_in_a_row.items()
-        if failures >= _FAILURES_BEFORE_REST
-    )
+def _resting_actions(ledger: ActionLedger, now: float) -> frozenset[str]:
+    """The actions that failed so often in a row that another way comes first for a while."""
+    return frozenset(action for action, until in ledger.rests_until.items() if until > now)
 
 
 def ledger_policy_state(
@@ -1261,7 +1266,7 @@ def ledger_policy_state(
         assignment_pending=ledger.pending_assignment is not None,
         food_stalled="food" in ledger.known_resources and _stalled(ledger.food_progress_at, now),
         tc_stalled=ledger.villagers is not None and _stalled(ledger.tc_progress_at, now),
-        resting_actions=_resting_actions(ledger),
+        resting_actions=_resting_actions(ledger, now),
         saved_resources=ledger.saved_resources,
         building_counts=ledger.building_counts,
         building_targets=ledger.building_targets,
@@ -1281,7 +1286,7 @@ def ledger_policy_state(
         siege_to_aim=ledger.siege.order_due(ledger.units_bought, ledger.last_attack, now),
         siege_aimed=ledger.siege.worked,
         unfinished=ledger.worksites.due_building(now),
-        free_farms=len(_free_farms()),
+        free_farms=ledger.farm_watch.free_count(now),
         dark_places=ledger.base_watch.dark_places(),
         search_places=ledger.base_watch.search_places(),
         new_soldiers=ledger.units_bought.total() - ledger.soldiers_ordered,
@@ -1850,7 +1855,7 @@ def _expire_unfinished_purchases() -> None:
     """Drop paid buildings never seen complete, so they stop blocking a rebuild."""
     ledger = current_ledger()
     for cls, purchased in list(ledger.building_purchases.items()):
-        limit = _HOUSE_COMPLETION_SECONDS if cls == _HOUSE_CLASS else _BUILDING_COMPLETION_SECONDS
+        limit = _completion_seconds(cls)
         if not purchased.purchased_at or _now() - purchased.purchased_at < limit:
             continue
         del ledger.building_purchases[cls]
@@ -1863,6 +1868,17 @@ def _expire_unfinished_purchases() -> None:
             )
         )
         log.warning("build_completion_never_observed", building=cls, seconds=round(limit))
+
+
+def _completion_seconds(building: str) -> float:
+    """How long a paid `building` may stay unseen before its purchase is dropped.
+
+    A slow one needs time for a few looks after it could be finished: on 2026-12-29 a castle
+    had 15 s of them, so it was dropped while it stood, and a second one was bought.
+    """
+    if building == _HOUSE_CLASS:
+        return _HOUSE_COMPLETION_SECONDS
+    return max(_BUILDING_COMPLETION_SECONDS, _COMPLETION_TIMES * _construction_seconds(building))
 
 
 def _house_verdict(
@@ -2536,7 +2552,7 @@ def record_observed_buildings(entities: Iterable[tuple[str, str]]) -> None:
     """
     ledger = current_ledger()
     observed = tuple(entities)
-    _note_buildings_in_view(Counter(cls for _, cls in observed))
+    _take_back_losses({cls for _, cls in observed})
     record_confirmed_buildings(
         [
             building
@@ -2558,13 +2574,15 @@ def record_observed_buildings(entities: Iterable[tuple[str, str]]) -> None:
         _confirm_placement(pending)
 
 
-def _note_buildings_in_view(in_view: Counter[str]) -> None:
-    """Take back a loss that this view disproves, and correct the counts at the base."""
+def _take_back_losses(in_view: Collection[str]) -> None:
+    """Take back each loss that this view disproves.
+
+    The view says nothing about how many of a kind stand: on 2026-12-29 the detector named
+    other buildings so often that 1 market counted as 4, and 1 Town Center too.
+    """
     ledger = current_ledger()
-    for building in in_view.keys() & ledger.beliefs.named("lost"):
+    for building in ledger.beliefs.named("lost").intersection(in_view):
         ledger.see_again(building)
-    if in_view[WORKER_HOME]:
-        ledger.raise_counts(in_view)
 
 
 def _shows_new(
@@ -3126,6 +3144,7 @@ async def _previewed_placement(
     name = building_class(menu, key) or key
     ground = placement_ground(key, menu=menu)
     if not ground.points:
+        _note_no_room()
         return (f"no visible resource or ground for the {name}", None)
     # The game draws no preview with the cursor over the selection panel.
     without = await _capture_hovering(_layout().selection_panel_point, capture)
@@ -3139,16 +3158,33 @@ async def _previewed_placement(
         log.info(
             "placement_preview_accepted", building=name, point=hover.accepted, tried=hover.tried
         )
+        _note_room()
         return ("", hover.accepted)
     if not hover.any_drawn:
         # Live, three markets were clicked with no market on the cursor and refused.
         log.warning("placement_preview_missing", building=name, tried=hover.tried)
         return (f"no {name} on the cursor: its build key didn't take", None)
     log.warning("placement_preview_refused_all", building=name, tried=hover.tried)
+    _note_no_room()
     return (
         f"no valid ground in view for the {name}: the preview was red at {hover.tried} spots",
         None,
     )
+
+
+def _note_room() -> None:
+    """Note that the mine the building goes to has room for it, if it goes to one."""
+    ledger = current_ledger()
+    if ledger.building_at is not None:
+        ledger.base_watch.sites.note_find(ledger.building_at)
+
+
+def _note_no_room() -> None:
+    """Note a look in vain at the mine the building was for, if it was for one: a mine
+    without room for a camp is as good as empty, so the next one gets its turn."""
+    ledger = current_ledger()
+    if ledger.building_at is not None:
+        ledger.base_watch.sites.note_fruitless_look(ledger.building_at, _now())
 
 
 @dataclass(frozen=True, slots=True)
@@ -3502,8 +3538,9 @@ _FOOTPRINT_TILES: dict[str, int] = {
     "tower": 1,
 }
 _DEFAULT_FOOTPRINT_TILES = 3
+_FARM_CLASS = "farm"
 # Buildings whose placement preview is only their footprint's outline.
-_OUTLINE_PREVIEWS = frozenset({"farm"})
+_OUTLINE_PREVIEWS = frozenset({_FARM_CLASS})
 _TOWN_CENTER_TILES = _FOOTPRINT_TILES["town_center"]
 _MIN_GROUND_STEP = 24  # Frame pixels between points of the open-ground search.
 _GROUND_STEP_SHARE = 0.5  # That distance as a share of the building's half height.
@@ -3825,7 +3862,9 @@ def _footprint_blocked(point: tuple[int, int], footprint: _Footprint | None) -> 
 def _doubtful_farm(entity: Mapping[str, object]) -> bool:
     confidence = entity.get("confidence")
     return (
-        entity.get("class") == "farm" and isinstance(confidence, float) and confidence < _SURE_FARM
+        entity.get("class") == _FARM_CLASS
+        and isinstance(confidence, float)
+        and confidence < _SURE_FARM
     )
 
 
@@ -4427,10 +4466,26 @@ async def _handle_build(action_dict: dict[str, object], intent: str) -> ActionRe
         # The placement is resolved from detected positions at click time. The
         # menu keys don't move the camera, but by now the builder's view is about
         # 3 s old and click evidence must be under 1 s, so detect again.
-        if index == selection_index + 2 and not await _spatial_refresh():
+        if index == selection_index + 2 and not await _refresh_without_preview():
             await _abandon_open_build(steps, action_id, "pre-placement refresh failed")
             return ActionResult(False, "pre-placement refresh unavailable")
     return ActionResult(True, f"placement input issued ({intent}); awaiting evidence")
+
+
+async def _refresh_without_preview() -> bool:
+    """Detect the view while a building waits on the cursor, without its picture in it.
+
+    Each action leaves the cursor in the middle of the window, where the view shows the
+    mine a camp is for. On 2026-12-29 the camp on the cursor covered the mine, so 6 camps
+    found nothing to stand at.
+    """
+    _rest_cursor_on_panel()
+    return await _spatial_refresh()
+
+
+def _rest_cursor_on_panel() -> None:
+    """Move the cursor to where the game draws neither a building to place nor a tooltip."""
+    pyautogui.moveTo(*_translate(*_layout().selection_panel_point))
 
 
 def _defer_build(action_id: str, reason: str) -> None:
@@ -4463,10 +4518,13 @@ async def _show_place_to_build(place: tuple[int, int] | None, mine: KnownMine | 
     placed there, or None."""
     if place is not None and (failure := await _look_at(place)):
         return f"building place not shown: {failure}"
-    if mine is not None and not _mine_shows(mine):
+    if mine is None:
+        return None
+    if not _in_view(mine.kind):
+        _note_vain_look(mine)
         await _look_at_base()
         return f"no {mine.kind} in view at the mine to open"
-    if mine is not None and _camp_serves(mine.kind):
+    if _camp_serves(mine.kind):
         current_ledger().camps.append(mine.place)
         log.info("camp_found_at_mine", kind=mine.kind, point=mine.point)
         await _look_at_base()
@@ -4490,13 +4548,6 @@ async def _villager_at_base() -> tuple[str, tuple[int, int]] | None:
     reach: it can be anywhere after the last action."""
     await _look_at_base()
     return _verified_villager_target() if await _spatial_refresh() else None
-
-
-def _mine_shows(mine: KnownMine) -> bool:
-    """Whether the view at `mine` shows something to gather, noted for the next camp."""
-    shows_it = _in_view(mine.kind)
-    _note_look(mine, shows_it)
-    return shows_it
 
 
 def _mine_to_open(kind: object) -> KnownMine | None:
@@ -4567,13 +4618,17 @@ async def _look_at(point: tuple[int, int]) -> str | None:
 
 
 async def _move_view(point: tuple[int, int]) -> str | None:
-    """Move the camera to a minimap point and detect what is there; why it failed, or None."""
+    """Move the camera to a minimap point and detect what is there; why it failed, or None.
+
+    The cursor leaves the minimap after the click: its tooltip covers a part of the view.
+    """
     ledger = current_ledger()
     if _rescan_fn is None:
         return "fresh perception is unavailable after camera movement"
     ledger.note_view_key()
     ledger.spatial_valid = False
     await _mouse_click(*_translate(*point), "left")
+    _rest_cursor_on_panel()
     log.info("minimap_view_click", x=point[0], y=point[1])
     await asyncio.sleep(RESCAN_SETTLE_DELAY)
     if not await _rescan_fn():
@@ -4736,9 +4791,26 @@ async def _select_all_producers(spec: ActionSpec) -> None:
     stays selected and trains as before. The screen is read again after it, because an
     order is only noted against a reading taken after the last key.
     """
-    if ledger_policy_state().count_of(spec.producer) < 2:
+    if ledger_policy_state().count_of(spec.producer) >= 2:
+        await _select_every(spec.producer)
+
+
+async def _select_every(building: str) -> None:
+    """Select every `building` that stands, and count them."""
+    keys = goto_keys(building)
+    if keys is None:
         return
-    await _press_goto(spec.goto_key, ("ctrl", "shift"), f"Select every {spec.producer}")
+    if await _press_goto(keys[0], ("ctrl", "shift"), f"Select every {building}") is None:
+        await _count_selected(building)
+
+
+async def _count_selected(building: str) -> None:
+    """Count the selected buildings by their pictures; one alone shows none."""
+    capture = _preview_capture_fn
+    if capture is None:
+        return
+    frame = await capture(time.monotonic() + _GRID_SETTLE_SECONDS)
+    current_ledger().correct_count(building, max(count_pictures(frame), 1))
 
 
 async def _press_unit_keys(
@@ -4911,7 +4983,9 @@ async def take_stock() -> None:
         return
     standing = [building for building in buildings_with_a_key() if await _stands(building)]
     record_confirmed_buildings(standing)
-    log.info("stock_taken", standing=standing)
+    for building in standing:
+        await _select_every(building)
+    log.info("stock_taken", standing=confirmed_building_counts())
     await _look_at_base()
 
 
@@ -5067,8 +5141,12 @@ async def _look_for_source(
     if await _look_at(source) is not None:
         return None
     target = _target_in_view(kind)
-    if mine is not None:
-        _note_look(mine, target is not None)
+    if mine is None:
+        return target
+    if target is None:
+        _note_vain_look(mine)
+    else:
+        current_ledger().base_watch.sites.note_find(mine.place)
     return target
 
 
@@ -5101,7 +5179,44 @@ def _to_gather(kind: ResourceKind, origin: tuple[float, float]) -> ClickTarget |
 
 
 def _free_farms() -> frozenset[str]:
-    return free_farms(_detected_entities, _tile_width(), _builders_ground())
+    """The ids of the farms in view that nobody works on.
+
+    Only the Town Center tells which farm is which; without it this view alone counts.
+    """
+    farms = _farms_in_view()
+    home = _resolve_target_class(WORKER_HOME)
+    if home is None:
+        return frozenset(farm.id for farm in farms if not farm.worked)
+    watch, now = current_ledger().farm_watch, _now()
+    return frozenset(
+        farm.id for farm in farms if watch.is_free(_farm_place(farm.center, home), now)
+    )
+
+
+def _farms_in_view() -> tuple[FarmInView, ...]:
+    return farms_in_view(_detected_entities, _tile_width(), _builders_ground())
+
+
+def _watch_farms() -> None:
+    """Note which farms around the Town Center are worked in this view."""
+    home = _resolve_target_class(WORKER_HOME)
+    if home is None:
+        return
+    looks = [FarmLook(_farm_place(farm.center, home), farm.worked) for farm in _farms_in_view()]
+    current_ledger().farm_watch.observe(looks, _now())
+
+
+def _note_farmer_sent(farm: ClickTarget) -> None:
+    """Note that a villager is on the way to `farm`, so nobody else is sent there."""
+    home = _resolve_target_class(WORKER_HOME)
+    if home is not None:
+        current_ledger().farm_watch.note_farmer_sent(_farm_place(farm.center, home), _now())
+
+
+def _farm_place(center: tuple[float, float], home: tuple[int, int]) -> FarmPlace:
+    """Where a farm at `center` lies from the Town Center at `home`."""
+    tile = _tile_width()
+    return ((center[0] - home[0]) / tile, (center[1] - home[1]) / tile)
 
 
 async def _look_at_base() -> None:
@@ -5122,15 +5237,11 @@ def _source_point(kind: ResourceKind, mine: KnownMine | None) -> tuple[int, int]
     return None if base is None else base.point
 
 
-def _note_look(mine: KnownMine, found: bool) -> None:
-    """Note whether a look at `mine` found something to gather: one that never does is
-    empty, whatever the minimap shows there."""
-    sites = current_ledger().base_watch.sites
-    if not found:
-        sites.note_fruitless_look(mine.place, _now())
-        log.info("mine_look_fruitless", kind=mine.kind, point=mine.point)
-    else:
-        sites.note_find(mine.place)
+def _note_vain_look(mine: KnownMine) -> None:
+    """Note a look at `mine` that found nothing to gather: after a few of them it is empty,
+    whatever the minimap shows there."""
+    current_ledger().base_watch.sites.note_fruitless_look(mine.place, _now())
+    log.info("mine_look_fruitless", kind=mine.kind, point=mine.point)
 
 
 async def _handle_reassign(action_dict: dict[str, object], intent: str) -> ActionResult:
@@ -5245,6 +5356,8 @@ async def _order_to_gather(
         ledger.pending_assignment = None
         ledger.record_outcome(ActionOutcome(pending.operation_id, action, "failed", result.detail))
         return result
+    if target.class_name == _FARM_CLASS:
+        _note_farmer_sent(target)
     refresh = await _refresh_after_input(action, pending.operation_id)
     if not refresh.success:
         return refresh

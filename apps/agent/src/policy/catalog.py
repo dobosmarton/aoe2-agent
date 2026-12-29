@@ -16,6 +16,7 @@ from ..players import ENEMY_COLORS, EnemyColor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from collections.abc import Set as AbstractSet
 
 Resource = Literal["food", "wood", "gold", "stone"]
 Cost: TypeAlias = tuple[tuple[Resource, int], ...]
@@ -1289,15 +1290,26 @@ CASTLE_BUILDINGS = frozenset({"siege_workshop", "monastery", "university", "cast
 
 @dataclass(frozen=True, slots=True)
 class AgeUp:
-    """The research that leaves an age, and the buildings it asks for first."""
+    """The research that leaves an age, and the buildings it asks for first: some of
+    `buildings`, or a single one that is `enough_alone`."""
 
     action_id: str
     buildings: frozenset[str]
     buildings_needed: int = 2
+    enough_alone: frozenset[str] = frozenset()
+
+    def missing(self, standing: AbstractSet[str]) -> int:
+        """How many more buildings the research asks for while `standing` stand."""
+        if self.enough_alone & standing:
+            return 0
+        return max(self.buildings_needed - len(self.buildings & standing), 0)
 
 
 AGE_UPS: dict[str, AgeUp] = {
     "Dark Age": AgeUp("advance_to_feudal", DARK_BUILDINGS),
     "Feudal Age": AgeUp("advance_to_castle", FEUDAL_BUILDINGS),
-    "Castle Age": AgeUp("advance_to_imperial", CASTLE_BUILDINGS),
+    # On 2026-12-29 the game offered the Imperial Age with a castle as the only one of these.
+    "Castle Age": AgeUp(
+        "advance_to_imperial", CASTLE_BUILDINGS, enough_alone=frozenset({"castle"})
+    ),
 }

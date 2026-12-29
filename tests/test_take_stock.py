@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent import executor as ex
+
+from tests.army_frames import panel
+
+if TYPE_CHECKING:
+    import numpy as np
 
 _STANDING = {"b": "barracks", "l": "stable"}
 
@@ -37,6 +43,19 @@ def test_the_buildings_that_answer_their_key_stand(
     _people(ledger, 85)
     asyncio.run(ex.take_stock())
     assert ledger.buildings_confirmed == {"barracks", "stable"}
+
+
+def test_all_of_each_kind_are_counted(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, pressed: list[str]
+) -> None:
+    async def capture(_after: float) -> np.ndarray:
+        return panel("barracks_4") if pressed[-1] == "b" else panel("life_full")
+
+    monkeypatch.setattr(ex, "_preview_capture_fn", capture)
+    monkeypatch.setattr(ex, "_GRID_SETTLE_SECONDS", 0.0)
+    _people(ledger, 85)
+    asyncio.run(ex.take_stock())
+    assert ex.confirmed_building_counts() == {"barracks": 4, "stable": 1}
 
 
 def test_a_new_game_has_nothing_to_look_for(ledger: ex.ActionLedger, pressed: list[str]) -> None:

@@ -47,6 +47,11 @@ def test_a_short_building_requirement_says_how_many_more() -> None:
     assert "1 standing (mill), 1 more needed." in _brief(one_building)
 
 
+def test_a_castle_alone_meets_the_building_requirement() -> None:
+    castle_only = replace(_LATE_DARK_AGE, age="Castle Age", buildings_seen=frozenset({"castle"}))
+    assert "or a castle alone: 1 standing (castle), requirement met." in _brief(castle_only)
+
+
 def test_an_unread_resource_is_not_shown_as_zero() -> None:
     food_unread = replace(_LATE_DARK_AGE, known_resources=frozenset({"wood"}))
     assert "Feudal Age costs 500 food (have not read)." in _brief(food_unread)

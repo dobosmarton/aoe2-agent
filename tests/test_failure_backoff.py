@@ -32,6 +32,34 @@ def test_the_third_failure_in_a_row_makes_the_action_rest(ledger: ex.ActionLedge
     assert ex.ledger_policy_state(ledger).resting_actions == {"assign_gold"}
 
 
+def test_an_action_gets_another_try_after_its_rest(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    """On 2026-12-29 the camp for a new mine rested for 31 minutes, until the end."""
+    for _ in range(3):
+        _fail(ledger)
+    clock[0] += 60.0
+    assert not ex.ledger_policy_state(ledger).resting_actions
+
+
+def test_an_action_that_fails_after_its_rest_rests_for_longer(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    for _ in range(3):
+        _fail(ledger)
+    clock[0] += 60.0
+    _fail(ledger)
+    clock[0] += 119.0
+    assert ex.ledger_policy_state(ledger).resting_actions == {"assign_gold"}
+
+
+def test_a_success_ends_the_rest(ledger: ex.ActionLedger) -> None:
+    for _ in range(3):
+        _fail(ledger)
+    ledger.forget_failures("assign_gold")
+    assert not ex.ledger_policy_state(ledger).resting_actions
+
+
 def test_the_rest_doubles_up_to_4_minutes(ledger: ex.ActionLedger) -> None:
     for _ in range(4):
         _fail(ledger)

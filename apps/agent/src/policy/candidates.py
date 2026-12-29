@@ -406,8 +406,7 @@ def _age_up_block(action_id: str, state: PolicyState) -> Block | None:
     age_up = AGE_UPS.get(state.age)
     if age_up is None or age_up.action_id != action_id:
         return Block("unavailable")
-    standing = len(state.buildings_seen & age_up.buildings)
-    return None if standing >= age_up.buildings_needed else Block("age_buildings")
+    return Block("age_buildings") if age_up.missing(state.buildings_seen) else None
 
 
 def _training_block(spec: ActionSpec, state: PolicyState) -> Block | None:

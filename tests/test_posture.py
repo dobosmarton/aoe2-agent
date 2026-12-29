@@ -104,6 +104,29 @@ def test_one_quiet_reading_after_a_threat_does_not_bring_peace() -> None:
     assert tracker.posture == "threat"
 
 
+def test_the_enemies_near_the_base_count_for_a_while() -> None:
+    """Units that fight cover each other: on 2026-12-29 every second reading of an attack
+    showed no enemy, and those turns went to upgrades and farms."""
+    tracker = PostureTracker()
+    tracker.observe(_BASE, [_enemy(0.1, area=60)], 0.0)
+    tracker.observe(_BASE, [], 5.0)
+    assert (tracker.near_area, tracker.intruder) == (60, _enemy(0.1, area=60))
+
+
+def test_the_largest_group_of_the_last_seconds_counts() -> None:
+    tracker = PostureTracker()
+    tracker.observe(_BASE, [_enemy(0.1, area=60)], 0.0)
+    tracker.observe(_BASE, [_enemy(0.12, area=5)], 5.0)
+    assert tracker.near_area == 60
+
+
+def test_enemies_that_left_long_ago_do_not_count() -> None:
+    tracker = PostureTracker()
+    tracker.observe(_BASE, [_enemy(0.1, area=60)], 0.0)
+    tracker.observe(_BASE, [], 30.0)
+    assert (tracker.near_area, tracker.intruder) == (0, None)
+
+
 def _watch_harmed(tracker: PostureTracker, distance: float | None, seconds: int) -> None:
     for at in range(seconds):
         tracker.note_harm(float(at))

@@ -376,6 +376,7 @@ def _mine(mine: Mine, rng: Random) -> MineState:
         amount=rng.uniform(*mine.amount),
         camp=mine.camp,
         hidden=mine.hidden,
+        room=mine.room,
     )
 
 

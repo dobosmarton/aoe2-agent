@@ -1,0 +1,23 @@
+name: mine_without_room
+about: >-
+  2026-12-29, fifth game: no camp found ground at the nearest gold. After 3 failures the
+  camp rested until the end of the game, and the idle villagers went to wood for 31 minutes.
+minutes: 20
+town:
+  age: Castle Age
+  bank: {food: [1500, 3000], wood: [1500, 3000], gold: [200, 500], stone: [100, 400]}
+  workers: {food: 26, wood: 22}
+  idle: 6
+  soldiers: {knight: 15}
+  buildings: {town_center: 1, house: 20, mill: 2, lumber_camp: 2, barracks: 1, stable: 1,
+              blacksmith: 1}
+  farms: 26
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar, gold_mining]
+mines:
+  - {kind: gold, room: false}
+  - {kind: gold, distance: [0.17, 0.33], amount: [12000, 15000]}
+enemies: [{color: red}]
+checks:
+  - {measure: standing, of: mining_camp, at_least: 1}
+  - {measure: gathered_lately, of: gold, at_least: 900}

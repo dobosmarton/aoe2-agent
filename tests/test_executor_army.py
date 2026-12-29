@@ -54,9 +54,8 @@ def raided(ledger: ex.ActionLedger) -> ex.ActionLedger:
     ledger.travel.note_departure(0)
     watch = ledger.base_watch
     watch.last_reading_at = ex._now()
+    watch.posture.observe(_HOME.place, (_RAIDERS,), ex._now())
     watch.posture.posture = "attack"
-    watch.posture.intruder = _RAIDERS
-    watch.posture.near_area = _RAIDERS.area
     return ledger
 
 

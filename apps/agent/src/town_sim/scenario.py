@@ -76,6 +76,8 @@ class Mine(_Part):
     camp: bool = False
     # Whether it lies in a part of the map nobody has seen.
     hidden: bool = False
+    # Whether a camp finds free ground beside it.
+    room: bool = True
 
 
 class Raids(_Part):
