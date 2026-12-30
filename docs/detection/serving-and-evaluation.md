@@ -157,7 +157,7 @@ Without flags, `just export-onnx` writes a static 1280x1280 graph with the end-t
 
 Releases live in the Hugging Face model repository [martondobos/aoe2-entity-detector](https://huggingface.co/martondobos/aoe2-entity-detector). Each release is a tagged commit, and consumers pin a tag or commit. The served release is `v12`.
 
-`packages/detection/registry/aoe2-entity-detector/` is the source of the release documents. **The copy in this repository still describes release v9** (60 classes, 1280x1280 input, F1 0.688 on a 32-image validation split), so do not read v12 figures or hashes from it.
+`packages/detection/registry/aoe2-entity-detector/` is the source of the release documents. It describes the served release, v12.
 
 | File | Holds |
 |---|---|

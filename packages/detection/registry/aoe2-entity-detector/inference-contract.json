@@ -1,29 +1,37 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "release": "v12",
   "model_file": "model.onnx",
-  "model_sha256": "515a018bc2190fdf5427a01ff21e294331324929c8603d870c18255626cee8fd",
+  "model_sha256": "838c1a10198f7629c761cda7bbb35ae4b61d60992c4d91899f4d025487d3a209",
+  "checkpoint_file": "model.pt",
+  "checkpoint_sha256": "f33bae04e68417438a7774a2fb9a03078bbe6d13dd5f43ceafe9b1c573eefb02",
   "classes_file": "classes.yaml",
-  "classes_sha256": "5365dcf538d16f9b237070a5e9c7609028314794dd8e544233eecb76a09de717",
-  "class_count": 60,
-  "detector_source_revision": "ca4b06310a49d46381c043bec3a35618c0e5dee2",
+  "classes_sha256": "262f2d248e7a81ef688284456bc59e9fd63b8c5f8a3f5eb8c1572d543aa789b3",
+  "class_count": 65,
+  "class_names_embedded": "ONNX metadata key 'names' (same order as classes.yaml)",
+  "detector_source_revision": "38af32ff9751014d5275ade8585a35524186e401",
   "input": {
     "name": "images",
-    "shape": [1, 3, 1280, 1280],
+    "shape": [1, 3, 736, 1280],
     "dtype": "float32",
     "color_space": "RGB",
     "layout": "NCHW",
     "normalization": "pixel_value / 255.0",
-    "resize": "aspect-preserving letterbox to 1280 x 1280, centered",
-    "padding_rgb": [114, 114, 114]
+    "resize": "aspect-preserving letterbox into 736 (height) x 1280 (width), centered",
+    "padding_rgb": [114, 114, 114],
+    "aspect_ratio_note": "Frames with width/height >= 1.74 (16:9, 3024x1672) get the same scale as the 1280x1280 training letterbox; narrower frames are scaled down more than in training."
   },
   "output": {
     "name": "output0",
-    "shape": [1, 300, 6],
+    "shape": [1, 69, 19320],
     "dtype": "float32",
-    "row": ["x1", "y1", "x2", "y2", "confidence", "class_id"],
-    "box_coordinates": "xyxy in model-input pixels; map through inverse letterbox to screenshot pixels"
+    "head": "one-to-many (exported with end2end=False)",
+    "rows": "0-3: box center x, center y, width, height in model-input pixels; 4-68: one score per class (65)",
+    "box_coordinates": "convert xywh to xyxy, then map through the inverse letterbox to screenshot pixels"
   },
   "postprocessing": {
+    "class_selection": "best-scoring class per anchor",
+    "nms": "class-wise greedy NMS, IoU >= 0.5 suppresses (required: the raw head emits duplicates)",
     "default_confidence": 0.35,
     "class_confidence": {
       "berry_bush": 0.25,
@@ -34,6 +42,7 @@
       "mill": 0.55
     },
     "client_nms_iou": 0.5,
-    "tracking": "VM-side Kalman tracker, not part of the ONNX graph"
+    "reference_decoder": "packages/detection/src/inference/onnx_layout.py (decode_example)",
+    "tracking": "VM-side tracker, not part of the ONNX graph"
   }
 }

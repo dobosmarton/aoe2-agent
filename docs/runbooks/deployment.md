@@ -40,7 +40,7 @@ curl -L -o packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx \
 shasum -a 256 packages/detection/src/inference/models/aoe2_yolo_v12_nms736.onnx
 ```
 
-The hash must be `838c1a10198f7629c761cda7bbb35ae4b61d60992c4d91899f4d025487d3a209`, the `model_sha256` in the [release's inference contract](https://huggingface.co/martondobos/aoe2-entity-detector/blob/v12/inference-contract.json). Do not compare it with the contract under `packages/detection/registry/`, which still describes v9.
+The hash must be `838c1a10198f7629c761cda7bbb35ae4b61d60992c4d91899f4d025487d3a209`, the `model_sha256` in the [release's inference contract](https://huggingface.co/martondobos/aoe2-entity-detector/blob/v12/inference-contract.json). The same contract is in `packages/detection/registry/aoe2-entity-detector/`.
 
 Without the file, an in-process detector loads the newest bundled weights instead (v5) and logs a warning. Model details are in [detector](../detection/detector.md) and [serving and evaluation](../detection/serving-and-evaluation.md).
 

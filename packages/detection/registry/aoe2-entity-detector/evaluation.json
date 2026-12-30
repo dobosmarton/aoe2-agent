@@ -1,11 +1,25 @@
 {
-  "class_schema_sha256": "5365dcf538d16f9b237070a5e9c7609028314794dd8e544233eecb76a09de717",
-  "dataset_manifest_sha256": "3a21b93f150f155d0538a45c0fa6da8fed0ec4466703cf21560badfb38d2bfd0",
-  "evaluation_kind": "in-distribution_real_frame_validation",
-  "evaluator_sha256": "2fb48f40e750d4e5f0c74cd37eb07a3eccc2d19dcedca62addad2936f618d80e",
-  "ground_truth_boxes": 1212,
-  "images": 32,
-  "independent_test_set": false,
+  "class_schema_sha256": "54785b2d16d5a11db8bbb3c508f2dba07fbd37abcbdcf67a2a0e22caa8f0865a",
+  "dataset_manifest_sha256": "863d088576d8e7e37e349cea6e6d60d65f5d498993553f3ba278cdf7f463a2bb",
+  "evaluation_kind": "independent_real_frame_test",
+  "evaluator_sha256": "6606df5e8ab80f7897fe74be02e01c7355646a224e9ebe8d55e857981110769f",
+  "fine_labels": {
+    "elephant": {
+      "ground_truth": 0,
+      "maps_to": "boar",
+      "recall": 0.0,
+      "true_positive": 0
+    },
+    "ibex": {
+      "ground_truth": 35,
+      "maps_to": "deer",
+      "recall": 0.6285714285714286,
+      "true_positive": 22
+    }
+  },
+  "ground_truth_boxes": 1248,
+  "images": 40,
+  "independent_test_set": true,
   "inference": {
     "backend": "onnx_cpu",
     "input_size": 1280,
@@ -27,42 +41,43 @@
     "tracking": false
   },
   "micro": {
-    "f1": 0.6878923766816144,
-    "false_negative": 445,
-    "false_positive": 251,
-    "ground_truth": 1212,
-    "precision": 0.7534381139489195,
-    "recall": 0.6328382838283828,
-    "true_positive": 767
+    "f1": 0.8732993197278912,
+    "false_negative": 221,
+    "false_positive": 77,
+    "ground_truth": 1248,
+    "precision": 0.9302536231884058,
+    "recall": 0.8229166666666666,
+    "true_positive": 1027
   },
-  "model_sha256": "515a018bc2190fdf5427a01ff21e294331324929c8603d870c18255626cee8fd",
+  "model_classes": 65,
+  "model_sha256": "838c1a10198f7629c761cda7bbb35ae4b61d60992c4d91899f4d025487d3a209",
   "per_class": {
     "archer_line": {
       "f1": 0.0,
-      "false_negative": 2,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 2,
+      "ground_truth": 0,
       "precision": 0.0,
       "recall": 0.0,
       "true_positive": 0
     },
     "archery_range": {
-      "f1": 0.8666666666666666,
-      "false_negative": 3,
-      "false_positive": 1,
-      "ground_truth": 16,
-      "precision": 0.9285714285714286,
-      "recall": 0.8125,
-      "true_positive": 13
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "barracks": {
-      "f1": 0.8387096774193548,
-      "false_negative": 5,
+      "f1": 0.0,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 18,
-      "precision": 1.0,
-      "recall": 0.7222222222222222,
-      "true_positive": 13
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "battle_elephant": {
       "f1": 0.0,
@@ -74,31 +89,40 @@
       "true_positive": 0
     },
     "berry_bush": {
-      "f1": 0.6666666666666666,
-      "false_negative": 2,
+      "f1": 0.8333333333333334,
+      "false_negative": 10,
       "false_positive": 2,
-      "ground_truth": 6,
-      "precision": 0.6666666666666666,
-      "recall": 0.6666666666666666,
-      "true_positive": 4
+      "ground_truth": 40,
+      "precision": 0.9375,
+      "recall": 0.75,
+      "true_positive": 30
     },
     "blacksmith": {
-      "f1": 0.42857142857142855,
-      "false_negative": 10,
-      "false_positive": 6,
-      "ground_truth": 16,
-      "precision": 0.5,
-      "recall": 0.375,
-      "true_positive": 6
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "boar": {
-      "f1": 0.6666666666666665,
-      "false_negative": 1,
-      "false_positive": 2,
-      "ground_truth": 4,
-      "precision": 0.6,
-      "recall": 0.75,
-      "true_positive": 3
+      "f1": 0.9298245614035089,
+      "false_negative": 2,
+      "false_positive": 6,
+      "ground_truth": 55,
+      "precision": 0.8983050847457628,
+      "recall": 0.9636363636363636,
+      "true_positive": 53
+    },
+    "buffalo": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "camel_line": {
       "f1": 0.0,
@@ -110,40 +134,49 @@
       "true_positive": 0
     },
     "castle": {
-      "f1": 0.6666666666666666,
-      "false_negative": 1,
+      "f1": 0.0,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 2,
-      "precision": 1.0,
-      "recall": 0.5,
-      "true_positive": 1
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "cavalry_archer": {
-      "f1": 0.5679012345679013,
-      "false_negative": 24,
-      "false_positive": 11,
-      "ground_truth": 47,
-      "precision": 0.6764705882352942,
-      "recall": 0.48936170212765956,
-      "true_positive": 23
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
+    "cow": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "deer": {
-      "f1": 0.5185185185185185,
-      "false_negative": 9,
-      "false_positive": 4,
-      "ground_truth": 16,
-      "precision": 0.6363636363636364,
-      "recall": 0.4375,
-      "true_positive": 7
+      "f1": 0.6923076923076923,
+      "false_negative": 26,
+      "false_positive": 6,
+      "ground_truth": 62,
+      "precision": 0.8571428571428571,
+      "recall": 0.5806451612903226,
+      "true_positive": 36
     },
     "dock": {
-      "f1": 0.25,
-      "false_negative": 2,
-      "false_positive": 4,
-      "ground_truth": 3,
-      "precision": 0.2,
-      "recall": 0.3333333333333333,
-      "true_positive": 1
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "eagle_line": {
       "f1": 0.0,
@@ -155,13 +188,13 @@
       "true_positive": 0
     },
     "farm": {
-      "f1": 0.540983606557377,
-      "false_negative": 47,
-      "false_positive": 9,
-      "ground_truth": 80,
-      "precision": 0.7857142857142857,
-      "recall": 0.4125,
-      "true_positive": 33
+      "f1": 1.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 3,
+      "precision": 1.0,
+      "recall": 1.0,
+      "true_positive": 3
     },
     "fire_galley": {
       "f1": 0.0,
@@ -173,22 +206,22 @@
       "true_positive": 0
     },
     "fish": {
-      "f1": 0.5714285714285715,
-      "false_negative": 3,
+      "f1": 0.0,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 5,
-      "precision": 1.0,
-      "recall": 0.4,
-      "true_positive": 2
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "fishing_ship": {
-      "f1": 0.8,
-      "false_negative": 1,
+      "f1": 0.0,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 3,
-      "precision": 1.0,
-      "recall": 0.6666666666666666,
-      "true_positive": 2
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "galley": {
       "f1": 0.0,
@@ -208,23 +241,32 @@
       "recall": 0.0,
       "true_positive": 0
     },
+    "goat": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 1,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
     "gold_mine": {
-      "f1": 0.7586206896551724,
-      "false_negative": 18,
-      "false_positive": 10,
-      "ground_truth": 62,
-      "precision": 0.8148148148148148,
-      "recall": 0.7096774193548387,
-      "true_positive": 44
+      "f1": 0.864,
+      "false_negative": 17,
+      "false_positive": 0,
+      "ground_truth": 71,
+      "precision": 1.0,
+      "recall": 0.7605633802816901,
+      "true_positive": 54
     },
     "goose": {
-      "f1": 1.0,
+      "f1": 0.0,
       "false_negative": 0,
-      "false_positive": 0,
-      "ground_truth": 3,
-      "precision": 1.0,
-      "recall": 1.0,
-      "true_positive": 3
+      "false_positive": 2,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "hand_cannoneer": {
       "f1": 0.0,
@@ -235,14 +277,23 @@
       "recall": 0.0,
       "true_positive": 0
     },
+    "horse": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
     "house": {
-      "f1": 0.7311827956989247,
-      "false_negative": 42,
-      "false_positive": 8,
-      "ground_truth": 110,
-      "precision": 0.8947368421052632,
-      "recall": 0.6181818181818182,
-      "true_positive": 68
+      "f1": 0.9849246231155778,
+      "false_negative": 3,
+      "false_positive": 0,
+      "ground_truth": 101,
+      "precision": 1.0,
+      "recall": 0.9702970297029703,
+      "true_positive": 98
     },
     "king": {
       "f1": 0.0,
@@ -254,13 +305,13 @@
       "true_positive": 0
     },
     "knight_line": {
-      "f1": 0.3548387096774193,
-      "false_negative": 18,
-      "false_positive": 22,
-      "ground_truth": 29,
-      "precision": 0.3333333333333333,
-      "recall": 0.3793103448275862,
-      "true_positive": 11
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "krepost": {
       "f1": 0.0,
@@ -272,13 +323,13 @@
       "true_positive": 0
     },
     "lumber_camp": {
-      "f1": 0.7727272727272727,
-      "false_negative": 3,
-      "false_positive": 7,
-      "ground_truth": 20,
-      "precision": 0.7083333333333334,
-      "recall": 0.85,
-      "true_positive": 17
+      "f1": 1.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "true_positive": 2
     },
     "mangonel_line": {
       "f1": 0.0,
@@ -290,49 +341,49 @@
       "true_positive": 0
     },
     "market": {
-      "f1": 0.5555555555555556,
-      "false_negative": 4,
-      "false_positive": 4,
-      "ground_truth": 9,
-      "precision": 0.5555555555555556,
-      "recall": 0.5555555555555556,
-      "true_positive": 5
-    },
-    "militia_line": {
-      "f1": 0.5818181818181819,
-      "false_negative": 23,
-      "false_positive": 0,
-      "ground_truth": 39,
-      "precision": 1.0,
-      "recall": 0.41025641025641024,
-      "true_positive": 16
-    },
-    "mill": {
-      "f1": 1.0,
+      "f1": 0.0,
       "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 7,
-      "precision": 1.0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
+    "militia_line": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
+    "mill": {
+      "f1": 0.9473684210526316,
+      "false_negative": 0,
+      "false_positive": 1,
+      "ground_truth": 9,
+      "precision": 0.9,
       "recall": 1.0,
-      "true_positive": 7
+      "true_positive": 9
     },
     "mining_camp": {
-      "f1": 0.8333333333333333,
-      "false_negative": 5,
-      "false_positive": 3,
-      "ground_truth": 25,
-      "precision": 0.8695652173913043,
-      "recall": 0.8,
-      "true_positive": 20
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "monastery": {
-      "f1": 0.5,
-      "false_negative": 2,
+      "f1": 0.0,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 3,
-      "precision": 1.0,
-      "recall": 0.3333333333333333,
-      "true_positive": 1
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "monk": {
       "f1": 0.0,
@@ -361,6 +412,15 @@
       "recall": 0.0,
       "true_positive": 0
     },
+    "rhinoceros": {
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
+    },
     "scorpion": {
       "f1": 0.0,
       "false_negative": 0,
@@ -371,94 +431,94 @@
       "true_positive": 0
     },
     "scout_line": {
-      "f1": 0.608695652173913,
-      "false_negative": 12,
-      "false_positive": 6,
-      "ground_truth": 26,
-      "precision": 0.7,
-      "recall": 0.5384615384615384,
-      "true_positive": 14
+      "f1": 0.8,
+      "false_negative": 3,
+      "false_positive": 0,
+      "ground_truth": 9,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "true_positive": 6
     },
     "sheep": {
-      "f1": 0.6,
-      "false_negative": 3,
-      "false_positive": 1,
-      "ground_truth": 6,
-      "precision": 0.75,
-      "recall": 0.5,
-      "true_positive": 3
+      "f1": 0.7222222222222223,
+      "false_negative": 27,
+      "false_positive": 3,
+      "ground_truth": 66,
+      "precision": 0.9285714285714286,
+      "recall": 0.5909090909090909,
+      "true_positive": 39
     },
     "siege_tower": {
       "f1": 0.0,
-      "false_negative": 1,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 1,
+      "ground_truth": 0,
       "precision": 0.0,
       "recall": 0.0,
       "true_positive": 0
     },
     "siege_workshop": {
-      "f1": 1.0,
+      "f1": 0.0,
       "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 1,
-      "precision": 1.0,
-      "recall": 1.0,
-      "true_positive": 1
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "skirmisher_line": {
       "f1": 0.0,
-      "false_negative": 2,
+      "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 2,
+      "ground_truth": 0,
       "precision": 0.0,
       "recall": 0.0,
       "true_positive": 0
     },
     "spearman_line": {
-      "f1": 0.13333333333333333,
-      "false_negative": 21,
-      "false_positive": 5,
-      "ground_truth": 23,
-      "precision": 0.2857142857142857,
-      "recall": 0.08695652173913043,
-      "true_positive": 2
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "stable": {
-      "f1": 0.7368421052631577,
-      "false_negative": 2,
-      "false_positive": 3,
-      "ground_truth": 9,
-      "precision": 0.7,
-      "recall": 0.7777777777777778,
-      "true_positive": 7
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "stone_mine": {
-      "f1": 0.46428571428571425,
-      "false_negative": 11,
-      "false_positive": 19,
-      "ground_truth": 24,
-      "precision": 0.40625,
-      "recall": 0.5416666666666666,
-      "true_positive": 13
+      "f1": 0.7951807228915663,
+      "false_negative": 16,
+      "false_positive": 1,
+      "ground_truth": 49,
+      "precision": 0.9705882352941176,
+      "recall": 0.673469387755102,
+      "true_positive": 33
     },
     "tower": {
-      "f1": 0.9361702127659574,
-      "false_negative": 1,
-      "false_positive": 2,
-      "ground_truth": 23,
-      "precision": 0.9166666666666666,
-      "recall": 0.9565217391304348,
-      "true_positive": 22
+      "f1": 1.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "true_positive": 2
     },
     "town_center": {
-      "f1": 0.823529411764706,
-      "false_negative": 4,
-      "false_positive": 2,
-      "ground_truth": 18,
-      "precision": 0.875,
-      "recall": 0.7777777777777778,
-      "true_positive": 14
+      "f1": 1.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 39,
+      "precision": 1.0,
+      "recall": 1.0,
+      "true_positive": 39
     },
     "trade_cart": {
       "f1": 0.0,
@@ -479,31 +539,31 @@
       "true_positive": 0
     },
     "tree": {
-      "f1": 0.7613636363636365,
-      "false_negative": 74,
-      "false_positive": 52,
-      "ground_truth": 275,
-      "precision": 0.7944664031620553,
-      "recall": 0.730909090909091,
-      "true_positive": 201
+      "f1": 0.9244791666666666,
+      "false_negative": 50,
+      "false_positive": 8,
+      "ground_truth": 405,
+      "precision": 0.977961432506887,
+      "recall": 0.8765432098765432,
+      "true_positive": 355
     },
     "unique_archer": {
-      "f1": 0.723404255319149,
-      "false_negative": 10,
-      "false_positive": 3,
-      "ground_truth": 27,
-      "precision": 0.85,
-      "recall": 0.6296296296296297,
-      "true_positive": 17
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "unique_cavalry": {
-      "f1": 0.34285714285714286,
-      "false_negative": 22,
-      "false_positive": 1,
-      "ground_truth": 28,
-      "precision": 0.8571428571428571,
-      "recall": 0.21428571428571427,
-      "true_positive": 6
+      "f1": 0.0,
+      "false_negative": 0,
+      "false_positive": 0,
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "unique_infantry": {
       "f1": 0.0,
@@ -542,28 +602,28 @@
       "true_positive": 0
     },
     "villager": {
-      "f1": 0.7382550335570469,
-      "false_negative": 53,
-      "false_positive": 64,
-      "ground_truth": 218,
-      "precision": 0.7205240174672489,
-      "recall": 0.7568807339449541,
-      "true_positive": 165
+      "f1": 0.8258859784283513,
+      "false_negative": 67,
+      "false_positive": 46,
+      "ground_truth": 335,
+      "precision": 0.8535031847133758,
+      "recall": 0.8,
+      "true_positive": 268
     },
     "wall": {
-      "f1": 1.0,
+      "f1": 0.0,
       "false_negative": 0,
       "false_positive": 0,
-      "ground_truth": 2,
-      "precision": 1.0,
-      "recall": 1.0,
-      "true_positive": 2
+      "ground_truth": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "true_positive": 0
     },
     "wolf": {
       "f1": 0.0,
-      "false_negative": 4,
-      "false_positive": 0,
-      "ground_truth": 4,
+      "false_negative": 0,
+      "false_positive": 1,
+      "ground_truth": 0,
       "precision": 0.0,
       "recall": 0.0,
       "true_positive": 0
@@ -583,6 +643,6 @@
     "pillow": "12.2.0",
     "python": "3.11.9"
   },
-  "server_source_sha256": "e2b13a712cd0964591f1c599c4ab0980d7f67405ae2c92a70490af852e1efa01",
+  "server_source_sha256": "da75e7a359ee850134b59d409f4f78c75d6f1dcb74b94a90ada124894952c8bd",
   "thresholds_source_sha256": "2257a09e901f14364d3e7156e90bf41f0a6e780e51d6993a7a91d72c3933929e"
 }

@@ -25,7 +25,7 @@ Only the old v5 weights are in git. Download v12 as described in the [deployment
 | `labeling/` | Prelabels, class mapping, dataset and test-set builders |
 | `extraction/` | Sprites from the game's `.sld` files |
 
-`packages/detection/registry/aoe2-entity-detector/` holds a model card and evaluation for the **v9** release (60 classes). The v12 files are at tag `v12` of the [model repository](https://huggingface.co/martondobos/aoe2-entity-detector/tree/v12).
+`packages/detection/registry/aoe2-entity-detector/` holds the [model card](registry/aoe2-entity-detector/README.md), the evaluation and the inference contract of the v12 release. The weights are at tag `v12` of the [model repository](https://huggingface.co/martondobos/aoe2-entity-detector/tree/v12).
 
 Training, labeling and CoreML export need optional extras: `just install-all`.
 
