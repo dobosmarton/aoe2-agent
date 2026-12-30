@@ -101,7 +101,7 @@ replay-decisions *ARGS:
 town-sim *ARGS:
     uv run --package gameplay-agent python -m gameplay_agent.town_sim.run {{ARGS}}
 
-# Let the agent build a house on a drawn screen: real detector, text reader and executor.
+# Let the agent build a house or a castle on a drawn screen: real detector, text reader and executor.
 screen-sim *ARGS:
     uv run --package gameplay-agent python -m gameplay_agent.screen_sim.run {{ARGS}}
 

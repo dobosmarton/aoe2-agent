@@ -21,5 +21,5 @@ type Fact = { label: string; value: string; note: string };
 export const FACTS: Fact[] = [
   { label: "First win against Standard AI", value: "87 minutes", note: "Alone against four computer players" },
   { label: "Fastest Imperial Age", value: "25 minutes", note: "From the start of the game" },
-  { label: "Plays against", value: "Standard AI", note: "Moderate AI comes next" },
+  { label: "Plays against", value: "Moderate AI", note: "Not beaten yet" },
 ];

@@ -393,7 +393,7 @@ _SIGHTING_MIN_FRAMES = 3
 # military `w` is the Archery Range.
 #
 # The game has no third menu: a probe pressed `v` with a villager selected and
-# nothing opened. Towers and walls are deliberately not in the catalog.
+# nothing opened. Walls are deliberately not in the catalog.
 ECON_MENU = "q"
 MILITARY_MENU = "w"
 

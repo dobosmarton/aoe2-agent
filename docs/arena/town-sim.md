@@ -14,7 +14,7 @@ It is not the [world sim](world-sim.md), which is a Dark Age economy for compari
 ## Commands
 
 ```bash
-just town-sim                                   # every scenario, 20 runs each, about 50 s
+just town-sim                                   # every scenario, 20 runs each, about 1 minute
 just town-sim lost_building army_away           # only these
 just town-sim lost_building --runs 100          # more starts
 just town-sim lost_building --seed 7            # one run, minute by minute

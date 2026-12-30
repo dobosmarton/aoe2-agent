@@ -6,7 +6,7 @@ reader (`apps/agent/src/resource_ocr.py`) can use: per-field pixel geometry
 code. They're kept out of `vision_fixtures/` on purpose (that dir is globbed as
 strategist fixtures and shared with the strategist vision test).
 
-The reader is the strategist's HUD source of truth — it replaced Claude vision.
+The reader is the agent's only source for the HUD; no model reads a screenshot.
 **At runtime it needs no files here:** `autodetect_calibration` localizes the bar
 from the live frame, so any capture resolution works out of the box. The assets in
 this directory are **optional overrides**: a hand-tuned `calibration.<W>x<H>.yaml`
@@ -20,14 +20,14 @@ templates add a lone-single-digit fallback.
 .venv/bin/python -m pytest tests/test_resource_ocr.py -q      # full public path
 ```
 
-The test suite also asserts the **no-YAML auto path** reads the 7 real
+The test suite also asserts the **no-YAML auto path** reads the 8 labeled
 `vision_fixtures/` frames (Dark→Imperial) as well as the hand calibration does.
 
 ## Pinning a resolution (optional) — the calibration tool
 
 Runtime auto-detection handles any resolution. Pin one only if you want a
-hand-verified, eyeball-able box set (e.g. the bundled 3024×1964 / 3024×1672
-calibrations). Generate it semi-automatically:
+hand-verified, eyeball-able box set. Three ship with the repo: 3024×1672 (Windows),
+3024×1898 (a Mac game in full screen) and 3024×1964 (the full Retina panel). Generate it semi-automatically:
 
 ```bash
 # a few game screenshots at the target resolution (any HUD-visible frames):
@@ -55,6 +55,16 @@ rendering as the badge digit; several samples per digit absorb rendering
 variance). Engine OCR misreads the icon-overlapped badge digit — this NCC bank is
 what makes the count readable. It ships with the repo and needs no per-resolution
 regeneration; `tests/test_resource_ocr.py` locks its accuracy on all real frames.
+
+The other folders in `templates/` hold small pictures that other readers compare
+with the screen:
+
+| Folder | Read by | Pictures of |
+|---|---|---|
+| `command_icons/` | `command_grid.py` | Commands of a selection, such as Patrol and Stop |
+| `cost_icons/` | `help_panel.py` | The resources in a price |
+| `unit_portraits/` | `army_panel.py` | Siege units in the selection panel |
+| `3024x1898_counts/` | `resource_ocr.py` | Digits of the villager counts and the idle count on a Mac |
 
 ## Calibration YAML format
 

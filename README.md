@@ -40,6 +40,7 @@ git clone https://github.com/dobosmarton/aoe2-agent.git
 cd aoe2-agent
 just install        # uv sync: every Python package, plus dev tools
 just eval-all       # replay a scripted game through the real decision and execution code
+just town-sim       # play the agent's decisions in simulated towns, about 1 minute
 just arena-smoke    # run the synthetic arena with a mock model
 ```
 
@@ -51,7 +52,8 @@ You need AoE2: DE on Windows or macOS, an LLM key and a TypeSafe key.
 
 1. Copy the environment template with `cp .env.example .env`, then set `AOE2_LLM_API_KEY` and `TYPESAFE_API_KEY`. OpenAI is the default vendor; `AOE2_LLM_WIRE` switches to `anthropic` or `zen`.
 2. Download the detector weights, which are not in git, and set up the game window. The [deployment runbook](docs/runbooks/deployment.md) has the steps for a Windows VM with a Mac detection server, and for the native Mac game.
-3. Start a skirmish, then run `just agent`.
+3. On a Mac, turn [Game Mode off](docs/runbooks/deployment.md#native-macos-game) for the game. With it on, macOS slows the agent down, and an order takes more than 3 times as long.
+4. Start a skirmish, then run `just agent`.
 
 All settings are listed in [configuration and startup](docs/agent/configuration.md).
 
@@ -62,6 +64,7 @@ All settings are listed in [configuration and startup](docs/agent/configuration.
 | Understand the agent | [Overview](docs/agent/overview.md), then [decision loops](docs/agent/decision-loops.md) |
 | See how it reads the screen | [Perception](docs/agent/perception.md) and [tracking](docs/agent/tracking.md) |
 | Use, train or serve the detector | [Entity detector](docs/detection/detector.md), [training](docs/detection/training.md), [serving](docs/detection/serving-and-evaluation.md) |
+| Test its decisions without the game | [Town simulator](docs/arena/town-sim.md) and [screen simulator](docs/arena/screen-sim.md) |
 | Compare prompts or models | [Synthetic arena](docs/arena/overview.md) and [ranking](docs/arena/ranking.md) |
 | Replay and fork arena runs | [Run viewer](docs/web/run-viewer.md) |
 | Score real games | [Autoresearch](docs/autoresearch/overview.md) |

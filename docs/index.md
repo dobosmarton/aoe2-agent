@@ -11,6 +11,7 @@ This project is an agent that plays Age of Empires II: Definitive Edition from s
 | How does it see the game? | [Perception](agent/perception.md) |
 | How accurate is the detector? | [Release accuracy](detection/serving-and-evaluation.md#release-accuracy) |
 | How do I run it? | [Deployment](runbooks/deployment.md) |
+| How do I test the agent without the game? | [Town simulator](arena/town-sim.md) for its decisions, [screen simulator](arena/screen-sim.md) for its eyes and hands |
 | How do I compare prompts or models without the game? | [Synthetic arena](arena/overview.md) |
 | Why was it built this way? | [Decision records](#decisions) |
 | What does this term mean? | [Glossary](glossary.md) |

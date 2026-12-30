@@ -210,7 +210,7 @@ The policy's probabilities count from a confidence of 0.3, and they stay valid a
 
 ## The older decider
 
-`AOE2_DECIDER=ladder` brings back the decider used until 2026-12-27. The next three sections describe it. It goes away once the needs have been proven in 3 games.
+`AOE2_DECIDER=ladder` brings back the decider used until 2026-12-27. The next three sections describe it. The needs have beaten the Standard AI since then, so the older decider stays only as something to compare with.
 
 ### Applying or rejecting advice
 

@@ -1,6 +1,8 @@
 # YOLO Object Detection for Age of Empires II
 
-This document describes the complete pipeline for training a YOLO object detection model on AoE2:DE game sprites, from sprite extraction to cloud-based training.
+This document describes the pipeline that trained the first models, from sprite extraction to cloud-based training. It is kept as background.
+
+> **For work on the present model, use these pages instead:** [training](../../../../docs/detection/training.md), [labeling](../../../../docs/detection/labeling.md), [accuracy and serving](../../../../docs/detection/serving-and-evaluation.md) and the runbook [retrain the detector](../../../../docs/runbooks/retrain-detector.md). Paths below that start with `detection/` mean `packages/detection/src/`, and commands need `uv run --package detection` in front.
 
 ## Overview
 
@@ -48,7 +50,7 @@ The detection system enables an AI agent to identify game entities (units, build
 
 > **Current served model: `aoe2_yolo_v12_nms736`** (YOLO26n v12 weights, trained at imgsz=1280, exported at 736x1280 with the one-to-many head; the decoder runs NMS). Train with the `train_yolo.py` defaults: MuSGD at lr 0.01, because AdamW at lr 0.000145 underfits (F1 0.840 against 0.861 in the R1 2x2). The served version is configured in `apps/agent/src/config.py` (`detection_model` / `AOE2_DETECTION_MODEL`) — that is the single source of truth; bump it there when a new version ships.
 >
-> **Metric of record: real-frame micro-F1** via `evaluate_real.py` (single-pass at the training resolution), *not* synthetic-validation mAP — the validation set is synthetic-heavy and flatters the model. Current numbers: **v9 F1 ≈ 0.67** (P 0.676 / R 0.665), up from v7 ≈ 0.54 (@640) and v6 ≈ 0.42 (synthetic-only). See `packages/detection/README.md` → Model Performance for the full table.
+> **Metric of record: micro-F1 on the independent test set** of 40 real frames, *not* synthetic-validation mAP, which flatters the model. v12 scores **F1 0.873** (precision 0.930, recall 0.823). The table per class is in [release accuracy](../../../../docs/detection/serving-and-evaluation.md#release-accuracy).
 >
 > The sections below record the historical v5/v4 (YOLO11n-era) synthetic-val metrics for lineage context only.
 
@@ -149,7 +151,7 @@ Extracts curated game sprites organized by gameplay-relevant categories.
 
 **Exclusions**: Destruction animations, rubble sprites, shadow sprites, construction states, and multi-part building components are filtered via `EXCLUDE_SUBSTRINGS`.
 
-### Classes (60 total)
+### Classes (65 total)
 
 > **Note:** Class definitions are maintained in `training/config/classes.yaml` as the single source of truth. All synthetic data, prelabels, and CVAT annotations use these IDs directly.
 

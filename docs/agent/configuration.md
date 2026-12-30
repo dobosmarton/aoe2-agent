@@ -96,10 +96,12 @@ The schema is `GameProfile` in `apps/agent/src/game_profile.py`, and examples ar
 2. On macOS it checks the Screen Recording and Accessibility permissions, and that the keyboard layout can type every key the agent uses.
 3. It loads the game profile and checks it against the platform.
 4. It builds the detector, the tracker and the default goals.
-5. On macOS it warns with `memory_low` when less than 30% of the memory is free or more than 4 GB are swapped out. A game grows to about 8 GB, and a full memory stopped the Mac once. During the game `memory_use` logs the agent's own memory, the free share and the swap once a minute. It then brings the game to the front, refuses to start behind an open menu, and sets the zoom.
+5. On macOS it warns with `memory_low` when less than 30% of the memory is free or more than 4 GB are swapped out. The game alone grows to about 8 GB, and a full memory once stopped a Mac with 16 GB. The agent then brings the game to the front, refuses to start behind an open menu, and sets the zoom.
 6. It sends the scout exploring and starts the loops. On Windows it scrolls to zoom in first.
 
 Twice a minute during a game, the agent measures how long a wait of 10 ms takes. Over 40 ms it warns with `agent_slowed`: macOS Game Mode is on, and the [deployment runbook](../runbooks/deployment.md#native-macos-game) says how to turn it off. At full speed the event is `agent_speed`.
+
+On macOS it also logs `memory_use` once a minute: its own memory (`agent_mb`), the free share and the swap. Its own memory must not grow steadily.
 
 Captures, detection and text recognition run on the agent's own threads (`background.py`). The default threads of asyncio also look up host names, and lookups that hung once held up every capture for a minute.
 

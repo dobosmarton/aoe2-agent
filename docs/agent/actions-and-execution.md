@@ -80,7 +80,7 @@ A point action becomes frame pixels, or is refused:
 | Click point | A point of the target's box that no other object covers; refused under a HUD panel |
 | Literal x/y | Refused after a camera-moving press in the same batch, since it is stale, and at `(0, 0)`, which is a placeholder |
 
-A villager is clicked at 35% of its box height, on the body above any animal at its feet. When the handler picks the villager itself, it needs confidence 0.65 or higher and prefers one with a clear click point, then one standing still, then the most confident. Standing still matters because a click lands about 0.8 s after its view: in one game, 21 of the first 31 clicks at villagers hit grass. Builders at the agent's own unfinished foundations are left alone.
+A villager is clicked at 35% of its box height, on the body above any animal at its feet. When the handler picks the villager itself, it needs confidence 0.65 or higher and prefers one with a clear click point, then one standing still, then the most confident. Standing still matters because a villager walks on between the view and the click. In a game that macOS slowed down, that took about 0.8 s, and 21 of the first 31 clicks at villagers hit grass. Builders at the agent's own unfinished foundations are left alone.
 
 ## Building placement
 
@@ -156,11 +156,27 @@ Two actions only read the game. The [act loop](decision-loops.md#readings-the-ag
 
 `finish_building` looks at the base, clicks the place of the building, and reads its name and life from the panel. The place is known from the Town Center it was built at. Each press of `h` shows another Town Center, so with several of them the agent looks at each one until the panel names the building. With 97% or more the building counts as finished. Otherwise a villager in view gets a right-click on the place. The event is `building_resumed`.
 
-Live games have proven the looks and the completed buildings: the agent reads the life of its buildings, and `finish_building` worked 2 of 4 times. No game has shown a repair or a siege unit with its target yet.
+What live games have shown so far:
 
-### Keys no game has proven yet
+- **Looks at buildings work.** The agent reads the life of its buildings in most tries.
+- **A repair was ordered once**, for a barracks at 12% of its life. No game has shown yet that the life then rises.
+- **`finish_building` is weak.** It found a finished building in 4 of 13 tries. In 6 of the other 9 the click selected a tree or the Town Center, and no unfinished building got its villager yet.
+- **`aim_siege` never worked.** Every order so far failed before the right-click, mostly because the army had no enemy to go to.
 
-The key files of the game name these inputs, but no live game has shown them: `B` and `V` at the Town Center (the bell, and back to work), Ctrl+Shift+click in the selection panel, and `F` for the tower. The games of 2026-12-29 proved Shift+`,` (all soldiers: it called the army home 3 times), Shift+`.` (all idle villagers: 13 went to work with one order) and Ctrl+Shift+letter (all buildings of a kind: several barracks trained at once). Each one but the tower key and the bell keys falls back to the older way when the panel does not show what it should.
+### Keys and live games
+
+The key files of the game name every input the agent uses, and only a live game proves one. The games of 2026-12-29 proved these:
+
+| Input | What it did |
+|---|---|
+| Shift+`,` | Selected all soldiers and called the army home 3 times |
+| Shift+`.` | Selected all idle villagers: 13 went to work with one order |
+| Ctrl+Shift+letter | Selected all buildings of a kind: several barracks trained at once |
+| `B` at the Town Center | Rang the bell: 13 s later all 12 villagers had left their work. In a second game the gold miners stayed outside |
+| `V` at the Town Center | Sent 9 of the 11 villagers inside back to work at once |
+| `F` in the military menu | Placed the tower: 6 were completed in 3 games |
+
+No game has shown Ctrl+Shift+click in the selection panel yet. That click and the first three inputs fall back to the older way when the panel does not show what it should. The bell keys and the tower key have no other way.
 
 ## Input on Windows and macOS
 

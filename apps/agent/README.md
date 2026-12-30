@@ -10,12 +10,14 @@ just agent --iterations 50      # stop after 50 perception frames
 just eval-all                   # offline: replay every production scenario
 just eval apps/agent/src/scenarios/production/castle_imperial_army.yaml
 just game-report logs/runs/<game>.jsonl   # what went wrong in a game, from its log
-just town-sim                   # offline: the decisions in simulated towns, about 30 s
-just screen-sim                 # offline: one building order on a drawn screen, about 45 s
+just town-sim                   # offline: the decisions in simulated towns, about 1 minute
+just screen-sim                 # offline: a house or a castle on a drawn screen, about 45 s
 just replay-decisions logs/states/<game>.jsonl   # what the present code would do in that game
 ```
 
-A real game needs `AOE2_LLM_API_KEY`, `TYPESAFE_API_KEY` and detector weights or a detection server. First-time setup is in the [deployment runbook](../../docs/runbooks/deployment.md).
+The offline commands need no API key; `just screen-sim` needs the detector weights. A real game needs `AOE2_LLM_API_KEY`, `TYPESAFE_API_KEY` and detector weights or a detection server. First-time setup is in the [deployment runbook](../../docs/runbooks/deployment.md).
+
+On a Mac, turn Game Mode off for the game first: with it on, macOS slows the agent down, and an order takes more than 3 times as long ([how](../../docs/runbooks/deployment.md#native-macos-game)).
 
 Play on a mostly green map such as Highland. The detector works best on grassland: on a snow map it missed sheep and trees, and other terrain has not been checked.
 
@@ -48,13 +50,13 @@ Paths are under `apps/agent/src/`, imported as `gameplay_agent`.
 | `command_grid.py`, `army_panel.py` | What a selection shows: its commands, soldiers and siege units |
 | `resource_ocr.py`, `help_panel.py`, `life_bar.py`, `game_messages.py`, `score_list.py`, `minimap.py` | Reading the HUD, its panels and messages, and the minimap |
 | `base_watch.py`, `worksites.py`, `farms.py` | The mines and the danger at the base; unfinished buildings; free farms |
-| `detection_phase.py`, `tracking.py`, `temporal_entities.py` | Detection, ownership and tracking |
+| `detection_phase.py`, `close_look.py`, `tracking.py`, `temporal_entities.py` | Detection, a second and closer look at the Town Center, ownership and tracking |
 | `capture.py`, `screen*.py`, `window*.py`, `keyboard_macos.py` | Capture, window and input per platform |
 | `goals.py`, `memory.py`, `memory_chain.py` | Goals and alarms, in-game memory, cross-game memory |
 | `prompts/` | `core.md`, `hotkeys.md`, `strategist.md` and one file per age |
 | `scenario_runner.py`, `scenarios/production/` | Offline replays |
 | `game_report.py`, `pace.py` | The report on a game, and the pace of the agent in it |
-| `process_speed.py` | Noticing that macOS slows the agent down |
+| `process_speed.py`, `mac_memory.py` | Noticing that macOS slows the agent down, or that the memory runs out |
 | `decision_log.py`, `decision_replay.py` | Recording each decision, and asking it again |
 | `town_sim/`, `scenarios/towns/` | The simulated town, and its scenarios |
 | `screen_sim/` | The drawn screen for the detector, the text reader and the executor |
