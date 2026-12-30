@@ -149,7 +149,9 @@ A goal that has a way without gold never asks for gold: while there were soldier
 
 One unit alone covers about 20 minimap pixels, and units that stand together cover each other: 10 of them show about 80 pixels. From the pixels the agent estimates the number of units. The base needs 2 soldiers, and 3 more for each 2 units: 4 against one scout, about 17 against 10 units. In the game lost on 2026-12-30 the least was 15, so one or two scouts that harmed nobody kept the base in danger for 6 minutes, and the next age waited. Villagers that die are a danger with any guard.
 
-The soldiers go to the enemies in the base first, also when a larger group stands outside it. A group outside, more than 0.2 map widths from the middle of the base, is met only by an army that is clearly stronger. Otherwise the soldiers wait at the edge of the base on that side. In the same game each idle soldier walked alone to a group across a ford, and 12 of 16 fell within a minute.
+The soldiers go to the enemies in the base first, also when a larger group stands outside it. For a group outside, more than 0.2 map widths from the middle of the base, they wait at the edge of the base on that side, where castles and towers help them. This holds for an army of any size, because nobody sees how many enemies stand out there. In the same game each idle soldier walked alone to a group across a ford, and 12 of 16 fell within a minute. In a later game that day the minimap showed one unit of an army, and the 21 soldiers sent there fell within 50 seconds. The 19 recorded orders to such a group cost a third of the soldiers at home on average. An attack on an enemy's town is another order, with its own size.
+
+**The next age in a long alarm.** The base holds when the soldiers at home are enough for a large raid (18), and for what is near now. From then on the price of the next age goes before more soldiers, also while the posture is `attack` or villagers die: more soldiers would change little, and the age makes each of them stronger. If soldiers fall and the rest is too few, the army goes first again. Once the age is paid, the army takes its usual place. In the game lost on 2026-12-30 at minute 67 some enemy was near the base for 28 minutes. Soldiers took 11,730 gold, the Imperial Age costs 800, and it never came.
 
 An army that is away comes home for a large raid (80 or more pixels), or for a smaller one that kills villagers while too few soldiers are at home. Otherwise new soldiers meet it. In one game a unit was taken for 5, and 3 raiders brought an army back that had just left. The army also comes home when its fight is over, so that it can go to the next enemy. That is a goal, not growth: an army that rests away attacks the next enemy it is strong enough for, and otherwise comes home at once.
 
@@ -213,7 +215,7 @@ Which rule wins when two disagree:
 | First castle or more soldiers | In danger the castle, if the bank pays for it now. After that the soldiers go first |
 | Goal or work for the idle | The work, but every fourth turn is the goal's |
 | Repair or fight | Repair waits until the base is out of danger, and then goes before the goals |
-| Next age or army | In peace the age keeps its price; in danger the army goes first |
+| Next age or army | In peace the age keeps its price; in danger the army goes first, until 18 soldiers are at home and enough for what is near. Then the age goes first again |
 | Lost villagers or defence | The defence. After 4 turns in a row it leaves one to another need, and lost villagers weigh the most there |
 | Villagers or army | Above the villager target every free place is the army's |
 | Replace or expand | Replace first, if a goal needs the lost building |

@@ -23,12 +23,12 @@ from gameplay_agent.policy.candidates import Block
 from gameplay_agent.policy.shut_in import ShutInWatch
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
-from gameplay_agent.town_sim.eyes import minimap_groups
+from gameplay_agent.town_sim.eyes import minimap_groups, surroundings
 from gameplay_agent.town_sim.hands import Hands
 from gameplay_agent.town_sim.measures import Judged, judge, measure
 from gameplay_agent.town_sim.play import play
 from gameplay_agent.town_sim.run import SCENARIOS, Outcome, Verdict, main, silence_logs
-from gameplay_agent.town_sim.scenario import Check, Scenario, load_scenario
+from gameplay_agent.town_sim.scenario import Check, Raid, Scenario, load_scenario
 from gameplay_agent.town_sim.strategist import goals_for
 from gameplay_agent.town_sim.timeline import timeline
 from gameplay_agent.town_sim.town import MineState, OwnTown
@@ -157,6 +157,10 @@ def _walk_up_to_anyone(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(ex, "_defence_point", lambda intruder: intruder.point)
 
 
+def _train_soldiers_first(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(PolicyState, "base_holds", property(lambda _state: False))
+
+
 def _go_to_the_largest_group(patch: pytest.MonkeyPatch) -> None:
     largest = partial(max, key=attrgetter("area"))
     patch.setattr(posture, "_main_group", lambda _base, raiders: largest(raiders))
@@ -233,6 +237,8 @@ def _build_alone(patch: pytest.MonkeyPatch) -> None:
         ("army_away", _never_recall),
         ("ships_at_the_shore", _wait_beside_the_ships),
         ("group_outside_the_base", _go_to_the_largest_group),
+        ("army_in_the_fog", _walk_up_to_anyone),
+        ("age_in_a_long_alarm", _train_soldiers_first),
         ("scouts_in_the_base", _keep_a_large_guard),
         ("army_in_a_won_town", _never_gather),
         ("many_idle", _ignore_crowds),
@@ -530,8 +536,20 @@ def test_a_guard_of_soldiers_stays_when_the_army_leaves(
 
 def test_a_group_at_its_post_stays_outside_the_base() -> None:
     world = world_of(_scenario("group_outside_the_base", events=()), 1)
-    world.post_group("red", 8, "knight", (0.27, 0.27))
+    world.send_raid(Raid(color="red", soldiers=(8, 8), unit="knight", keeps_to=(0.27, 0.27)))
     assert not any(world.near_base(raid) for raid in _after(world, 120).raiders)
+
+
+@pytest.mark.parametrize(
+    ("away", "shown"), [(0.27, 15), (0.15, 135)], ids=["in the fog", "in the base"]
+)
+def test_the_minimap_shows_a_part_of_a_group_until_it_is_in_the_base(
+    away: float, shown: int
+) -> None:
+    world = world_of(_scenario("army_in_the_fog", events=()), 1)
+    post = (away, away)
+    world.send_raid(Raid(color="green", soldiers=(24, 24), keeps_to=post, glimpsed=(15, 15)))
+    assert [each.area for each in surroundings(world).enemies] == [shown]
 
 
 @pytest.mark.parametrize(("villagers", "code"), [(60, 0), (40, 1)])

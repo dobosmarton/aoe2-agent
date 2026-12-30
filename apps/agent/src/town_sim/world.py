@@ -246,6 +246,14 @@ class World:
                 self.start_raid(each.color, round(each.soldiers * share), each.raiders)
                 each.soldiers *= 1 - share
 
+    def send_raid(self, raid: Raid) -> None:
+        """Soldiers come into the base, or to the place outside it that they keep to."""
+        soldiers = round(self.rng.uniform(*raid.soldiers))
+        if raid.keeps_to is None:
+            self.start_raid(raid.color, soldiers, raid.unit)
+        else:
+            self._post_group(raid, soldiers, raid.keeps_to)
+
     def start_raid(self, color: EnemyColor, soldiers: int, unit: RaiderKind) -> None:
         if soldiers <= 0:
             return
@@ -254,12 +262,14 @@ class World:
         raid.march(self.town.place)
         self.raiders.append(raid)
 
-    def post_group(self, color: EnemyColor, soldiers: int, unit: RaiderKind, away: Drawn) -> None:
+    def _post_group(self, group: Raid, soldiers: int, away: Drawn) -> None:
         """Soldiers take a place that far from the base, on the way from their town, and stay."""
-        self._note("raid", color, soldiers)
-        home = self.neighbour(color).place
+        self._note("raid", group.color, soldiers)
+        home = self.neighbour(group.color).place
         post = _between(self.town.place, home, self.rng.uniform(*away))
-        self.raiders.append(Squad(color, Counter({unit: soldiers}), post, post=post))
+        glimpsed = _drawn_if_set(group.glimpsed, self.rng)
+        units = Counter({group.unit: soldiers})
+        self.raiders.append(Squad(group.color, units, post, post=post, glimpsed=glimpsed))
 
     def send_scouts(self, color: EnemyColor, count: int, minutes: float) -> None:
         """Single units come into the base, look around and leave."""
@@ -435,7 +445,7 @@ class World:
             for building in [each for each in self.town.buildings if each.kind == event.lose]:
                 self.lose(building)
         if event.raid is not None:
-            self._send_raid(event.raid)
+            self.send_raid(event.raid)
         if event.scouts is not None:
             count = round(self.rng.uniform(*event.scouts.count))
             self.send_scouts(event.scouts.color, count, self.rng.uniform(*event.scouts.minutes))
@@ -447,14 +457,6 @@ class World:
         for mine in self.town.mines:
             if mine.kind == event.mines_end and mine.camp:
                 mine.amount = min(mine.amount, 1.0)
-
-    def _send_raid(self, raid: Raid) -> None:
-        """Soldiers come into the base, or to the place outside it that they keep to."""
-        soldiers = round(self.rng.uniform(*raid.soldiers))
-        if raid.keeps_to is None:
-            self.start_raid(raid.color, soldiers, raid.unit)
-        else:
-            self.post_group(raid.color, soldiers, raid.unit, raid.keeps_to)
 
 
 def world_of(scenario: Scenario, seed: int) -> World:
@@ -523,7 +525,7 @@ def _neighbour(enemy: Enemy, rng: Random) -> Neighbour:
         soldiers=rng.uniform(*enemy.soldiers),
         soldiers_per_minute=rng.uniform(*enemy.soldiers_per_minute),
         hidden=enemy.hidden,
-        glimpsed=None if enemy.glimpsed is None else rng.uniform(*enemy.glimpsed),
+        glimpsed=_drawn_if_set(enemy.glimpsed, rng),
         untouchable=enemy.untouchable,
     )
     if enemy.beaten:
@@ -534,6 +536,10 @@ def _neighbour(enemy: Enemy, rng: Random) -> Neighbour:
         neighbour.raid_share = enemy.raids.share
         neighbour.raiders = enemy.raids.unit
     return neighbour
+
+
+def _drawn_if_set(bounds: Drawn | None, rng: Random) -> float | None:
+    return None if bounds is None else rng.uniform(*bounds)
 
 
 def _around(middle: MapPlace, distance: Drawn, rng: Random) -> MapPlace:

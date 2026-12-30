@@ -1,6 +1,7 @@
 """Strategist LLM provider for goal generation."""
 
 import contextlib
+import math
 import time
 from pathlib import Path
 from string import Template
@@ -27,6 +28,7 @@ from ..policy.catalog import (
     TRAINING_BATCH_LIMIT,
 )
 from ..policy.home_guard import GUARD_PER_ENEMY, SOLDIERS_AT_ONCE
+from ..policy.state import LARGE_RAID_GUARD
 from ..resource_ocr import (
     Backend,
     Calibration,
@@ -358,6 +360,7 @@ def _prompt_facts() -> dict[str, str]:
         "training_bank_share": f"{TRAINING_BANK_SHARE:.0%}",
         "attack_size": str(ATTACK_SIZE),
         "guard_per_enemy": str(GUARD_PER_ENEMY),
+        "large_raid_guard": str(math.ceil(LARGE_RAID_GUARD)),
         "soldiers_at_once": str(SOLDIERS_AT_ONCE),
         "army_age": ARMY_AGE,
         "castle_cost": ", ".join(f"{amount} {kind}" for kind, amount in castle.cost),

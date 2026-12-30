@@ -82,6 +82,8 @@ class Squad:
     scouts_until: float | None = None
     # The place outside the base they keep to; None for those that come into it.
     post: MapPlace | None = None
+    # The minimap pixels that show of them outside the base; None for all of them.
+    glimpsed: float | None = None
     wounds: float = 0.0
 
     @property

@@ -1,0 +1,36 @@
+name: age_in_a_long_alarm
+about: >-
+  2026-12-30, Moderate AI, minutes 23 to 51: some enemy was always near the base. The
+  strategist asked for up to 85 soldiers first, and they took 11,730 gold. The next age costs
+  800, and it never came, though 35 to 70 soldiers at home were enough from minute 36 on. All
+  enemies had it by then.
+minutes: 14
+town:
+  age: Castle Age
+  bank: {food: [80, 250], wood: [100, 300], gold: [10, 80], stone: [0, 100]}
+  workers: {food: 26, wood: 12, gold: 14}
+  idle: 0
+  soldiers: {militia: 10, spearman: 8, knight: 10}
+  buildings: {town_center: 1, house: 24, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1, castle: 1}
+  farms: 26
+  wild_food: 0
+  researched: [feudal_age, castle_age, loom, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1], amount: [7000, 9000]}
+  - {kind: stone, distance: [0.07, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+enemies:
+  - {color: cyan, soldiers: [20, 30], raids: {first: [1, 3], every: [3, 5], share: [0.3, 0.5]}}
+  - {color: green, soldiers: [20, 30], raids: {first: [3, 5], every: [3, 5], share: [0.3, 0.5]}}
+goals:
+  - {metric: military, target: "80", priority: 10}
+  - {metric: food_workers, target: "30", priority: 9}
+  - {metric: gold_workers, target: "14", priority: 8}
+  - {metric: age, target: Imperial Age, priority: 5}
+events:
+  - {minute: 0, scouts: {color: cyan, count: [1, 2], minutes: [12, 14]}}
+checks:
+  - {measure: age_minute, of: Imperial Age, at_most: 12}
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 50}

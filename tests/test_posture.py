@@ -6,11 +6,12 @@ import math
 
 import pytest
 from gameplay_agent.players import PlayerGroup
-from gameplay_agent.policy.posture import PostureTracker
+from gameplay_agent.policy.posture import PostureTracker, meets_at_edge
 
 from tests.minimap_games import readings
 
 _BASE = (0.85, 0.35)
+_OWN_TOWN = PlayerGroup("blue", (0, 0), 900, _BASE)
 _SHIP = PlayerGroup("cyan", (0, 0), 60, (0.95, 0.35), afloat=True)
 _LANDED = PlayerGroup("red", (0, 0), 20, (0.85, 0.45))
 
@@ -150,6 +151,17 @@ def test_the_last_large_raid_near_the_base_is_remembered(
     tracker.observe(_BASE, [_enemy(distance, area)], 5.0)
     tracker.observe(_BASE, [_enemy(distance, 20)], 50.0)
     assert tracker.large_raid_at == seen_at
+
+
+@pytest.mark.parametrize(
+    ("raiders", "waits"),
+    [(_enemy(0.27), True), (_enemy(0.1), False), (_SHIP, True)],
+    ids=["outside", "in the base", "ships"],
+)
+def test_soldiers_wait_at_the_edge_for_whom_they_should_not_walk_up_to(
+    raiders: PlayerGroup, waits: bool
+) -> None:
+    assert meets_at_edge(_OWN_TOWN, raiders) is waits
 
 
 def test_harm_with_an_enemy_near_the_base_is_an_attack() -> None:

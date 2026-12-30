@@ -23,7 +23,7 @@ Posture: TypeAlias = Literal["peace", "threat", "attack"]
 _SEVERITY: Mapping[Posture, int] = {"peace": 0, "threat": 1, "attack": 2}
 
 # Map widths from the centre of the base. A full base reaches about 0.15.
-ATTACK_DISTANCE = 0.2
+_ATTACK_DISTANCE = 0.2
 _THREAT_DISTANCE = 0.3
 # Minimap pixels of moving enemies that count: less than one unit's square, as the squares
 # of the own side can cover a part of it.
@@ -165,9 +165,16 @@ def _near_lately(readings: Sequence[_Near], at: float) -> tuple[_Near, ...]:
     return tuple(near for near in readings if at - near.at <= _NEAR_SECONDS)
 
 
+def meets_at_edge(base: PlayerGroup, raiders: PlayerGroup) -> bool:
+    """Whether the soldiers wait for `raiders` at the edge of `base`: no soldier reaches a
+    ship, and nobody sees how many stand outside the base. On 2026-12-30 the minimap showed
+    one unit of an army there, and the 21 soldiers sent to it fell within 50 seconds."""
+    return raiders.afloat or base.distance_to(raiders) > _ATTACK_DISTANCE
+
+
 def _main_group(base: MapPlace, raiders: Sequence[PlayerGroup]) -> PlayerGroup:
     """Those by land before ships, those in the base before those outside, then by size."""
-    inside = _within(base, raiders, ATTACK_DISTANCE)
+    inside = _within(base, raiders, _ATTACK_DISTANCE)
     return max(raiders, key=lambda group: (not group.afloat, group in inside, group.area))
 
 
@@ -198,7 +205,7 @@ def _moving(
 
 def _shown(base: MapPlace, moving: Sequence[PlayerGroup]) -> Posture:
     """The posture one reading alone points to."""
-    if _total_area(_within(base, moving, ATTACK_DISTANCE)) >= _MIN_MOVING_AREA:
+    if _total_area(_within(base, moving, _ATTACK_DISTANCE)) >= _MIN_MOVING_AREA:
         return "attack"
     if _total_area(_within(base, moving, _THREAT_DISTANCE)) >= _MIN_MOVING_AREA:
         return "threat"
@@ -226,4 +233,10 @@ def _area_by_color(groups: Sequence[PlayerGroup]) -> Counter[PlayerColor]:
     return areas
 
 
-__all__ = ["ATTACK_DISTANCE", "LARGE_RAID_PIXELS", "Posture", "PostureChange", "PostureTracker"]
+__all__ = [
+    "LARGE_RAID_PIXELS",
+    "Posture",
+    "PostureChange",
+    "PostureTracker",
+    "meets_at_edge",
+]

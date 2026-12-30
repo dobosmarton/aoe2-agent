@@ -141,6 +141,8 @@ class Raid(_Part):
     unit: RaiderKind = "soldier"
     # Map widths from the base where the group stays. Without it, it comes into the base.
     keeps_to: Drawn | None = None
+    # The minimap pixels that show of the group while it is outside; None for all of it.
+    glimpsed: Drawn | None = None
 
 
 class Scouts(_Part):

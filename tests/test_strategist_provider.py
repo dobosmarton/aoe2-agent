@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 import time
 
 import pytest
 from gameplay_agent.memory import GameState
 from gameplay_agent.policy.candidates import ATTACK_SIZE
 from gameplay_agent.policy.home_guard import GUARD_PER_ENEMY
+from gameplay_agent.policy.state import LARGE_RAID_GUARD
 from gameplay_agent.providers import strategist as strat_mod
 from gameplay_agent.providers.strategist import (
     StrategistGoal,
@@ -236,3 +238,7 @@ def test_the_system_prompt_states_the_size_of_an_attack(provider: StrategistProv
 def test_the_system_prompt_states_the_guard_of_the_base(provider: StrategistProvider) -> None:
     guard = f"guard is {GUARD_PER_ENEMY} soldiers for each enemy"
     assert guard in provider.get_system_prompt()
+
+
+def test_the_system_prompt_states_when_the_base_holds(provider: StrategistProvider) -> None:
+    assert f"With {math.ceil(LARGE_RAID_GUARD)} soldiers at home" in provider.get_system_prompt()

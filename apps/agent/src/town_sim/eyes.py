@@ -126,11 +126,15 @@ def _pixels_of(units: float) -> int:
     return round(UNIT_PIXELS * math.pow(units, CROWDING))
 
 
-def _shown_of(raid: Squad, base: MapPlace) -> int:
-    """What raiders show on the minimap: less of them between the own buildings."""
+def _shown_of(raid: Squad, world: World) -> int:
+    """What raiders show on the minimap: less of them between the own buildings, and a part
+    of some groups outside, where nobody of the own side sees the others."""
     pixels = _pixels_of(raid.size)
-    hidden = raid.is_at(base, _BETWEEN_BUILDINGS)
-    return round(pixels * _SHOWN_BETWEEN_BUILDINGS) if hidden else pixels
+    if raid.is_at(world.town.place, _BETWEEN_BUILDINGS):
+        return round(pixels * _SHOWN_BETWEEN_BUILDINGS)
+    if raid.glimpsed is not None and not world.near_base(raid):
+        return min(round(raid.glimpsed), pixels)
+    return pixels
 
 
 def _shown_of_town(enemy: Neighbour) -> int:
@@ -156,7 +160,7 @@ def _enemies(world: World) -> list[PlayerGroup]:
         PlayerGroup(
             color=raid.color,
             point=point_at(raid.place),
-            area=_shown_of(raid, world.town.place),
+            area=_shown_of(raid, world),
             place=raid.place,
             afloat=raid.afloat,
         )

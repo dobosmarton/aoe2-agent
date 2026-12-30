@@ -256,6 +256,7 @@ def test_the_nearest_villager_to_the_site_is_taken(
 
 
 _TOWN_CENTER_FROM_THE_GAP = (1400, 700)
+_SECONDS_TO_LEAVE = 4.0
 # What the panel calls the villager, the work that tells of, and the order it gets then.
 _VAIN_ORDERS: tuple[tuple[str, ResourceKind | None, Work], ...] = (
     ("villager", None, "wood"),
@@ -265,12 +266,12 @@ _VAIN_ORDERS: tuple[tuple[str, ResourceKind | None, Work], ...] = (
 
 
 def _shut_one_in(monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger) -> None:
-    """An idle villager takes 3 orders for buildings and mines, and stays where it is."""
+    """An idle villager takes 3 orders, has time to leave after each, and stays where it is."""
     for name, job, order in _VAIN_ORDERS:
         ledger.selected_job = job
         field = _Field(ledger, {}, idle=True, idle_names=[name], gap=_TOWN_CENTER_FROM_THE_GAP)
         _select_builder(monkeypatch, field)
-        ledger.shut_in.note_order(order, ex._now())
+        ledger.shut_in.note_order(order, ex._now() - _SECONDS_TO_LEAVE)
     ledger.selected_job = None
 
 

@@ -36,4 +36,4 @@ Research attack and armor at the blacksmith for the unit type you have most of.
 
 ## Under attack
 
-First train the counter-unit from a building you have: `spearman` against cavalry, `skirmisher` against archers, `archer` against infantry. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy. Do not ring the town bell.
+First train the counter-unit from a building you have: `spearman` against cavalry, `skirmisher` against archers, `archer` against infantry. Then send your soldiers: press `,` to select an idle one and `right_click` an enemy that is inside your base. Outside it you see only a part of their army, and no castle or tower helps your soldiers. Do not ring the town bell.

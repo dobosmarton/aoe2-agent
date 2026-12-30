@@ -16,14 +16,17 @@ _ELSEWHERE: TownPlace = (6.0, 1.0)
 
 
 def _watch(
-    *orders: Work, named_before: Work | None = None, seen_at: TownPlace = _GAP
+    *orders: Work,
+    named_before: Work | None = None,
+    seen_at: TownPlace = _GAP,
+    seen_after: float = 4.0,
 ) -> ShutInWatch:
-    """One villager that got these orders, 5 s apart, and is idle again after each one."""
+    """One villager that is idle again `seen_after` seconds after each of these orders."""
     watch = ShutInWatch()
     watch.note_selected(IdleVillager(_GAP, named_before), 0.0)
     for turn, work in enumerate(orders):
-        watch.note_order(work, turn * 5.0)
-        watch.note_selected(IdleVillager(seen_at, work), turn * 5.0 + 4.0)
+        watch.note_order(work, turn * seen_after)
+        watch.note_selected(IdleVillager(seen_at, work), (turn + 1) * seen_after)
     return watch
 
 
@@ -46,6 +49,36 @@ def test_a_villager_idle_at_another_place_got_away() -> None:
 def test_a_name_from_before_the_order_proves_nothing() -> None:
     """Of two idle lumberjacks at one place, the first can be at the trees by now."""
     assert _watch("wood", "wood", named_before="wood").count(10.0) == 0
+
+
+def test_a_villager_seen_right_after_the_order_had_no_time_to_leave() -> None:
+    assert _watch("wood", "gold", seen_after=0.9).count(10.0) == 0
+
+
+def test_quick_orders_do_not_hide_a_villager_that_stays() -> None:
+    orders: tuple[Work, ...] = ("wood", "gold")
+    assert _watch(*orders * 3, seen_after=1.4).count(9.0) == 1
+
+
+def test_another_villager_with_the_same_name_was_not_sent_away() -> None:
+    """New villagers leave for food, and shepherds without work stand beside them."""
+    watch = ShutInWatch()
+    for turn in range(4):
+        watch.note_selected(IdleVillager(_GAP, None), turn * 10.0)
+        watch.note_order("food", turn * 10.0)
+        watch.note_selected(IdleVillager(_BESIDE_THE_GAP, "food"), turn * 10.0 + 5.0)
+    assert watch.count(40.0) == 0
+
+
+def test_shepherds_that_leave_one_after_the_other_are_not_shut_in() -> None:
+    """Each is still selected a moment after its order, where the next one waits."""
+    watch = ShutInWatch()
+    orders: tuple[Work, ...] = ("food", "wood")
+    for turn, work in enumerate(orders * 3):
+        watch.note_selected(IdleVillager(_GAP, "food"), turn * 5.0)
+        watch.note_order(work, turn * 5.0)
+        watch.note_selected(IdleVillager(_GAP, work), turn * 5.0 + 0.9)
+    assert watch.count(30.0) == 0
 
 
 def test_a_villager_with_another_name_did_not_get_the_order() -> None:

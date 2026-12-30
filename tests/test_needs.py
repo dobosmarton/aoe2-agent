@@ -20,6 +20,8 @@ from gameplay_agent.policy import plan as plan_module
 from gameplay_agent.policy.advice import PolicyGoal
 from gameplay_agent.policy.aims import worker_target
 from gameplay_agent.policy.allocation import Allocation
+from gameplay_agent.policy.arbiter import Arbiter
+from gameplay_agent.policy.army import ArmyReading
 from gameplay_agent.policy.catalog import AGE_UPS, SPECS
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.plan import Plan, Rank
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from gameplay_agent.players import MineKind
 
 _WORD = re.compile(r"[a-z_]+")
+# 10 soldiers beside the 80 villagers: too few for the next age to go before the army.
+_POPULATION_WITH_FEW_SOLDIERS = 90
 
 
 def _ways(plan: Plan, need: str) -> list[str]:
@@ -63,6 +67,7 @@ def test_a_building_a_goal_needs_is_built_whether_it_was_lost_or_never_stood(
     state = town(
         buildings_seen=town().buildings_seen - {building},
         lost_buildings=frozenset({building} if lost else ()),
+        population=_POPULATION_WITH_FEW_SOLDIERS,
         **GUARDED,
     )
     assert _ways(plan_for(state, [goal]), goal.name) == [f"build_{building}"]
@@ -92,7 +97,10 @@ def test_an_earlier_upgrade_is_bought_first() -> None:
 
 
 def test_a_unit_of_a_later_age_leads_to_that_age() -> None:
-    state = town(food=2000, gold=2000, buildings_seen=town().buildings_seen | {"castle"})
+    built = town().buildings_seen | {"castle"}
+    state = town(
+        food=2000, gold=2000, population=_POPULATION_WITH_FEW_SOLDIERS, buildings_seen=built
+    )
     ways = _ways(plan_for(state, [goal_of("unit", "5 trebuchets")]), "unit 5 trebuchets")
     assert ways == ["advance_to_imperial"]
 
@@ -175,6 +183,59 @@ def test_only_in_peace_does_the_next_age_keep_its_price_from_the_army(
     )
     action = choose(state, goal_of("age", "Imperial Age", 10)).action
     assert action.startswith("train_") is not blocked
+
+
+_LONG_ALARM = (goal_of("military", "85", 10), goal_of("age", "Imperial Age", 5))
+
+
+def _saves_for_the_age(soldiers: int, **changes: object) -> PolicyState:
+    """A town with a castle that lacks 200 gold for the next age, while enemies are near."""
+    built = town().buildings_seen | {"monastery", "castle"}
+    known: dict[str, object] = {
+        "food": 1000,
+        "gold": 600,
+        "population": 80 + soldiers,
+        "population_cap": 200,
+        "buildings_seen": built,
+        "posture": "attack",
+        "intruder": RAIDERS,
+        "intruders_area": 20,
+        "army": ArmyReading(idle=False, at=1000.0),
+    }
+    return town(**{**GUARDED, **known, **changes})
+
+
+def _trains_soldiers(state: PolicyState) -> bool:
+    """Whether soldiers are among what may be bought once the most important price is kept."""
+    arbiter, plan = Arbiter(), plan_for(state, _LONG_ALARM)
+    saving = arbiter.choose(plan, state, state.captured_at).saving
+    ranked = arbiter.ranked(plan, saving, state, state.captured_at)
+    return any(option.action.startswith("train_") for option, _ in ranked)
+
+
+@pytest.mark.parametrize(
+    ("soldiers", "area", "trains"),
+    [(16, 20, True), (30, 20, False), (30, 130, True)],
+    ids=["fewer than for a large raid", "enough", "fewer than for this raid"],
+)
+def test_once_the_base_holds_new_soldiers_leave_the_price_of_the_next_age(
+    soldiers: int, area: int, trains: bool
+) -> None:
+    state = _saves_for_the_age(soldiers, intruders_area=area)
+    assert _trains_soldiers(state) is trains
+
+
+def test_villagers_that_die_beside_enough_soldiers_bring_no_new_ones() -> None:
+    assert not _trains_soldiers(_saves_for_the_age(30, villagers_dying=True))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"age": "Imperial Age"}, {"age_up_paid": frozenset({"imperial_age"})}],
+    ids=["the last age", "a paid age"],
+)
+def test_without_a_next_age_to_pay_for_the_army_grows(changes: dict[str, object]) -> None:
+    assert _trains_soldiers(_saves_for_the_age(30, **changes))
 
 
 @pytest.mark.parametrize("kind", ["gold", "stone"])

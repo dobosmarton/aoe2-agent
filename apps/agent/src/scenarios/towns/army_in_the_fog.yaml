@@ -1,0 +1,30 @@
+name: army_in_the_fog
+about: >-
+  2026-12-30, Moderate AI, minute 57: green's army stood at the river outside the town, and
+  the minimap showed one unit of it. 47 soldiers at home were clearly more than that, so 21
+  idle ones went there. All of them fell within 50 seconds, and the main attack came 3
+  minutes later.
+minutes: 3.5
+town:
+  age: Castle Age
+  bank: {food: [80, 200], wood: [100, 300], gold: [20, 120], stone: [0, 100]}
+  workers: {food: 32, wood: 20, gold: 14}
+  idle: 0
+  soldiers: {militia: 14, spearman: 14}
+  buildings: {town_center: 1, house: 24, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1, castle: 1}
+  farms: 32
+  wild_food: 0
+  researched: [feudal_age, castle_age, loom, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, distance: [0.07, 0.12]}
+enemies:
+  - {color: green, soldiers: [10, 20], hidden: true}
+events:
+  - {minute: 0, raid: {color: green, soldiers: [11, 14], unit: knight}}
+  - minute: [1.2, 1.6]
+    raid: {color: green, soldiers: [28, 34], keeps_to: [0.24, 0.26], glimpsed: [10, 24]}
+checks:
+  - {measure: soldiers_lost, at_most: 20}
+  - {measure: villagers, at_least: 60}

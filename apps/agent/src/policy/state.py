@@ -13,7 +13,7 @@ from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
 from .catalog import next_age
 from .civilization import BASE_GAME, Civilization
-from .posture import ATTACK_DISTANCE, LARGE_RAID_PIXELS
+from .posture import LARGE_RAID_PIXELS
 from .traits import WORKER_HOME
 
 if TYPE_CHECKING:
@@ -272,7 +272,7 @@ class PolicyState:
     @property
     def outnumbers_intruders(self) -> bool:
         """Whether the soldiers at home are clearly more than what moves near the base."""
-        return self.soldiers_at_home is not None and self.soldiers_at_home >= self.guard_needed
+        return self._has_at_home(self.guard_needed)
 
     @property
     def army_away(self) -> bool:
@@ -333,12 +333,16 @@ class PolicyState:
         largest = 0 if self.intruder is None else self.intruder.area
         return _guard_against(max(self.intruders_area, largest))
 
-    def meets_at_edge(self, base: PlayerGroup, raiders: PlayerGroup) -> bool:
-        """Whether the soldiers wait for `raiders` at the edge of `base`: no soldier reaches
-        a ship, and a group outside the base beats those that walk up to it a few at a time.
-        On 2026-12-30 12 of 16 fell that way within a minute."""
-        outside = base.distance_to(raiders) > ATTACK_DISTANCE
-        return raiders.afloat or (outside and not self.outnumbers_intruders)
+    @property
+    def base_holds(self) -> bool:
+        """Whether the soldiers at home are enough for a large raid, and for what is near now.
+        On 2026-12-30 new ones took the price of the next age for 15 minutes, while 35 to 70
+        stood there."""
+        return self._has_at_home(max(self.guard_needed, LARGE_RAID_GUARD))
+
+    def _has_at_home(self, soldiers: float) -> bool:
+        """Whether that many soldiers are known to be at home."""
+        return self.soldiers_at_home is not None and self.soldiers_at_home >= soldiers
 
     @property
     def calm(self) -> bool:

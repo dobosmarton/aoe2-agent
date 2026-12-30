@@ -24,7 +24,6 @@ _BUSY = ArmyReading(idle=False, at=1000.0)
 _LARGE_RAID = 130
 # What 3 raiders showed on 2026-12-29, when the army was called home for them.
 _SMALL_RAID = 60
-_OUTSIDE = replace(RAIDERS, place=(BASE.place[0] - 0.27, BASE.place[1]))
 
 
 def _raid(area: int, **changes: object) -> PolicyState:
@@ -147,7 +146,7 @@ def test_the_buildings_of_an_enemy_without_a_large_group_are() -> None:
 
 
 # ---------------------------------------------------------------------------
-# How many soldiers a raid calls for, and where they meet it
+# How many soldiers a raid calls for
 # ---------------------------------------------------------------------------
 
 
@@ -173,14 +172,12 @@ def test_villagers_that_die_leave_nobody_calm() -> None:
 
 
 @pytest.mark.parametrize(
-    ("raiders", "soldiers", "waits"),
-    [(_OUTSIDE, 10, True), (_OUTSIDE, 60, False), (RAIDERS, 10, False)],
-    ids=["outside and stronger", "outside and weaker", "in the base"],
+    ("area", "soldiers", "holds"),
+    [(20, 10, False), (20, 18, True), (120, 18, False)],
+    ids=["enough for a scout only", "enough for a large raid", "a larger raid"],
 )
-def test_soldiers_wait_at_the_edge_for_a_stronger_group_outside(
-    raiders: PlayerGroup, soldiers: int, waits: bool
-) -> None:
-    assert _at_home(100, soldiers).meets_at_edge(BASE, raiders) is waits
+def test_a_base_holds_with_soldiers_for_a_large_raid(area: int, soldiers: int, holds: bool) -> None:
+    assert _at_home(area, soldiers).base_holds is holds
 
 
 # ---------------------------------------------------------------------------

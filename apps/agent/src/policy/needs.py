@@ -102,6 +102,8 @@ _LIFE_WEIGHT = 0.5
 _PEACE_WEIGHT = 0.8
 _AGE_IN_DANGER_WEIGHT = 0.4
 _ARMY_IN_DANGER_WEIGHT = 1.0
+# So little that a goal for soldiers of priority 10 counts less than one for the age of 4.
+_ARMY_ONCE_SAFE_WEIGHT = 0.3
 # The priority of a goal that matters most.
 _TOP_PRIORITY = 10
 # The next age counts as a goal this important when the strategist names none.
@@ -209,13 +211,13 @@ def _survival_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
 
 def _reinforcements(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     """What the defence asks for besides the soldiers there are: nothing, once they are
-    clearly more than the enemies near the base.
+    clearly more than the enemies near the base, or the next age goes before more of them.
 
     The strong point comes before more soldiers: on 2026-12-29 the bank held its price for
     5 minutes, and each new group of soldiers was lost to the raid. One that is paid for and
     waits for builders comes before all others.
     """
-    if not state.base_in_danger:
+    if not state.base_in_danger or _age_goes_before_army(state):
         return ()
     paid = (FINISH_BUILDING,) if state.unfinished in DEFENSIVE_BUILDINGS else ()
     fighters = defenders(state, aims)
@@ -345,21 +347,34 @@ def _need_of(goal: PolicyGoal, state: PolicyState, aims: Aims) -> Need | None:
     if goal.metric == "age":
         return _next_age(importance, state)
     if goal.metric in ("unit", "military"):
-        _, army_weight = _age_and_army_weights(state)
-        return Need(goal.name, Rank.GOALS, ways, importance * army_weight)
+        return Need(goal.name, Rank.GOALS, ways, importance * _army_weight(state))
     return Need(goal.name, Rank.GOALS, ways, importance)
 
 
 def _next_age(importance: float, state: PolicyState) -> Need | None:
-    age_weight, _ = _age_and_army_weights(state)
-    return age_need(Rank.GOALS, importance * age_weight, state)
+    return age_need(Rank.GOALS, importance * _age_weight(state), state)
 
 
-def _age_and_army_weights(state: PolicyState) -> tuple[float, float]:
-    """How much the next age and the army count: in danger the army goes first."""
-    if state.calm:
-        return (_PEACE_WEIGHT, _PEACE_WEIGHT)
-    return (_AGE_IN_DANGER_WEIGHT, _ARMY_IN_DANGER_WEIGHT)
+def _age_weight(state: PolicyState) -> float:
+    """How much the next age counts: less while more soldiers are urgent."""
+    return _PEACE_WEIGHT if _army_can_wait(state) else _AGE_IN_DANGER_WEIGHT
+
+
+def _army_weight(state: PolicyState) -> float:
+    """How much more soldiers count: most in danger, and least while the next age goes first."""
+    if _age_goes_before_army(state):
+        return _ARMY_ONCE_SAFE_WEIGHT
+    return _PEACE_WEIGHT if state.calm else _ARMY_IN_DANGER_WEIGHT
+
+
+def _army_can_wait(state: PolicyState) -> bool:
+    """Whether nothing makes more soldiers urgent."""
+    return state.calm or _age_goes_before_army(state)
+
+
+def _age_goes_before_army(state: PolicyState) -> bool:
+    """Whether the base holds, so that more soldiers wait until the next age is paid."""
+    return state.base_holds and state.age in AGE_UPS and not state.age_up_paid
 
 
 def _ways_to(goal: PolicyGoal, state: PolicyState, aims: Aims) -> tuple[str, ...]:
@@ -420,7 +435,9 @@ def _growth_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     yield Need("the army in one place", Rank.GROW, (GATHER_ARMY,), _GATHER_WEIGHT, chained=False)
     if army_short_of(state, aims):
         rank, weight = (
-            (Rank.GROW, _PEACE_ARMY_WEIGHT) if state.calm else (Rank.GOALS, _DANGER_ARMY_WEIGHT)
+            (Rank.GROW, _PEACE_ARMY_WEIGHT)
+            if _army_can_wait(state)
+            else (Rank.GOALS, _DANGER_ARMY_WEIGHT)
         )
         yield Need("an army", rank, soldiers(state, aims), weight)
 

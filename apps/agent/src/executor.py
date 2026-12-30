@@ -107,6 +107,7 @@ from .policy.farm_watch import FarmLook, FarmWatch
 from .policy.frontline import GuardPost, edge_towards
 from .policy.home_guard import soldiers_to_keep
 from .policy.losses import VillagerWatch
+from .policy.posture import meets_at_edge
 from .policy.reading import READ_ARMY, READ_UNIQUE_UNIT, elite_upgrade_unread
 from .policy.shelter import Shelter
 from .policy.shut_in import IdleVillager, ShutInWatch, Work
@@ -5699,9 +5700,9 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
     base: the idle ones, and all of an army away that has to come home.
 
     Siege units stay where they are. They are slow, and good against buildings only.
-    Against ships, and against a stronger group outside the base, the soldiers go to the
-    edge of the base only: on 2026-12-29 about 50 walked into a river to reach a ship, and
-    stood there for 10 minutes.
+    Against ships, and against a group outside the base, the soldiers go to the edge of the
+    base only: on 2026-12-29 about 50 walked into a river to reach a ship, and stood there
+    for 10 minutes.
     """
     ledger = current_ledger()
     capture = _preview_capture_fn
@@ -5721,9 +5722,8 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
 
 def _defence_point(intruder: PlayerGroup) -> tuple[int, int]:
     """Where soldiers meet `intruder`: where it is, or at the edge of the base before it."""
-    state = ledger_policy_state()
-    base = state.own_base
-    if base is None or not state.meets_at_edge(base, intruder):
+    base = ledger_policy_state().own_base
+    if base is None or not meets_at_edge(base, intruder):
         return intruder.point
     return edge_towards(base, intruder).point
 

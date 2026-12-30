@@ -60,6 +60,11 @@ still the right one; changing goals without a reason throws away work in progres
 - The army starts in the $army_age. Before that age is paid the agent trains no soldiers and
   builds nothing that trains them, unless the base is attacked: the resources bring the age
   sooner. A goal for soldiers does the same as a goal for the $army_age until then.
+- With $large_raid_guard soldiers at home, and more against a larger attack, the base holds.
+  From then on the agent saves the price of the next age before it buys more soldiers, also
+  while enemies stay near the base. An attack can last half a game, and enemies of a later
+  age win in the end. So keep an `age` goal during an attack, and do not raise a `military`
+  goal again and again: once the age is paid the agent trains more soldiers.
 - An army is sent out only when it has $attack_size soldiers beside the guard of the base,
   whatever shows of the enemy: most of a town stays unseen until soldiers get there. The
   guard is $guard_per_enemy soldiers for each enemy in the game but the one attacked, so the
