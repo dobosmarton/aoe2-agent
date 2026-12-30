@@ -13,7 +13,7 @@ from ..policy.traits import WORKER_HOME
 if TYPE_CHECKING:
     from ..players import MapPlace
     from ..resource_ocr import ResourceReadings
-    from .war import Squad
+    from .war import Neighbour, Squad
     from .world import World
 
 # The minimap's pixels for one map width.
@@ -133,12 +133,20 @@ def _shown_of(raid: Squad, base: MapPlace) -> int:
     return round(pixels * _SHOWN_BETWEEN_BUILDINGS) if hidden else pixels
 
 
+def _shown_of_town(enemy: Neighbour) -> int:
+    """What the minimap shows of a town and the soldiers in it: a part, until somebody was
+    near it."""
+    if enemy.glimpsed is not None:
+        return round(enemy.glimpsed)
+    return round(enemy.size) + _pixels_of(enemy.soldiers)
+
+
 def _enemies(world: World) -> list[PlayerGroup]:
     towns = [
         PlayerGroup(
             color=each.color,
             point=point_at(each.place),
-            area=round(each.size) + _pixels_of(each.soldiers),
+            area=_shown_of_town(each),
             place=each.place,
         )
         for each in world.neighbours

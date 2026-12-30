@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from ..entity_utils import RESOURCE_KINDS
 from ..policy.catalog import POPULATION_LIMIT, RESEARCH
 from ..policy.traits import WORKER_HOME, resources_improved
+from ..worksites import pace_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -85,9 +86,11 @@ class Order:
 class Building:
     kind: str
     number: int
-    # The seconds of work left before it stands, and whether somebody does that work.
+    # The seconds of work for one builder left before it stands, of how many in all, and how
+    # many do that work.
     left: float = 0.0
-    has_builder: bool = False
+    work: float = 0.0
+    builders: int = 0
     life: float = 1.0
     has_repairer: bool = False
     # The ledger's number of the order that placed it.
@@ -100,6 +103,11 @@ class Building:
     def stands(self) -> bool:
         return self.left <= 0
 
+    @property
+    def built(self) -> float:
+        """The share of the work that is done."""
+        return 1.0 if self.stands else 1.0 - self.left / self.work
+
 
 @dataclass(slots=True)
 class OwnTown:
@@ -109,6 +117,8 @@ class OwnTown:
     mines: list[MineState]
     wild_food: float
     idle: int = 0
+    # The idle villagers among them that buildings shut in: no order gets them away.
+    shut_in: int = 0
     farmers: int = 0
     hunters: int = 0
     woodcutters: int = 0
@@ -138,8 +148,13 @@ class OwnTown:
 
     @property
     def villagers(self) -> int:
-        busy = sum(each.has_builder + each.has_repairer for each in self.buildings)
+        busy = sum(each.builders + each.has_repairer for each in self.buildings)
         return self.idle + self.inside + busy + sum(self.workers.values())
+
+    @property
+    def free(self) -> int:
+        """The idle villagers an order gets away."""
+        return self.idle - self.shut_in
 
     @property
     def room(self) -> int:
@@ -190,8 +205,14 @@ class OwnTown:
         """Start a building with one villager on it; None when no villager is left."""
         if not self.call_villager():
             return None
+        building = self.found_unmanned(kind, seconds)
+        building.builders = 1
+        return building
+
+    def found_unmanned(self, kind: str, seconds: float) -> Building:
+        """Start a building nobody works on."""
         building = self.add(kind)
-        building.left, building.has_builder = seconds / _GAME_SPEED, True
+        building.left = building.work = seconds / _GAME_SPEED
         return building
 
     def enqueue(self, subject: str, producer: str, seconds: float) -> bool:
@@ -207,7 +228,7 @@ class OwnTown:
     def send_idle(self, kind: ResourceKind) -> bool:
         """Give one idle villager work at `kind`; False when nobody is idle or no source
         has room."""
-        if self.idle <= 0 or not self._take_place(kind):
+        if self.free <= 0 or not self._take_place(kind):
             return False
         self.idle -= 1
         return True
@@ -223,7 +244,7 @@ class OwnTown:
 
     def call_villager(self) -> bool:
         """Take one villager for other work: an idle one, or one of the largest crowd."""
-        if self.idle > 0:
+        if self.free > 0:
             self.idle -= 1
             return True
         crowds = self._crowds()
@@ -233,15 +254,20 @@ class OwnTown:
         leave()
         return True
 
+    def call_villagers(self, most: int) -> int:
+        """Take up to `most` villagers for other work; how many there were."""
+        called = 0
+        while called < most and self.call_villager():
+            called += 1
+        return called
+
     def lose_villager(self, rng: Random) -> bool:
         """One villager that isn't inside dies, whatever it does."""
         fates: list[tuple[int, Callable[[], None]]] = [
             (count, leave) for _, count, leave in self._crowds()
         ]
         fates.append((self.idle, self._lose_idle))
-        fates.extend(
-            (1, _dropper(each)) for each in self.buildings if each.has_builder or each.has_repairer
-        )
+        fates.extend((each.builders + each.has_repairer, _dropper(each)) for each in self.buildings)
         weights = [weight for weight, _ in fates]
         if not any(weights):
             return False
@@ -254,7 +280,7 @@ class OwnTown:
         for kind in self.workers:
             while self.release(kind):
                 pass
-        self.inside = min(self.idle, places)
+        self.inside = min(self.free, places)
         self.idle -= self.inside
 
     def come_out(self) -> None:
@@ -287,11 +313,10 @@ class OwnTown:
         for each in self.buildings:
             if each.has_repairer:
                 self._repair(each, seconds)
-            if each.stands or not each.has_builder:
+            if each.stands or not each.builders:
                 continue
-            each.left -= seconds
+            each.left -= seconds * pace_of(each.builders)
             if each.stands:
-                each.has_builder = False
                 self._open(each)
                 finished.append(each)
         self.buildings = [each for each in self.buildings if each.kind != _FARM or not each.stands]
@@ -328,8 +353,9 @@ class OwnTown:
             self.idle += 1
 
     def _open(self, building: Building) -> None:
-        """What a finished building changes, and what its builder does next."""
-        self.idle += 1
+        """What a finished building changes, and what its builders do next."""
+        self.idle += building.builders
+        building.builders = 0
         match building.kind:
             case "farm":
                 self.farms += 1
@@ -382,6 +408,7 @@ class OwnTown:
 
     def _lose_idle(self) -> None:
         self.idle -= 1
+        self.shut_in = min(self.shut_in, self.idle)
 
     def _lose_woodcutter(self) -> None:
         self.woodcutters -= 1
@@ -401,10 +428,13 @@ def _leaver(mine: MineState) -> Callable[[], None]:
 
 
 def _dropper(building: Building) -> Callable[[], None]:
-    """The villager at `building` dies: a building under way waits for another one."""
+    """A villager at `building` dies: a building under way can wait for another one."""
 
     def drop() -> None:
-        building.has_builder = building.has_repairer = False
+        if building.builders:
+            building.builders -= 1
+        else:
+            building.has_repairer = False
 
     return drop
 

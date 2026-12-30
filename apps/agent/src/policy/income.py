@@ -1,4 +1,4 @@
-"""The ways to a resource, and how long the villagers need to gather a price."""
+"""The ways to a resource."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..players import MINE_KINDS
-from .allocation import GATHER_RATE, gatherable_kinds, move_source, seeded
+from .allocation import gatherable_kinds, move_source, seeded
 from .candidates import blocked_by, lasting_mine_known, source_known, workers_without_camp
 from .catalog import BY_ID, SCOUT_DARK_AREA, SPECS, TRADE_GOLD_PRICE, TRADE_LOT, Resource
+from .prices import GATHER_RATE
 from .traits import INCOME_BUILDS
 
 if TYPE_CHECKING:
@@ -242,15 +243,6 @@ def trading_places(state: PolicyState) -> tuple[str, ...]:
     )
 
 
-def seconds_to_afford(kind: Resource, price: int, state: PolicyState) -> float:
-    """How long the villagers on `kind` need to gather what is missing of `price`."""
-    missing = price - state.uncommitted(kind)
-    if missing <= 0:
-        return 0.0
-    workers = state.villager_jobs.get(kind, 0)
-    return missing / (workers * GATHER_RATE) if workers else math.inf
-
-
 __all__ = [
     "drop_offs",
     "drop_offs_that_pay_back",
@@ -259,7 +251,6 @@ __all__ = [
     "quick_income_ways",
     "relief_ways",
     "searches",
-    "seconds_to_afford",
     "surplus_trades",
     "trading_places",
     "unused_gold_buys",

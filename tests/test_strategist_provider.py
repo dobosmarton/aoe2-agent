@@ -12,6 +12,8 @@ import time
 
 import pytest
 from gameplay_agent.memory import GameState
+from gameplay_agent.policy.candidates import ATTACK_SIZE
+from gameplay_agent.policy.home_guard import GUARD_PER_ENEMY
 from gameplay_agent.providers import strategist as strat_mod
 from gameplay_agent.providers.strategist import (
     StrategistGoal,
@@ -225,3 +227,12 @@ def test_a_failed_run_is_retried_before_the_period(
 
 def test_the_system_prompt_states_the_catalogs_numbers(provider: StrategistProvider) -> None:
     assert "A castle costs 650 stone." in provider.get_system_prompt()
+
+
+def test_the_system_prompt_states_the_size_of_an_attack(provider: StrategistProvider) -> None:
+    assert f"only when it has {ATTACK_SIZE} soldiers" in provider.get_system_prompt()
+
+
+def test_the_system_prompt_states_the_guard_of_the_base(provider: StrategistProvider) -> None:
+    guard = f"guard is {GUARD_PER_ENEMY} soldiers for each enemy"
+    assert guard in provider.get_system_prompt()

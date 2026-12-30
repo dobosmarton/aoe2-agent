@@ -39,7 +39,7 @@ def test_exact_feudal_cost_and_prerequisites_stay_in_code() -> None:
 
 def test_magyar_scout_discount_is_shared_with_candidate_preflight() -> None:
     base = {
-        "age": "Feudal Age",
+        "age": "Castle Age",
         "population": 10,
         "population_cap": 20,
         "buildings_seen": frozenset({"stable"}),

@@ -1,0 +1,29 @@
+name: few_raiders_stay
+about: >-
+  2026-12-30, the first win against the Moderate AI, minutes 34 to 39: a few enemies stayed near
+  the base, and 66 to 106 soldiers waited there with them. Every attack was held back.
+minutes: 12
+town:
+  age: Castle Age
+  bank: {food: [300, 600], wood: [300, 600], gold: [300, 600], stone: [100, 300]}
+  workers: {food: 34, wood: 24, gold: 14}
+  idle: 0
+  soldiers: {knight: 75}
+  buildings: {town_center: 1, house: 30, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 34
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies:
+  - {color: yellow, distance: [0.38, 0.46], size: [380, 430], soldiers: [15, 20]}
+  - {color: green, distance: [0.6, 0.64], size: [450, 550], soldiers: [30, 40]}
+events:
+  - {minute: 0, scouts: {color: green, count: [3, 5], minutes: [10, 12]}}
+  - {minute: [4, 7], raid: {color: green, soldiers: [22, 28], unit: knight}}
+checks:
+  - {measure: minutes_to_order, of: attack_yellow, at_most: 2}
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 60}

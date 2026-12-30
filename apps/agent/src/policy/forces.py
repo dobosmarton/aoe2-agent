@@ -6,6 +6,7 @@ import math
 from typing import TYPE_CHECKING
 
 from ..players import ENEMY_COLORS
+from .army_start import army_buildings_may_rise
 from .candidates import blocked_by, strong_enough
 from .catalog import BY_ID, POPULATION_LIMIT, UNITS, ActionSpec, age_reached, attack_action
 from .traits import (
@@ -96,11 +97,7 @@ def _siege_share(state: PolicyState) -> float:
 
 def army_short_of(state: PolicyState, aims: Aims) -> bool:
     """Whether the army is smaller than its share: it grows as the villagers do."""
-    if (
-        state.military is None
-        or state.villagers is None
-        or not age_reached(state.age, "Feudal Age")
-    ):
+    if state.military is None or state.villagers is None or not army_buildings_may_rise(state):
         return False
     if state.villagers < _WORKERS_BEFORE_ARMY:
         return False
@@ -109,12 +106,10 @@ def army_short_of(state: PolicyState, aims: Aims) -> bool:
 
 
 def attacks_possible(state: PolicyState) -> tuple[str, ...]:
-    """The enemies the army can take on: the near and weak ones first."""
-    sightings = [
-        enemy
-        for enemy in state.enemies
-        if enemy.color in ENEMY_COLORS and strong_enough(enemy.color, state)
-    ]
+    """The enemies to attack once the army is strong enough: the near and weak ones first."""
+    if not strong_enough(state):
+        return ()
+    sightings = [enemy for enemy in state.enemies if enemy.color in ENEMY_COLORS]
     ranked = sorted(sightings, key=lambda enemy: (enemy.distance or 1.0) + enemy.share_left)
     return tuple(attack_action(enemy.color) for enemy in ranked)
 

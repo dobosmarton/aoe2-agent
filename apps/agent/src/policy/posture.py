@@ -28,6 +28,8 @@ _THREAT_DISTANCE = 0.3
 # Minimap pixels of moving enemies that count: less than one unit's square, as the squares
 # of the own side can cover a part of it.
 _MIN_MOVING_AREA = 8
+# Enemies near the base that cover this many minimap pixels, about 10 units, are a large raid.
+LARGE_RAID_PIXELS = 80
 # A square within this distance of its earlier place, for this long, is a building.
 _SAME_PLACE = 0.012
 _SETTLED_SECONDS = 90.0
@@ -100,6 +102,8 @@ class PostureTracker:
     # that stay in one place.
     raiders: tuple[PlayerGroup, ...] = ()
     buildings: tuple[PlayerGroup, ...] = ()
+    # When a reading last showed a large raid near the base.
+    large_raid_at: float = -math.inf
     # The readings of the last seconds that showed enemies near the base, the newest last.
     _near: tuple[_Near, ...] = ()
     _squares: tuple[_Square, ...] = ()
@@ -134,6 +138,8 @@ class PostureTracker:
         if self.raiders:
             newest = _Near(at, self.raiders, _main_group(base, self.raiders))
             self._near = (*self._near, newest)
+        if _total_area(self.raiders) >= LARGE_RAID_PIXELS:
+            self.large_raid_at = at
         self.buildings = tuple(group for group in enemies if group not in moving)
         harmed = at - self._harmed_at <= _HARM_SECONDS
         shown = _shown_with_harm(near) if harmed else _shown(base, moving)
@@ -220,4 +226,4 @@ def _area_by_color(groups: Sequence[PlayerGroup]) -> Counter[PlayerColor]:
     return areas
 
 
-__all__ = ["ATTACK_DISTANCE", "Posture", "PostureChange", "PostureTracker"]
+__all__ = ["ATTACK_DISTANCE", "LARGE_RAID_PIXELS", "Posture", "PostureChange", "PostureTracker"]

@@ -14,11 +14,11 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .candidates import LARGEST_ATTACK, ActionCandidate, search_due, strong_enough
+from .candidates import ATTACK_SIZE, ActionCandidate, search_due, strong_enough
 from .catalog import ELITE_UNIQUE_UNIT, UNIQUE_UNIT, age_reached
+from .home_guard import soldiers_to_keep
 
 if TYPE_CHECKING:
-    from .army import ArmyReading
     from .state import PolicyState
 
 READ_UNIQUE_UNIT = "read_unique_unit"
@@ -75,12 +75,12 @@ def army_reading_due(state: PolicyState) -> bool:
         return True
     holds = _READING_IN_DANGER_SECONDS if state.base_in_danger else ARMY_READING_SECONDS
     outdated = state.captured_at - army.at >= holds
-    return outdated and not _enough_idle(army, state.military)
+    return outdated and not (army.idle and army.soldiers >= _enough_for_any_order(state))
 
 
-def _enough_idle(army: ArmyReading, military: int) -> bool:
-    """Whether the look found enough idle soldiers for any order."""
-    return army.idle and army.soldiers >= min(military, LARGEST_ATTACK)
+def _enough_for_any_order(state: PolicyState) -> int:
+    """How many idle soldiers no other look has to find more of."""
+    return min(state.military or 0, ATTACK_SIZE + soldiers_to_keep(state))
 
 
 def _has_order_for_army(state: PolicyState) -> bool:
@@ -91,11 +91,10 @@ def _has_order_for_army(state: PolicyState) -> bool:
         return state.intruder is not None
     if state.army_away or (search_due(state) and state.search_places):
         return True
-    return not state.whole_army_free and any(
-        enemy.area > 0
-        and enemy.color not in state.fruitless_targets
-        and strong_enough(enemy.color, state)
-        for enemy in state.enemies
+    if state.whole_army_free or not strong_enough(state):
+        return False
+    return any(
+        enemy.area > 0 and enemy.color not in state.fruitless_targets for enemy in state.enemies
     )
 
 

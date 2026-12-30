@@ -1,0 +1,28 @@
+name: shut_in_villager
+about: >-
+  2026-12-30, the first win against the Moderate AI: an idle villager stood between a mill, a
+  monastery and two houses. It took order after order and went nowhere, and nobody started
+  the buildings among them.
+minutes: 12
+town:
+  age: Castle Age
+  bank: {food: [500, 900], wood: [900, 1400], gold: [300, 600], stone: [700, 900]}
+  workers: {food: 22, wood: 16, gold: 8}
+  idle: 0
+  shut_in: 1
+  soldiers: {knight: 10}
+  buildings: {town_center: 1, house: 12, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 22
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+goals:
+  - {metric: building, target: castle, priority: 9}
+  - {metric: villagers, target: "80", priority: 7}
+checks:
+  - {measure: orders, of: assign_, at_most: 130}
+  - {measure: minutes_to_stand, of: castle, at_most: 4}
+  - {measure: minutes_without_room, at_most: 2}

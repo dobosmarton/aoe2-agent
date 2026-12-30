@@ -17,6 +17,8 @@ from ..goals import Goal
 from ..memory import GameState
 from ..policy.aims import MOST_WORKERS, WORKER_TARGET
 from ..policy.allocation import Allocation
+from ..policy.army_start import ARMY_AGE
+from ..policy.candidates import ATTACK_SIZE
 from ..policy.catalog import (
     BY_ID,
     LARGE_TRAINING_BATCH,
@@ -24,6 +26,7 @@ from ..policy.catalog import (
     TRAINING_BANK_SHARE,
     TRAINING_BATCH_LIMIT,
 )
+from ..policy.home_guard import GUARD_PER_ENEMY, SOLDIERS_AT_ONCE
 from ..resource_ocr import (
     Backend,
     Calibration,
@@ -353,6 +356,10 @@ def _prompt_facts() -> dict[str, str]:
         "training_batch_limit": str(TRAINING_BATCH_LIMIT),
         "large_training_batch": str(LARGE_TRAINING_BATCH),
         "training_bank_share": f"{TRAINING_BANK_SHARE:.0%}",
+        "attack_size": str(ATTACK_SIZE),
+        "guard_per_enemy": str(GUARD_PER_ENEMY),
+        "soldiers_at_once": str(SOLDIERS_AT_ONCE),
+        "army_age": ARMY_AGE,
         "castle_cost": ", ".join(f"{amount} {kind}" for kind, amount in castle.cost),
         "worker_target": str(WORKER_TARGET),
         "most_workers": str(MOST_WORKERS),

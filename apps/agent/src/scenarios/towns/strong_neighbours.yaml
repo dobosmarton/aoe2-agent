@@ -22,5 +22,5 @@ checks:
   - {measure: alive, at_least: 1}
   - {measure: villagers, at_least: 10}
   - {measure: age_minute, of: Castle Age, at_most: 19}
-# It passes in 178 of 200 runs; 20 runs can be 2 or 3 off that by chance.
+# It passes in 188 of 200 runs; 20 runs can be 2 or 3 off that by chance.
 pass_share: 0.7

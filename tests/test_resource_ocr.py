@@ -1062,6 +1062,13 @@ def test_a_villager_role_is_a_villager() -> None:
     assert selection_class("gold_miner") == "villager"
 
 
+@pytest.mark.parametrize("name", ["watch_tower", "guard_tower", "keep"])
+def test_each_kind_of_tower_is_a_tower(name: str) -> None:
+    from gameplay_agent.resource_ocr import selection_class
+
+    assert selection_class(name) == "tower"
+
+
 def test_an_unknown_label_passes_through_unchanged() -> None:
     from gameplay_agent.resource_ocr import selection_class
 

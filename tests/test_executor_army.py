@@ -14,7 +14,7 @@ from gameplay_agent.players import DarkPlace, PlayerGroup, Surroundings
 from gameplay_agent.policy.army import ArmyReading
 from gameplay_agent.policy.posture import PostureTracker
 
-from tests.army_frames import ArmyGame, play
+from tests.army_frames import HeldKeysGame, play
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -25,27 +25,9 @@ _HOME = PlayerGroup("blue", (2800, 1700), 900, (0.8, 0.4))
 _FOE = PlayerGroup("red", (2600, 1700), 200, (0.3, 0.4))
 _RAIDERS = PlayerGroup("cyan", (2790, 1710), 130, (0.75, 0.4))
 _RAM = (700, 1700)
-_FIGHTERS = SelectedArmy(5)
-_WITH_A_RAM = SelectedArmy(5, (_RAM,))
-
-
-class _Game(ArmyGame):
-    """An army game that also takes held keys, and notes which were down at each click."""
-
-    def __init__(self, idle_groups: int) -> None:
-        super().__init__(idle_groups)
-        self.held: list[str] = []
-        self.held_at_click: list[tuple[str, ...]] = []
-
-    def keyDown(self, name: str) -> None:
-        self.held.append(name)
-
-    def keyUp(self, name: str) -> None:
-        self.held.remove(name)
-
-    def click(self, x: int, y: int) -> None:
-        self.held_at_click.append(tuple(self.held))
-        super().click(x, y)
+_FIVE = tuple((740 + 40 * place, 1700) for place in range(5))
+_FIGHTERS = SelectedArmy(_FIVE)
+_WITH_A_RAM = SelectedArmy(_FIVE, (_RAM,))
 
 
 @pytest.fixture
@@ -71,8 +53,8 @@ def _shows(monkeypatch: pytest.MonkeyPatch, *armies: SelectedArmy) -> None:
     monkeypatch.setattr(ex, "read_selected_army", read)
 
 
-def _defend(monkeypatch: pytest.MonkeyPatch, *armies: SelectedArmy) -> tuple[bool, _Game]:
-    game = _Game(idle_groups=1)
+def _defend(monkeypatch: pytest.MonkeyPatch, *armies: SelectedArmy) -> tuple[bool, HeldKeysGame]:
+    game = HeldKeysGame(idle_groups=1)
     play(monkeypatch, game)
     _shows(monkeypatch, *armies)
     return asyncio.run(ex._handle_defend_base({}, "defend")).success, game
@@ -142,7 +124,7 @@ def test_a_ram_is_taken_out_of_the_selection(monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.mark.usefixtures("raided")
 def test_rams_alone_are_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
-    success, game = _defend(monkeypatch, SelectedArmy(0, (_RAM,)))
+    success, game = _defend(monkeypatch, SelectedArmy((), (_RAM,)))
     assert (success, game.clicks) == (False, [])
 
 
@@ -161,7 +143,7 @@ def test_a_click_that_does_not_work_is_not_tried_again(
 def _gather(monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, idle: int) -> int | None:
     """The soldiers bought since the army left, a minute after the idle ones gathered."""
     ledger.army = ArmyReading(idle=True, at=ex._now(), soldiers=idle)
-    play(monkeypatch, _Game(idle_groups=1))
+    play(monkeypatch, HeldKeysGame(idle_groups=1))
     asyncio.run(ex._handle_gather_army({}, "gather"))
     return ledger.travel.bought_since_departure(0, ex._now() + 60.0)
 
@@ -185,9 +167,9 @@ def test_a_few_new_soldiers_that_gather_do_not_bring_the_army_home(
 
 def _search(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, *names: str
-) -> tuple[bool, _Game]:
+) -> tuple[bool, HeldKeysGame]:
     """Search for an enemy with idle units whose names the panel gives one after another."""
-    game = _Game(idle_groups=1)
+    game = HeldKeysGame(idle_groups=1)
     play(monkeypatch, game)
     named = iter(names)
 

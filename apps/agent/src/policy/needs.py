@@ -53,7 +53,7 @@ from .income import (
     trading_places,
 )
 from .plan import WAY_STEP, Need, Option, Plan, Rank, Saving, age_need, resolve
-from .strong_point import missing_strong_point
+from .strong_point import has_strong_point, missing_strong_point
 from .traits import ADD_ROOM, DEFENSIVE_BUILDINGS, INCOME_BUILDS, TRAIN_WORKER, WORKER_HOME
 
 if TYPE_CHECKING:
@@ -211,17 +211,18 @@ def _reinforcements(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     """What the defence asks for besides the soldiers there are: nothing, once they are
     clearly more than the enemies near the base.
 
-    While no building shoots at the enemies, the strongest one comes before more soldiers:
-    on 2026-12-29 the bank held its price for 5 minutes, and each new group of soldiers
-    was lost to the raid.
+    The strong point comes before more soldiers: on 2026-12-29 the bank held its price for
+    5 minutes, and each new group of soldiers was lost to the raid. One that is paid for and
+    waits for builders comes before all others.
     """
     if not state.base_in_danger:
         return ()
+    paid = (FINISH_BUILDING,) if state.unfinished in DEFENSIVE_BUILDINGS else ()
     fighters = defenders(state, aims)
-    if any(state.count_of(building) for building in DEFENSIVE_BUILDINGS):
-        return (*fighters, *_DEFENCES)
+    if has_strong_point(state):
+        return (*paid, *fighters, *_DEFENCES)
     strongest, *others = _DEFENCES
-    return (strongest, *fighters, *others)
+    return (*paid, strongest, *fighters, *others)
 
 
 def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:

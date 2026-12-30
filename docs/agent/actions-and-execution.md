@@ -28,7 +28,7 @@ There are 26 action types.
 | `scout` | none | Sends one idle soldier to the nearest unseen part of the map near the base |
 | `search_enemy` | none | Sends one idle soldier to the largest unseen part of the whole map |
 | `repair` | none | Looks at the building most in need of it, and sends a villager if it is damaged |
-| `finish_building` | none | Looks at a paid building nobody saw finished, and sends a villager to complete it |
+| `finish_building` | none | Looks at a paid building nobody saw finished, and sends the villagers it needs |
 | `aim_siege` | none | Orders a siege unit at the enemy the army was sent to to attack a building there |
 | `shelter_villagers` | none | Rings the town bell, so that the villagers hide inside buildings |
 | `call_villagers_back` | none | Sends the villagers inside buildings back to work |
@@ -80,11 +80,15 @@ A point action becomes frame pixels, or is refused:
 | Click point | A point of the target's box that no other object covers; refused under a HUD panel |
 | Literal x/y | Refused after a camera-moving press in the same batch, since it is stale, and at `(0, 0)`, which is a placeholder |
 
-A villager is clicked at 35% of its box height, on the body above any animal at its feet. When the handler picks the villager itself, it needs confidence 0.65 or higher and prefers one with a clear click point, then one standing still, then the most confident. Standing still matters because a villager walks on between the view and the click. In a game that macOS slowed down, that took about 0.8 s, and 21 of the first 31 clicks at villagers hit grass. Builders at the agent's own unfinished foundations are left alone.
+A villager is clicked at 35% of its box height, on the body above any animal at its feet. When the handler picks the villager itself, it needs confidence 0.65 or higher and prefers one with a clear click point, then one standing still, then the nearest to the place that needs it, then the most confident. Standing still matters because a villager walks on between the view and the click. In a game that macOS slowed down, that took about 0.8 s, and 21 of the first 31 clicks at villagers hit grass. Builders at the agent's own unfinished foundations are left alone. So is a villager the panel calls `builder` after the click: it is on the way to another building.
 
 ## Building placement
 
-The builder is an idle villager (`.`), or a detected villager when none is idle or the key selects nobody. A click on a villager can miss, because the villager walks on, and a view can be older than 1.5 s once it is read. Then the handler takes a new view and clicks another villager, 3 at most, and as many again at the Town Center. `finish_building` and `repair` select their villager in the same way, without the look at the Town Center. The event `villager_click_missed` says what a click selected instead. After the menu and building keys, the handler lists the spots worth trying:
+The builder is an idle villager (`.`), or a detected villager when none is idle or the key selects nobody. A click on a villager can miss, because the villager walks on, and a view can be older than 1.5 s once it is read. Then the handler takes a new view and clicks another villager, 3 at most, and as many again at the Town Center. `finish_building` and `repair` select their villager in the same way, without the look at the Town Center. The event `villager_click_missed` says what a click selected instead.
+
+An idle villager can stand in a gap between buildings. It takes every order, goes nowhere, and is the first one the key selects again. The panel gives it away: it names a villager by its last order. A villager that is idle at the same place, within 2 tiles and 90 s, under the name of the order it just got, didn't get away. After 2 such orders the place counts as shut for 3 minutes (`apps/agent/src/policy/shut_in.py`). Until then the agent presses the key again, 3 times at most, and takes a villager in view when every idle one is shut in. It also leaves that villager out of the number of idle ones, so no order is spent on it. The event is `shut_in_villager_passed`.
+
+ After the menu and building keys, the handler lists the spots worth trying:
 
 | Building | Candidate spots |
 |---|---|
@@ -128,16 +132,18 @@ Ground the game refused is remembered as an offset from the Town Center, and the
 `attack_army` works without moving the camera, and checks the command grid's icons after each step:
 
 1. Refuse if the minimap was last read more than 10 s ago, or shows no group of that colour.
-2. While the army is at home and no enemy is near the base, Shift+`,` selects up to 60 soldiers, also those that have an order. Otherwise, and for the soldiers that are left, Ctrl+`,` selects up to 60 idle ones. The Patrol icon proves that some are selected.
+2. While the army is at home and no enemy is near the base, or only [a few](decision-loops.md#needs-and-the-ways-to-serve-them), Shift+`,` selects up to 60 soldiers, also those that have an order. Otherwise, and for the soldiers that are left, Ctrl+`,` selects up to 60 idle ones. The Patrol icon proves that some are selected.
 3. `R` arms attack-move. The cancel icon proves that it waits for a target.
 4. A click on the minimap gives the order. The Stop icon proves it. If it does not appear, the handler clicks cancel, never Escape.
-5. Repeat while soldiers are idle, up to 4 selections. Without the first selection of the whole army nobody goes: in one game about 50 of 77 soldiers stood in a river, never counted as idle, and the 19 others went alone.
+5. Repeat while more soldiers are idle than the guard needs, up to 4 selections. Without the first selection of the whole army nobody goes: in one game about 50 of 77 soldiers stood in a river, never counted as idle, and the 19 others went alone.
 
 The ledger records the attack as `confirmed` when the order is given; it does not track the outcome of the fight. Later minimap readings show how much of the enemy is left.
 
 `defend_base` and `gather_army` give their orders the same way, to another point. Against ships, and against a stronger group outside the base, `defend_base` sends the soldiers to the edge of the base on the way to them: most soldiers can't reach a ship, and those that walk into the water stay there. `scout` and `search_enemy` select one soldier with `,` alone, which moves the camera to it, so they end with `h`. They look at up to 4 idle soldiers for one that is no siege unit.
 
 **An army that is away.** An attack order notes that the army left, and how many soldiers the selections held. Only those it left behind and those bought after that count as the guard of the base. When the base needs the army, `defend_base` selects all soldiers with Shift+`,`, also those that fight, and falls back to the idle ones. The army counts as home again 60 s after such an order, or after a `gather_army` order for an army that rests away.
+
+**The guard stays at home.** Before an attack the agent takes the [guard of the base](decision-loops.md#needs-and-the-ways-to-serve-them) out of the selection: a Ctrl+click on a picture in the selection panel removes that one unit. It clicks the last pictures first, because the ones after a removed picture move up, and reads the panel again. If the number is wrong, the click is not tried again in that game and all soldiers go. Players describe this click, but no game of the agent has proven it yet. Events: `guard_stays`, `unit_click_failed`.
 
 **Siege units stay out of the defence.** `army_panel.py` reads the pictures in the selection panel and knows 5 siege units by their picture. A Ctrl+Shift+click on such a picture takes all units of that kind out of the selection. If the click does not work, it is not tried again in that game.
 
@@ -154,13 +160,15 @@ Two actions only read the game. The [act loop](decision-loops.md#readings-the-ag
 
 `aim_siege` serves units that an attack-move leaves packed, such as trebuchets. From 75 s to 360 s after an attack order, and while that enemy's town shows on the minimap, it moves the view to that enemy, selects such a unit and right-clicks a building there. Until one of these orders works, only 2 such units are trained. The event is `siege_aimed`.
 
-`finish_building` looks at the base, clicks the place of the building, and reads its name and life from the panel. The place is known from the Town Center it was built at. Each press of `h` shows another Town Center, so with several of them the agent looks at each one until the panel names the building. With 97% or more the building counts as finished. Otherwise a villager in view gets a right-click on the place. The event is `building_resumed`.
+`finish_building` brings the place of the building into view, clicks it, and reads its name and life from the panel. A building that was placed in a view from the minimap, as each castle, tower, camp and Town Center is, gets that same view back with the same click. For the others the place is known from the Town Center they were built at. Each press of `h` shows another Town Center, so with several of them the agent looks at each one until the panel names the building.
+
+With 97% or more the building counts as finished. Otherwise villagers get a right-click on the place, the nearest ones first, or ones from the Town Center when none is in view. The event is `building_resumed`, once for each villager. If fewer go than planned, `crew_incomplete` gives the reason. How many go depends on the work that is left (`crew_for` in `apps/agent/src/worksites.py`): one for each 40 s of it, 5 at most, and never more than a fifth of the villagers. With enough villagers, a castle gets 5 builders, a Town Center 3 and a tower 2. They don't wait for a look: the others follow as soon as the building is paid. By the rule of the game, *n* builders need 3 / (*n* + 2) of the time of one.
 
 What live games have shown so far:
 
 - **Looks at buildings work.** The agent reads the life of its buildings in most tries.
 - **A repair was ordered once**, for a barracks at 12% of its life. No game has shown yet that the life then rises.
-- **`finish_building` is weak.** It found a finished building in 4 of 13 tries. In 6 of the other 9 the click selected a tree or the Town Center, and no unfinished building got its villager yet.
+- **`finish_building` was weak.** In the game won on 2026-12-30 it found unfinished buildings, but 2 of its orders took a villager on the way to another building, and it never saw the castle or the towers. The view from the minimap, the check of the name and the crews came after that game, and no live game has proved them yet.
 - **`aim_siege` never worked.** Every order so far failed before the right-click, mostly because the army had no enemy to go to.
 
 ### Keys and live games

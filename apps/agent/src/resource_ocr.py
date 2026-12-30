@@ -1290,6 +1290,8 @@ _JOB_BY_ROLE: Mapping[str, ResourceKind] = MappingProxyType(
 )
 # A builder, a repairer or an idle "villager" gathers none.
 _VILLAGER_ROLES = frozenset({"villager", "builder", "repairer", *_JOB_BY_ROLE})
+# What the game calls a tower, by its upgrades.
+_TOWER_NAMES = frozenset({"watch_tower", "guard_tower", "keep"})
 # Names the agent checks a selection against. A misread one is matched to the
 # closest of these (live, "Mill" was read as "mil" and Horse Collar failed 7 times),
 # and one that matches none is read again with full OCR. The trained units are here
@@ -1299,6 +1301,7 @@ _KNOWN_SELECTIONS = tuple(
     sorted(
         (
             _VILLAGER_ROLES
+            | _TOWER_NAMES
             | {spec.subject for spec in SPECS if spec.kind in {"build", "train"}}
             | {"town_center"}
         )
@@ -1328,8 +1331,11 @@ def selection_class(label: str) -> str | None:
 
 
 def role_as_class(name: str | None) -> str | None:
-    """A name `selection_name` gave, every villager role as "villager"."""
-    return "villager" if name in _VILLAGER_ROLES else name
+    """A name `selection_name` gave, every villager role as "villager" and every kind of
+    tower as "tower"."""
+    if name in _VILLAGER_ROLES:
+        return "villager"
+    return "tower" if name in _TOWER_NAMES else name
 
 
 def villager_job(name: str | None) -> ResourceKind | None:

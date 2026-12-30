@@ -1283,6 +1283,13 @@ def age_reached(age: str, target: Age) -> bool:
     return age in AGE_ORDER and AGE_ORDER.index(age) >= AGE_ORDER.index(target)
 
 
+def next_age(age: str) -> str:
+    """The age after `age`; the last one, and one not read, stay as they are."""
+    if age not in AGE_ORDER[:-1]:
+        return age
+    return AGE_ORDER[AGE_ORDER.index(age) + 1]
+
+
 DARK_BUILDINGS = frozenset({"mill", "lumber_camp", "mining_camp", "barracks"})
 FEUDAL_BUILDINGS = frozenset({"archery_range", "stable", "blacksmith", "market"})
 CASTLE_BUILDINGS = frozenset({"siege_workshop", "monastery", "university", "castle"})

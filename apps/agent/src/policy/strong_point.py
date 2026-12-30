@@ -1,4 +1,4 @@
-"""The building that lets the base defend itself, while there is none.
+"""The building that lets the base defend itself: the strongest of those that shoot.
 
 Both the needs and the shares of the villagers ask for it: a price nobody gathers for is
 never saved. On 2026-12-29 one villager on stone took 4 minutes for what a castle lacked.
@@ -15,16 +15,25 @@ if TYPE_CHECKING:
     from .state import PolicyState
 
 
+_STRONG_POINT = DEFENSIVE_BUILDINGS[0]
+
+
+def has_strong_point(state: PolicyState) -> bool:
+    """Whether it stands. A weaker one doesn't stand in for it: on 2026-12-30 nobody
+    gathered for a castle beside 2 towers, and it was paid in the middle of the last raid."""
+    return state.count_of(_STRONG_POINT) > 0
+
+
 def missing_strong_point(state: PolicyState) -> ActionSpec | None:
-    """The strongest building that shoots, once the age allows it and while none shoots.
+    """What to build for it, once the age allows it and while it doesn't stand.
 
     It doesn't wait for an alarm: gathering for it and building it take minutes, and on
     2026-12-29 two bases were lost to a raid within one.
     """
-    if any(state.count_of(building) for building in DEFENSIVE_BUILDINGS):
+    if has_strong_point(state):
         return None
-    strongest = BY_ID[f"build_{DEFENSIVE_BUILDINGS[0]}"]
-    return strongest if age_reached(state.age, strongest.age) else None
+    build = BY_ID[f"build_{_STRONG_POINT}"]
+    return build if age_reached(state.age, build.age) else None
 
 
-__all__ = ["missing_strong_point"]
+__all__ = ["has_strong_point", "missing_strong_point"]

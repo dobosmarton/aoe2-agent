@@ -385,6 +385,16 @@ def test_the_warning_says_nothing_while_the_army_attacks(
     assert _posture_after(ledger, clock) == "peace"
 
 
+@pytest.mark.parametrize(("seconds_ago", "posture"), [(60, "peace"), (400, "attack")])
+def test_the_warning_says_nothing_while_a_scout_is_out(
+    ledger: ex.ActionLedger, clock: list[float], seconds_ago: int, posture: str
+) -> None:
+    """On 2026-12-30 soldiers left for a far town, as scouts were hit there."""
+    ledger.base_watch.scouts.note_sent((0.1, 0.6), clock[0] - seconds_ago)
+    ledger.note_attack_message(clock[0])
+    assert _posture_after(ledger, clock) == posture
+
+
 # ---------------------------------------------------------------------------
 # A look at a mine
 # ---------------------------------------------------------------------------

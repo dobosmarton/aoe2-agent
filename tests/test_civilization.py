@@ -142,7 +142,8 @@ def test_an_unknown_civilization_is_refused() -> None:
 @pytest.mark.parametrize(("name", "offered"), [("Aztecs", False), ("Magyars", True)])
 def test_a_stable_is_offered_to_a_civilization_that_has_one(name: str, offered: bool) -> None:
     state = PolicyState(
-        age="Feudal Age",
+        age="Castle Age",
+        age_known=True,
         population=20,
         population_cap=30,
         idle_present=True,

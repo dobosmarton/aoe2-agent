@@ -37,6 +37,11 @@ class ScoutBook:
 
     _sent: dict[MapPlace, float] = field(default_factory=dict)
 
+    @property
+    def last_sent_at(self) -> float:
+        """When the last scout left; long ago while none did."""
+        return max(self._sent.values(), default=-math.inf)
+
     def note_sent(self, place: MapPlace, at: float) -> None:
         self._sent[place] = at
 

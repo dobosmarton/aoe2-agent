@@ -1,6 +1,6 @@
-# Feudal Age — 85% Economy, 15% Military
+# Feudal Age — 100% Economy
 
-The economy still comes first. Reach the Castle Age: without it there are no knights, no siege and no castle.
+Reach the Castle Age as fast as possible: without it there are no knights, no siege and no castle. The army starts there.
 
 ## Check first, in this order
 
@@ -35,7 +35,7 @@ Gold is what usually holds the Castle Age back.
 
 ## Military
 
-Build one barracks first (`build` `menu="w"` `building_key="q"`, 175 wood). The archery range (`building_key="w"`) and the stable (`building_key="e"`) need it, and both are in the `menu="w"` menu.
+Build no barracks and train no soldiers before the Castle Age is paid, unless three or more enemy soldiers are in the base. Then build one barracks (`build` `menu="w"` `building_key="q"`, 175 wood). The archery range (`building_key="w"`) and the stable (`building_key="e"`) need it, and both are in the `menu="w"` menu.
 
 Train against what you see:
 - Cavalry: `spearman`. This is also the safe choice when you are unsure.

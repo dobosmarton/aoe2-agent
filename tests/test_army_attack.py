@@ -14,7 +14,7 @@ from gameplay_agent.army_panel import SelectedArmy
 from gameplay_agent.command_grid import icon_point
 from gameplay_agent.minimap import read_minimap
 from gameplay_agent.models import AttackArmyAction, validate_action
-from gameplay_agent.players import ENEMY_COLORS, OWN_COLOR, AttackOrder, PlayerGroup
+from gameplay_agent.players import OWN_COLOR, AttackOrder, PlayerGroup
 from gameplay_agent.policy.army import ArmyReading
 from gameplay_agent.policy.candidates import candidate_by_id, feasible_candidates
 from gameplay_agent.policy.catalog import BY_ID
@@ -38,10 +38,19 @@ def _red() -> PlayerGroup:
     return next(group for group in _probe_groups() if group.color == "red")
 
 
+def _only_red() -> tuple[PlayerGroup, ...]:
+    """The probe's minimap without the other enemies."""
+    return tuple(group for group in _probe_groups() if group.color in (OWN_COLOR, "red"))
+
+
 def _army_state(**changes: object) -> PolicyState:
     """100 people, 40 of them villagers, with the probe's minimap."""
     state = PolicyState(
-        population=100, population_cap=200, villagers=40, minimap_groups=_probe_groups()
+        age="Castle Age",
+        population=100,
+        population_cap=200,
+        villagers=40,
+        minimap_groups=_probe_groups(),
     )
     return replace(state, **changes)
 
@@ -51,14 +60,32 @@ def _army_state(**changes: object) -> PolicyState:
 # ---------------------------------------------------------------------------
 
 
-def test_every_enemy_on_the_minimap_can_be_attacked() -> None:
+def test_the_nearest_enemies_on_the_minimap_can_be_attacked() -> None:
     offered = {candidate.id for candidate in feasible_candidates(_army_state())}
-    assert offered & _ATTACKS == {f"attack_{color}" for color in ENEMY_COLORS}
+    assert offered & _ATTACKS == {"attack_yellow", "attack_cyan"}
 
 
 def test_nothing_is_attacked_without_soldiers() -> None:
     offered = {candidate.id for candidate in feasible_candidates(_army_state(villagers=100))}
     assert not offered & _ATTACKS
+
+
+@pytest.mark.parametrize(("soldiers", "goes"), [(39, False), (40, True)])
+def test_a_town_that_hardly_shows_needs_a_whole_army(soldiers: int, goes: bool) -> None:
+    """On 2026-12-30 23 soldiers went to a town of which 21 pixels showed. It had over 500."""
+    base = next(group for group in _probe_groups() if group.color == OWN_COLOR)
+    state = _army_state(
+        population=40 + soldiers,
+        players_out=frozenset({"yellow"}),
+        minimap_groups=(base, replace(_red(), area=21)),
+    )
+    assert (candidate_by_id("attack_red", state) is not None) is goes
+
+
+@pytest.mark.parametrize(("soldiers", "goes"), [(57, False), (58, True)])
+def test_the_guard_of_the_base_is_not_part_of_the_army(soldiers: int, goes: bool) -> None:
+    state = _army_state(population=40 + soldiers)
+    assert (candidate_by_id("attack_yellow", state) is not None) is goes
 
 
 def test_nothing_is_attacked_while_the_army_is_unread() -> None:
@@ -77,9 +104,9 @@ def test_a_held_attack_is_not_offered() -> None:
 
 
 def test_the_candidate_orders_the_army_against_its_colour() -> None:
-    candidate = candidate_by_id("attack_red", _army_state())
+    candidate = candidate_by_id("attack_cyan", _army_state())
     assert candidate is not None
-    assert candidate.render() == [{"type": "attack_army", "color": "red", "intent": "attack_red"}]
+    assert candidate.render() == [{"type": "attack_army", "color": "cyan", "intent": "attack_cyan"}]
 
 
 def test_the_candidate_says_how_far_the_enemy_is() -> None:
@@ -125,11 +152,12 @@ def test_no_distance_is_given_without_the_own_base() -> None:
 
 @pytest.fixture
 def ledger(ledger: ex.ActionLedger) -> ex.ActionLedger:
-    """100 people, 40 of them villagers, and the probe's minimap just read."""
+    """100 people, 40 of them villagers, and a minimap with red just read."""
+    ex.observe_age("Castle Age")
     ledger.population = (100, 200)
     ledger.population_known = True
     ledger.villagers = 40
-    ledger.observe_minimap(_probe_groups(), ex._now())
+    ledger.observe_minimap(_only_red(), ex._now())
     return ledger
 
 
@@ -139,12 +167,11 @@ def army_away(ledger: ex.ActionLedger) -> None:
     ledger.last_attack = AttackOrder("red", ex._now(), _red().area)
 
 
-@pytest.fixture
-def near_enemies(ledger: ex.ActionLedger) -> None:
-    """A few raiders near the base, and more soldiers there than they can fight."""
+def _see_raiders(ledger: ex.ActionLedger, area: int) -> None:
+    """Raiders in the base, fewer than the soldiers there."""
     base = ex.ledger_policy_state(ledger).own_base
     assert base is not None
-    raiders = PlayerGroup("cyan", base.point, 20, base.place)
+    raiders = PlayerGroup("cyan", base.point, area, base.place)
     ledger.base_watch.posture.observe(base.place, (raiders,), ex._now())
 
 
@@ -186,19 +213,23 @@ def test_only_idle_soldiers_follow_an_army_that_is_away(monkeypatch: pytest.Monk
     assert game.keys == ["ctrl+,", "r", "ctrl+,", "r", "ctrl+,"]
 
 
-@pytest.mark.usefixtures("near_enemies")
-def test_only_idle_soldiers_go_while_enemies_are_near_the_base(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("area", "first_key"), [(20, "shift+,"), (80, "ctrl+,")], ids=["one raider", "a large raid"]
+)
+def test_only_a_large_raid_keeps_the_soldiers_with_an_order_at_home(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, area: int, first_key: str
 ) -> None:
+    _see_raiders(ledger, area)
     game = ArmyGame(idle_groups=1)
     _attack(monkeypatch, game)
-    assert "shift+," not in game.keys
+    assert game.keys[0] == first_key
 
 
 def test_the_soldiers_an_attack_leaves_behind_are_at_home(
     monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
 ) -> None:
-    monkeypatch.setattr(ex, "read_selected_army", lambda _frame: SelectedArmy(fighters=45))
+    ledger.unit_clicks_fail = True
+    monkeypatch.setattr(ex, "read_selected_army", lambda _frame: SelectedArmy(((0, 0),) * 45))
     _attack(monkeypatch, ArmyGame(idle_groups=1))
     assert ex.ledger_policy_state(ledger).soldiers_at_home == 15
 
@@ -261,14 +292,16 @@ def test_no_attack_is_offered_while_an_army_away_has_no_idle_soldier() -> None:
 
 @pytest.mark.parametrize(
     ("idle", "last_target", "goes"),
-    [(19, "yellow", False), (40, "yellow", True), (4, "red", False), (5, "red", True)],
+    [(45, "yellow", False), (46, "yellow", True), (10, "red", False), (11, "red", True)],
     ids=["too few", "enough", "too few to join the army", "enough to join it"],
 )
 def test_the_idle_soldiers_alone_must_be_enough(
     idle: int, last_target: EnemyColor, goes: bool
 ) -> None:
-    """On 2026-12-29 19 of 77 soldiers went alone, as the whole army was counted."""
+    """On 2026-12-29 19 of 77 soldiers went alone, as the whole army was counted. 6 of the
+    idle ones stay as a guard."""
     away = _army_state(
+        minimap_groups=_only_red(),
         soldiers_since_departure=0,
         army=ArmyReading(idle=True, at=0.0, soldiers=idle),
         last_attack=AttackOrder(last_target, 0.0, 100),
@@ -277,9 +310,39 @@ def test_the_idle_soldiers_alone_must_be_enough(
     assert (candidate_by_id("attack_red", away) is not None) is goes
 
 
+_RAIDER = PlayerGroup("cyan", (0, 0), 20, (0.5, 0.5))
+
+
+@pytest.mark.parametrize(
+    ("changes", "free"),
+    [
+        ({}, True),
+        ({"seconds_since_large_raid": 30.0}, False),
+        ({"villagers_dying": True}, False),
+        ({"villagers": 97}, False),
+        ({"soldiers_since_departure": 0}, False),
+        ({"intruder": None, "seconds_since_large_raid": 30.0}, True),
+    ],
+    ids=[
+        "a few enemies near",
+        "between two waves",
+        "villagers die",
+        "more enemies than soldiers",
+        "it is away",
+        "nobody near",
+    ],
+)
+def test_a_few_enemies_near_the_base_do_not_hold_the_army(
+    changes: dict[str, object], free: bool
+) -> None:
+    """On 2026-12-30 they held 66 to 106 soldiers at home for 5 minutes."""
+    near = {"posture": "attack", "intruder": _RAIDER, "intruders_area": 20}
+    assert _army_state(**{**near, **changes}).whole_army_free is free
+
+
 def test_the_whole_army_goes_from_home_whatever_the_last_look_found() -> None:
     few = _army_state(army=ArmyReading(idle=True, at=0.0, soldiers=2))
-    assert candidate_by_id("attack_red", few) is not None
+    assert candidate_by_id("attack_yellow", few) is not None
 
 
 @pytest.mark.usefixtures("ledger")

@@ -1,0 +1,29 @@
+name: tower_before_the_castle
+about: >-
+  2026-12-30, second game that day: a tower stood, so nobody missed a castle. 3 villagers
+  worked on stone, 2 more towers took 250 of it, and the castle was paid 3 minutes late, in
+  the middle of the attack that ended the game.
+minutes: 12
+town:
+  age: Castle Age
+  bank: {food: [100, 200], wood: [100, 220], gold: [450, 600], stone: [220, 380]}
+  workers: {food: 23, wood: 14, gold: 7, stone: 3}
+  idle: 0
+  soldiers: {militia: 20}
+  buildings: {town_center: 1, house: 18, mill: 2, lumber_camp: 2, mining_camp: 2, barracks: 1,
+              stable: 1, blacksmith: 1, archery_range: 1, tower: 1}
+  farms: 26
+  wild_food: 0
+  researched: [feudal_age, castle_age]
+mines:
+  - {kind: gold, camp: true}
+  - {kind: stone, camp: true, distance: [0.08, 0.12]}
+  - {kind: stone, distance: [0.12, 0.2]}
+enemies:
+  - {color: yellow, distance: [0.38, 0.46], size: [380, 430], soldiers: [25, 35]}
+events:
+  - {minute: 0, raid: {color: yellow, soldiers: [4, 6], keeps_to: [0.12, 0.16]}}
+  - {minute: [6, 7], raid: {color: yellow, soldiers: [24, 28], unit: knight}}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: minutes_to_order, of: build_castle, at_most: 6}

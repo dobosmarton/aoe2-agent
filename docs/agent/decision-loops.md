@@ -77,19 +77,19 @@ The filter judges what the game allows. `blocked_by` in `policy/candidates.py` a
 | Kind | Eligible only when |
 |---|---|
 | Any but `wait` | Not pending or held back; offered by the player's civilization; age reached; required buildings confirmed; the stock minus reservations covers the price. An unread stock counts as not enough; an unread age blocks research and anything past the Dark Age |
-| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one is [free](actions-and-execution.md#gather-orders). Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A tower needs an attacked side of the base without a castle or tower |
+| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one is [free](actions-and-execution.md#gather-orders). Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs the Feudal Age, a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A building that trains soldiers needs a paid Castle Age, or an attack on the base. A tower needs an attacked side of the base without a castle or tower |
 | Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age; a castle alone is enough for the Imperial Age |
-| Train | Population read and below the cap, pending units included. At most 2 villagers pending for each Town Center, or 5 when no age advance has to wait behind them or many villagers were lost. No villager while 5 or more are idle. A siege unit is an option only while an enemy's town shows |
+| Train | Population read and below the cap, pending units included. At most 2 villagers pending for each Town Center, or 5 when no age advance has to wait behind them or many villagers were lost. No villager while 5 or more are idle. A soldier needs the Castle Age, or an attack on the base. A siege unit is an option only while an enemy's town shows |
 | Assign | An idle villager; no gather order pending; the resource in view, a free farm for food, or a safe mine with a camp; no gold or stone in the Dark Age |
 | Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; a villager and its resource in view, and a source of the target known |
-| Attack | Soldiers exist, and are at least 20 plus 1 for each 15 pixels the target covers (40 at most), plus the soldiers the base needs while enemies move near it; a full population always attacks. The army is at home with no enemy near the base, and then all of it goes. Otherwise only the idle soldiers go, and they must be enough alone, or at least 5 where the army already fights that enemy. That colour's town shows on the minimap: a large group that is no raid on the base, or a small building, and no other enemy was attacked in the last 4 minutes and still stands. An enemy that 2 attacks in a row left as it was gets a rest of 5 minutes, and up to 20 |
+| Attack | The Castle Age or later; at least 40 soldiers besides the [guard of the base](#needs-and-the-ways-to-serve-them), whatever shows of the target. A full population always attacks. The target is the enemy attacked last while its town still shows, or else the nearest one, or one at most 0.1 map widths further away. That colour's town shows on the minimap: a large group that is no raid on the base, or a small building. The army is at home with no enemy near the base, and then all of it goes but the guard. Otherwise only the idle soldiers go, and they must be enough alone, or at least 5 where the army already fights that enemy. An enemy that 2 attacks in a row left as it was gets a rest of 5 minutes, and up to 20 |
 | Defend | An enemy moves near the base; soldiers exist and are not known to be busy. A large army goes at most once every 90 s. An army that is away and has to come home is called whatever it does, at most once every 30 s |
 | Repair | The base is not in danger; a building with a "go to" key was last seen below 90% of its life, or was not looked at since the last danger |
 | Finish | The base is not in danger; a paid building should stand by now and nobody saw it finished |
 | Aim siege | The base is not in danger; a unit that needs a target was bought; the last attack order is 75 to 360 s old, and that enemy's town shows |
 | Gather | No attack on the base; at least 5 soldiers bought since the idle ones last got an order, or an army away of which at least half is idle; the base and an enemy on the minimap |
-| Scout | No attack on the base; at least 2 soldiers; an unseen part of the map within 0.35 map widths of the base, with no enemy beside it; no scout sent in the last 60 s; not every soldier busy |
-| Search | As a scout, but anywhere on the map and at least 0.2 map widths from the last places; at least 10 soldiers; an enemy in the game whose town does not show; at most 3 searches in 120 s |
+| Scout | The Castle Age or later; no attack on the base; at least 2 soldiers; an unseen part of the map within 0.35 map widths of the base, with no enemy beside it; no scout sent in the last 60 s; not every soldier busy |
+| Search | As a scout, but anywhere on the map and at least 0.2 map widths from the last places; an army strong enough for an attack; an enemy in the game whose town does not show, and none in view that can be attacked; at most 3 searches in 120 s |
 | Trade | A market stands; the stock minus reservations and savings covers one lot |
 | `tactical_handoff` | An own military unit is in view. Only the older decider offers it |
 
@@ -132,12 +132,20 @@ So one rule covers a building that never stood, a building that was lost and a m
 
 1. Workers go to a known mine that has a camp.
 2. A camp goes up at the nearest safe free mine. Mines within 0.35 map widths of the base come first, and mines further away once the near ones end. A far mine needs more room from enemies. A mine that is nearly used up does not count as one with a camp, so the next camp stands before the mine ends.
-3. When no known mine lasts, one soldier looks at the nearest unseen part of the map. This search also starts without a shortage.
+3. When no known mine lasts, one soldier looks at the nearest unseen part of the map, from the Castle Age on. This search also starts without a shortage.
 4. The market sells food and wood, when no villager can be sent to a mine: none is known and safe, or the ways to it failed 3 times. The last part of a large price is bought there first: up to a quarter of it, or up to half of it with gold that nothing else needs. Gold itself is never bought that way, because a new mine goes before a sale. Stone is bought with gold, so without gold a sale comes first. The market itself goes up while the last mine still gives.
 
 A goal that has a way without gold never asks for gold: while there were soldiers to train for food alone, the bank stayed at 3 gold beside 12,000 wood. So a resource has a need of its own, in class 2, when the bank has less than 300 of it and fewer than a quarter of its villagers gather it. The ways are the same: villagers, a new camp, a search, and then a trade of a stock above 1,000 that nothing is saved from. All orders to send a villager go to the same mines, so when one of them keeps failing, the others don't count as a way either.
 
-**The army.** New soldiers gather at a meeting point beside the base, on the side of the nearest enemy, until the army is strong enough for an attack. The base is in danger when the posture is `attack` and the soldiers at home are not clearly more than the enemies there, or villagers die all the same. An army that left for an attack is not at home: in one game 90 soldiers at an enemy's town counted as the guard, and nobody was trained for 5 minutes while half of the villagers died. A clearly larger guard sends soldiers to the enemies, and the attacks and the economy go on.
+**The start of the army.** The army starts in the Castle Age (`policy/army_start.py`). Until that age is paid the agent trains no soldiers and builds no barracks, stable or archery range, and a goal for soldiers pushes the next age instead. In the second game of 2026-12-30 about 3,000 food went into soldiers of the Feudal Age, and the Castle Age came at minute 20. In the four full games against the Moderate AI no large raid came before that minute. An attack on the base, or a group of 80 or more pixels near it, starts the army in any age; a scout that looks around does not. For the same reason no mining camp goes up in the Dark Age, when nobody gathers gold or stone.
+
+**The guard of the base.** Every enemy that is still in the game can attack while the army is away, so some soldiers stay (`policy/home_guard.py`): 6 for each enemy but the one that is attacked, which is 18 with 4 enemies, 12 with 3 and 6 with 2. The last enemy gets the whole army. Until one is out, at least one enemy counts as unseen. Nobody stays where a castle stands and the bank and the houses have enough for 10 soldiers at once, because those answer a raid. While enemies move near the base, the guard is at least what they ask for.
+
+**A few enemies near the base.** They don't hold the army. All of it can leave, also the soldiers that chase them, while the soldiers at home are clearly more than those enemies, no villagers die, and no large raid (80 pixels) was near for 90 s (`whole_army_free` in `policy/state.py`). In the game won on 2026-12-30 a few of them held 66 to 106 soldiers at home from minute 34 to 39, because the rule asked for a base without any enemy near it. A large raid comes in waves, which followed each other within 33 to 87 s that day, so a quiet moment between two of them frees nobody.
+
+**Which enemy goes first.** The army finishes the enemy it attacked last, and then goes to the nearest one (`policy/targets.py`). One of which less than 80 pixels show can be a few soldiers on their way, so it goes after those whose town shows. A goal of the strategist for an enemy further away waits. In the same game all 4 attacks went to the furthest enemy, and the nearest one, never attacked, won.
+
+**The army.** The minimap hides most of a town until soldiers get there. In the second game of 2026-12-30 a far town showed 21 pixels, 23 soldiers went, and more than 500 pixels stood there. So the size of an attack doesn't follow what shows. New soldiers gather at a meeting point beside the base, on the side of the nearest enemy, until the army is strong enough for an attack. The base is in danger when the posture is `attack` and the soldiers at home are not clearly more than the enemies there, or villagers die all the same. An army that left for an attack is not at home: in one game 90 soldiers at an enemy's town counted as the guard, and nobody was trained for 5 minutes while half of the villagers died. A clearly larger guard sends soldiers to the enemies, and the attacks and the economy go on.
 
 One unit alone covers about 20 minimap pixels, and units that stand together cover each other: 10 of them show about 80 pixels. From the pixels the agent estimates the number of units. The base needs 2 soldiers, and 3 more for each 2 units: 4 against one scout, about 17 against 10 units. In the game lost on 2026-12-30 the least was 15, so one or two scouts that harmed nobody kept the base in danger for 6 minutes, and the next age waited. Villagers that die are a danger with any guard.
 
@@ -147,11 +155,11 @@ An army that is away comes home for a large raid (80 or more pixels), or for a s
 
 Most soldiers serve every purpose. Siege units are only for an enemy's town: they are not trained without one, and they are not sent to defend. Units with a range come first against ships, and soldiers of any kind meet other enemies first.
 
-**Hidden enemies.** An enemy whose town the minimap does not show cannot be attacked. With 10 soldiers, single soldiers go to the largest unseen parts of the map until a town shows. When every known enemy is out and the game goes on, another one must hide.
+**Hidden enemies.** An enemy whose town the minimap does not show cannot be attacked. Once no enemy in view is left to attack and the army is strong enough for an attack, single soldiers go to the largest unseen parts of the map until a town shows. Earlier scouts do harm: in the second game of 2026-12-30 8 of them left in the Feudal Age, and what they found drew the army away. When every known enemy is out and the game goes on, another one must hide.
 
 **The town bell** is the very last way (`policy/shelter.py`). It stops the whole economy, and villagers that find no place inside stand idle beside the building, in the middle of the attack. So it rings only when all of this is true: enemies are in the base and 2 or more villagers died within 60 s; fewer than 5 soldiers are left anywhere; no soldier, tower or castle can be bought; every villager finds a place inside (15 in a Town Center, 20 in a castle, 5 in a tower); and it did not ring in the last 10 minutes. The villagers go back to work when the attack is over, or after 90 s at the latest. That order is given twice, from each Town Center. Events: `town_bell_rung`, `villagers_called_back`.
 
-**Guards.** The agent counts from which side enemies come to the base. An attacked side without a castle or a tower gets one, the castle if the bank pays for it. If the building is lost, the side is open again. While no castle and no tower stands and the base is in danger, a castle goes before more soldiers if the bank pays for it. In the game lost on 2026-12-29 its price lay in the bank for 5 minutes, and each new group of soldiers died in the raid.
+**Guards.** The agent counts from which side enemies come to the base. An attacked side without a castle or a tower gets one, the castle if the bank pays for it. If the building is lost, the side is open again. The first castle keeps its stone: until it stands, a tower is built only in danger, and only while the income can't bring in the price of the castle within 90 seconds. In danger the first castle goes before more soldiers if the bank pays for it. In the game lost on 2026-12-29 its price lay in the bank for 5 minutes, and each new group of soldiers died in the raid.
 
 **Upgrades.** An upgrade is worth the share of strength it adds to every unit of its kind, the ones alive and half of the ones bought so far, against its price. The best one is offered, and the next 3 that the bank pays for.
 
@@ -161,9 +169,13 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 
 **Long walks.** A camp has trees or a mine beside it for 12 villagers. Those beyond that bring in about half. Once that loss is worth the price of another camp within 90 s, the camp is a need of class 2, the last one there. In the game lost on 2026-12-29 up to 25 woodcutters shared one lumber camp for 6 minutes, while houses and farms took the wood of the second one.
 
-**A base that defends itself.** From the Castle Age on, a base without a castle or a tower needs a castle, without an alarm (`policy/strong_point.py`). To gather 650 stone and to build it takes minutes, and a raid ends a base within one. A part of the villagers goes to stone for it.
+**A base that defends itself.** From the Castle Age on, a base without a castle needs one, without an alarm (`policy/strong_point.py`). A tower doesn't replace it: in the second game of 2026-12-30 a tower stood, so 3 villagers worked on stone, two more towers took 250 of it, and the castle was paid in the middle of the last raid. To gather 650 stone and to build it takes minutes, and a raid ends a base within one. A part of the villagers goes to stone as soon as the Castle Age is paid.
 
-**Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 15 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends a villager to complete it. A site gets 3 looks.
+**Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 5 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends villagers to complete it. A site gets 3 looks that tell nothing, or 5 crews after which nothing grew. In danger only a castle or a tower is completed, and that goes before more soldiers.
+
+**Large buildings.** A castle, a Town Center or a tower gets more builders as soon as it is paid, with the same action ([how many](actions-and-execution.md#repair-and-siege-units)).
+
+**A payment nobody saw.** A placement without a payment is given up, but somebody looks at its place once before the same building is bought again. On 2026-12-30 the agent bought a second monastery 15 s after it gave up the first, which stood.
 
 **Lost villagers.** With fewer than 75% of the most villagers there ever were, new ones move to class 2, and they weigh more the more were lost. The first villagers of each age (26, 36, 60, 60) are in class 2 as well.
 
@@ -187,14 +199,18 @@ Which rule wins when two disagree:
 |---|---|
 | Defend or attack | While the base is in danger no new attack starts, and an army that is away comes home. A clearly larger guard does both. For a small raid the army away goes on, and new soldiers defend, unless villagers die and too few soldiers are there |
 | Bell or any other defence | Any other defence. The bell is an option only when none is possible |
-| Search or mine | Both can send a scout. The search takes 1 of 10 or more soldiers, and neither goes while the base is in danger |
+| Search or mine | Both can send a scout from the Castle Age on, and neither while the base is in danger. The search waits until no enemy in view can be attacked; the one for a mine starts when the known mines end |
+| Attack or guard | The guard stays, and the attack waits until 40 soldiers are left besides it. A castle with a full bank, or a last enemy, frees the guard |
+| Goal for soldiers or next age | The next age until the Castle Age is paid. An attack on the base starts the army at once |
+| Goal for a far enemy or the neighbour | The neighbour, unless the army already fights the far one |
 | Shares or a crowd | 6 or more idle villagers get work first, the shares come later |
 | Guard or another purchase | The guard takes only what the bank pays now, so it never holds back a saving |
 | New camp or other work of class 2 | The other work: nobody stands still without the camp |
 | Farm or free work | An idle villager goes to free work first, when a farm would cost what a more important purchase still lacks. When food is short the farm goes first |
-| Large purchase or the shares | In peace up to 30% of the villagers gather what the next age, its buildings and the first castle still lack. In danger the shares of the strategist count alone |
-| First castle or next age | The one that matters more in the score; the other can use what is left |
-| First castle or more soldiers | In danger the castle, if the bank pays for it now and nothing that shoots stands yet. After that the soldiers go first |
+| Large purchase or the shares | In peace up to 30% of the villagers gather what the first castle, or else the next age and its buildings, still lack. In danger the shares of the strategist count alone |
+| First castle or next age | Villagers gather for the castle first, then for the age. Of what lies in the bank, the one that matters more in the score takes its price; the other can use what is left |
+| First castle or a tower | The castle. A tower only in danger, while the price of the castle is still far |
+| First castle or more soldiers | In danger the castle, if the bank pays for it now. After that the soldiers go first |
 | Goal or work for the idle | The work, but every fourth turn is the goal's |
 | Repair or fight | Repair waits until the base is out of danger, and then goes before the goals |
 | Next age or army | In peace the age keeps its price; in danger the army goes first |
@@ -214,7 +230,7 @@ The policy's probabilities count from a confidence of 0.3, and they stay valid a
 
 ## The older decider
 
-`AOE2_DECIDER=ladder` brings back the decider used until 2026-12-27. The next three sections describe it. The needs have beaten the Standard AI since then, so the older decider stays only as something to compare with.
+`AOE2_DECIDER=ladder` brings back the decider used until 2026-12-27. The next three sections describe it. The needs have beaten the Standard AI and the Moderate AI since then, so the older decider stays only as something to compare with.
 
 ### Applying or rejecting advice
 
@@ -298,7 +314,7 @@ The targets are then adjusted to the moment:
 - Food under 60 puts everyone on food, or food 2 and wood 1 when wood is under 80 as well.
 - In the Feudal Age, gold under 200 adds one gold slot.
 - A resource with more than 1,500 in the bank loses a part of its share, down to a fifth at 3,000.
-- In peace a part of the villagers, at most 30%, gathers what the large purchases ahead still lack: the next age, the cheapest buildings it asks for, and the first castle. The part is as large as needed to bring it in within 2 minutes, so a small gap moves few. In one game 1,300 food lay unused for 6 minutes while the next age waited for 175 wood.
+- In peace a part of the villagers, at most 30%, gathers what the large purchase ahead still lacks: the first castle, or else the next age with the cheapest buildings it asks for. The part is as large as needed to bring it in within 2 minutes, so a small gap moves few. In one game 1,300 food lay unused for 6 minutes while the next age waited for 175 wood.
 
 Idle villagers go to the resource furthest below its share. A working villager moves only when the target is at least one short and its current resource at least one over, so a move never overshoots and is never undone by the next one. When food is short of villagers and has no source left, not even in view, a villager leaves other work to build a farm. While sheep or berries are in view nobody does: a farm in the first minutes takes the wood of the first camp.
 
@@ -367,8 +383,10 @@ Paths are under `apps/agent/src/`.
 | `policy/catalog.py`, `policy/candidates.py` | The actions; which are feasible |
 | `policy/needs.py`, `policy/plan.py`, `policy/arbiter.py` | The needs; from a need to an action, and what is missing; the choice |
 | `policy/aims.py`, `policy/income.py`, `policy/forces.py`, `policy/traits.py` | What the goals ask for; the ways to a resource; soldiers, attacks and upgrades; what is special about a building or unit |
-| `policy/strong_point.py` | The first building that shoots, while the base has none |
-| `policy/targets.py`, `policy/reading.py` | Enemies that attacks took nothing from; readings |
+| `policy/strong_point.py` | The strongest building that shoots, while the base has none |
+| `policy/prices.py` | How soon the villagers gather a price |
+| `policy/targets.py`, `policy/reading.py` | The enemy that goes next, and those that attacks took nothing from; readings |
+| `policy/army_start.py`, `policy/home_guard.py` | When the army starts; how many soldiers stay at home |
 | `base_watch.py`, `policy/posture.py`, `policy/losses.py` | What the minimap shows around the base; the danger there; villagers that die |
 | `worksites.py`, `farms.py` | The paid buildings to look at; the farms nobody works on |
 | `policy/upkeep.py`, `policy/siege.py`, `policy/shelter.py` | The life of each building and its repair; when a siege unit gets its target; when villagers hide inside buildings |

@@ -1,0 +1,28 @@
+name: early_army_goals
+about: >-
+  2026-12-30, second game that day: from minute 8.6 on the strategist asked for a barracks, a
+  stable and soldiers. About 3,000 food went into soldiers of the Feudal Age, and the
+  Castle Age came at minute 20.4.
+minutes: 22
+mines:
+  - {kind: gold, distance: [0.05, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+  - {kind: stone, distance: [0.08, 0.12]}
+  - {kind: stone, distance: [0.12, 0.2]}
+enemies:
+  - {color: yellow, distance: [0.38, 0.46], size: [380, 430]}
+  - {color: green, distance: [0.6, 0.64], size: [450, 550]}
+goals:
+  - {metric: building, target: mill, priority: 10}
+  - {metric: villagers, target: "30", priority: 7}
+  - {metric: food_workers, target: "17", priority: 8}
+  - {metric: wood_workers, target: "12", priority: 5}
+  - {metric: age, target: Feudal Age, priority: 6}
+  - {metric: building, target: barracks, priority: 6, since: 8.6}
+  - {metric: military, target: "10", priority: 6, since: 8.8}
+  - {metric: age, target: Castle Age, priority: 5, since: 9.2}
+  - {metric: building, target: stable, priority: 7, since: 10.5}
+  - {metric: building, target: blacksmith, priority: 6, since: 10.9}
+  - {metric: military, target: "25", priority: 6, since: 14.7}
+checks:
+  - {measure: age_minute, of: Castle Age, at_most: 18}

@@ -105,7 +105,7 @@ It also reads the mines, the enemy squares of every size and the black parts of 
 - **Mines** (`policy/sites.py`): each gold and stone mine with its distance from the base, and whether it is `free`, `dangerous` (an enemy stands beside it), `unseen` for 3 minutes or `empty`. A mine is empty for 10 minutes after 2 looks, at least 20 s apart, found nothing to gather there or no room for a camp. One that covers less than 45% of its largest area for 60 s is nearly used up. Event: `mine_sites`, once a minute.
 - **Posture** (`policy/posture.py`): `peace`, `threat` or `attack`, from moving enemy squares near the base. A square that stays in one place for 90 s is a building and does not count. Harm raises it: with an enemy near the base it is an attack, without one a threat. The enemies near the base count for 20 s after the last reading that showed them, with the largest area of those readings, because units that fight cover each other's squares. Of several groups the soldiers go to the largest one in the base, then to the largest one outside it, and to ships last. Event: `posture_changed`.
 - **Unseen places** (`policy/scouting.py`): the parts of the map near the base a scout can look at. A place that stays black after a visit is left alone for 10 minutes. For the search for a hidden enemy, the black parts of the whole map count. Event: `scout_sent`.
-- **Attacked sides** (`policy/frontline.py`): the base has 8 sides, and enemies that move near it count for the side they stand on. A side with enough of them is where the next castle or tower goes, until one stands there.
+- **Attacked sides** (`policy/frontline.py`): the base has 8 sides, and enemies that move near it count for the side they stand on. A side with enough of them is where the next castle or tower goes, until one stands there. Before the first castle a tower goes there only in danger.
 
 A group of enemy pixels with water around at least 35% of it counts as ships.
 
@@ -114,7 +114,7 @@ A group of enemy pixels with water around at least 35% of it counts as ships.
 Harm has 2 sources:
 
 - **Villagers that die** (`policy/losses.py`): 2 or more within 60 s, by the villager count in the HUD. Soldiers do not count, because they also die in the agent's own attacks. Event: `villagers_dying`.
-- **The game's warning** (`game_messages.py`): "You are being attacked", read by OCR from the messages at the top left every 5 s. It does not count for 180 s after an attack order, because the game also shows it when the army is hit far away.
+- **The game's warning** (`game_messages.py`): "You are being attacked", read by OCR from the messages at the top left every 5 s. It does not count for 180 s after an attack order or after a scout left, because the game also shows it when the army is hit far away.
 
 It knows five colours: blue, red, green, yellow and cyan. Every colour except blue counts as an enemy, whatever the game profile's roster says. This differs from [ownership](#ownership), which uses the roster.
 

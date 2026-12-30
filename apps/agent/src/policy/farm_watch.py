@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# Where a farm lies from the Town Center, in tiles.
-FarmPlace: TypeAlias = tuple[float, float]
+    from ..placement_rules import TownPlace
 
 # A farm is 3 tiles wide; its detected middle moves less than this between two views.
 _SAME_FARM_TILES = 0.8
@@ -37,7 +36,7 @@ _WALK_SECONDS = 30.0
 class FarmLook:
     """One farm in one view."""
 
-    place: FarmPlace
+    place: TownPlace
     # Whether a villager was on it.
     worked: bool
 
@@ -50,13 +49,13 @@ class _TimedLook:
 
 @dataclass(frozen=True, slots=True)
 class _Farm:
-    place: FarmPlace
+    place: TownPlace
     # The looks of the last seconds, the newest last.
     looks: tuple[_TimedLook, ...]
     # Until when a villager is on the way to it.
     awaits_until: float = -math.inf
 
-    def is_at(self, place: FarmPlace) -> bool:
+    def is_at(self, place: TownPlace) -> bool:
         return math.dist(self.place, place) <= _SAME_FARM_TILES
 
     def seen(self, look: _TimedLook) -> _Farm:
@@ -91,20 +90,20 @@ class FarmWatch:
         for look in looks:
             self._note_look(look.place, _TimedLook(at, look.worked))
 
-    def _note_look(self, place: FarmPlace, look: _TimedLook) -> None:
+    def _note_look(self, place: TownPlace, look: _TimedLook) -> None:
         if not any(farm.is_at(place) for farm in self._farms):
             self._farms = (*self._farms, _Farm(place, (look,)))
             return
         self._farms = tuple(farm.seen(look) if farm.is_at(place) else farm for farm in self._farms)
 
-    def note_farmer_sent(self, place: FarmPlace, at: float) -> None:
+    def note_farmer_sent(self, place: TownPlace, at: float) -> None:
         """A villager is on the way to the farm at `place`, so it is not free any more."""
         self._farms = tuple(
             replace(farm, awaits_until=at + _WALK_SECONDS) if farm.is_at(place) else farm
             for farm in self._farms
         )
 
-    def is_free(self, place: FarmPlace, now: float) -> bool:
+    def is_free(self, place: TownPlace, now: float) -> bool:
         return any(farm.is_at(place) and farm.is_free(now) for farm in self._farms)
 
     def free_count(self, now: float) -> int:
@@ -112,4 +111,4 @@ class FarmWatch:
         return sum(farm.is_free(now) for farm in self._farms)
 
 
-__all__ = ["FarmLook", "FarmPlace", "FarmWatch"]
+__all__ = ["FarmLook", "FarmWatch"]

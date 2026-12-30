@@ -12,14 +12,15 @@ export const MILESTONES: Milestone[] = [
   { name: "Imperial Age", date: "2026-12-12" },
   { name: "Beat Easy AI", date: "2026-12-24", isWin: true },
   { name: "Beat Standard AI", date: "2026-12-28", isWin: true },
+  { name: "Beat Moderate AI", date: "2026-12-30", isWin: true },
 ];
 
-export const NEXT_MILESTONE = "Beat Moderate AI";
+export const NEXT_MILESTONE = "Beat Hard AI";
 
 type Fact = { label: string; value: string; note: string };
 
 export const FACTS: Fact[] = [
-  { label: "First win against Standard AI", value: "87 minutes", note: "Alone against four computer players" },
-  { label: "Fastest Imperial Age", value: "25 minutes", note: "From the start of the game" },
-  { label: "Plays against", value: "Moderate AI", note: "Not beaten yet" },
+  { label: "First win against Moderate AI", value: "49 minutes", note: "Alone against four computer players" },
+  { label: "Fastest Imperial Age", value: "21 minutes", note: "From the start of the game" },
+  { label: "Next level", value: "Hard AI", note: "Not beaten yet" },
 ];

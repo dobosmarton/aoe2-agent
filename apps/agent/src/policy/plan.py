@@ -16,7 +16,8 @@ from ..entity_utils import resource_kind
 from .candidates import Block, BlockKind, blocked_by
 from .catalog import AGE_UPS, BY_ID, RESEARCH, TRADE_LOT, UNITS, ActionSpec, Resource
 from .forces import soldiers
-from .income import income_ways, quick_income_ways, seconds_to_afford, unused_gold_buys
+from .income import income_ways, quick_income_ways, unused_gold_buys
+from .prices import PATIENCE_SECONDS, seconds_to_afford
 from .traits import ADD_ROOM, INCOME_BUILDS
 
 if TYPE_CHECKING:
@@ -29,9 +30,8 @@ if TYPE_CHECKING:
 WAY_STEP = 0.1
 # How far a need is followed to what it lacks, and to what that lacks in turn.
 _MAX_DEPTH = 4
-# A purchase the income pays for within this long is saved for; the next age, the
-# largest purchase that everything else waits for, may take longer.
-_PATIENCE_SECONDS = 90.0
+# The next age, the largest purchase that everything else waits for, may take longer than
+# others to save for.
 _AGE_PATIENCE_SECONDS = 240.0
 # The last part of a large price is bought at the market when the purchase waits for it:
 # at most one lot, and no more than this share of the price.
@@ -68,7 +68,7 @@ class Need:
     weight: float
     # Whether to go after what its ways lack. A need for what is possible now doesn't.
     chained: bool = True
-    patience: float = _PATIENCE_SECONDS
+    patience: float = PATIENCE_SECONDS
 
 
 @dataclass(frozen=True, slots=True)

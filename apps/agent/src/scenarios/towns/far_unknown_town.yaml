@@ -1,0 +1,37 @@
+name: far_unknown_town
+about: >-
+  2026-12-30, second game that day: 21 minimap pixels showed of a far town, so the agent took
+  23 soldiers for enough. It lost most of its army there twice, and the near neighbour came
+  with about 26 soldiers when 15 were at home. The far town had more than 500 pixels.
+minutes: 15
+town:
+  age: Feudal Age
+  bank: {food: [300, 420], wood: [20, 140], gold: [180, 300], stone: [180, 220]}
+  workers: {food: 22, wood: 14, gold: 9}
+  idle: 0
+  soldiers: {militia: 20, scout_cavalry: 2}
+  buildings: {town_center: 1, house: 14, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1}
+  farms: 24
+  wild_food: 0
+  researched: [feudal_age]
+mines:
+  - {kind: gold, camp: true}
+  - {kind: gold, distance: [0.1, 0.16]}
+  - {kind: stone, distance: [0.08, 0.12]}
+  - {kind: stone, distance: [0.12, 0.2]}
+enemies:
+  - color: yellow
+    distance: [0.38, 0.46]
+    size: [380, 430]
+    soldiers: [20, 26]
+    soldiers_per_minute: [2.5, 3.5]
+    raids: {first: [7.5, 9.5], every: [1.5, 2.5], share: [0.5, 0.65], unit: knight}
+  - {color: green, distance: [0.6, 0.64], glimpsed: [15, 45], size: [450, 550],
+     soldiers: [25, 35], soldiers_per_minute: [1.0, 1.5]}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 40}
+  - {measure: soldiers_lost, at_most: 80}
+# It passes in 172 of 200 runs; 20 runs can be 2 or 3 off that by chance.
+pass_share: 0.7

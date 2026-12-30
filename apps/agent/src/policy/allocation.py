@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal
 
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from .catalog import AGE_UPS, BY_ID
+from .prices import GATHER_RATE
 from .strong_point import missing_strong_point
 
 if TYPE_CHECKING:
@@ -38,8 +39,6 @@ _CASTLE_GOLD_COST = 200
 _BANK_IS_ENOUGH: Final = 1500
 _BANK_IS_FULL: Final = 3000
 _SMALLEST_SHARE: Final = 0.2
-# What one villager gathers in a second, roughly the same for every resource.
-GATHER_RATE: Final = 0.33
 # As many villagers gather what the large purchases ahead still lack as bring it in within
 # this long, but never more than a part of them.
 _GATHERED_WITHIN_SECONDS: Final = 120.0
@@ -164,15 +163,21 @@ def _still_lacking(state: PolicyState) -> dict[ResourceKind, int]:
 
 
 def _large_purchases(state: PolicyState) -> list[ActionSpec]:
-    """The next age with the cheapest buildings it still asks for, and a building that
-    shoots while the base has none."""
-    strong_point = missing_strong_point(state)
-    purchases = [] if strong_point is None else [strong_point]
-    age_up = AGE_UPS.get(state.age)
-    if age_up is not None:
-        purchases.append(BY_ID[age_up.action_id])
-        purchases += [BY_ID[f"build_{name}"] for name in _cheapest_missing(age_up, state)]
-    return purchases
+    """The strong point while the base has none, or else the next age with the cheapest
+    buildings it still asks for. An age that is paid counts as reached.
+
+    One at a time: on 2026-12-30 the price of the next age left 3 of 47 villagers for the
+    stone of the castle, and the attack came before it.
+    """
+    ahead = replace(state, age=state.age_ahead, age_up_paid=frozenset())
+    strong_point = missing_strong_point(ahead)
+    if strong_point is not None:
+        return [strong_point]
+    age_up = AGE_UPS.get(ahead.age)
+    if age_up is None:
+        return []
+    buildings = [BY_ID[f"build_{name}"] for name in _cheapest_missing(age_up, ahead)]
+    return [BY_ID[age_up.action_id], *buildings]
 
 
 def _cheapest_missing(age_up: AgeUp, state: PolicyState) -> list[str]:

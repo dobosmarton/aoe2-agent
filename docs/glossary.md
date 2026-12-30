@@ -23,8 +23,9 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | Footprint | A building's ground in frame pixels, its edge in tiles scaled from the detected Town Center's width (4 tiles). Placement leaves out a spot whose footprint overlaps a building, tree or mine while free ground exists. | [Actions and execution](agent/actions-and-execution.md) |
 | FramePipe | Single-writer channel from the perception loop to the act and deliberate loops. It holds the latest `Perception` and wakes waiters on each publication. | [Perception](agent/perception.md) |
 | Free farm | A farm that had a villager on it in at most a quarter of the looks of the last 45 s (`apps/agent/src/policy/farm_watch.py`). An idle villager is sent there, and no new farm is built meanwhile. | [Actions and execution](agent/actions-and-execution.md#gather-orders) |
-| Guard post | The side of the base that attacks come from most and that has no castle or tower yet (`apps/agent/src/policy/frontline.py`). The next building that shoots goes there. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
-| Hidden enemy | An enemy in the game whose town the minimap does not show. Scouts look for it in the unseen parts of the map. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Guard post | The side of the base that attacks come from most and that has no castle or tower yet (`apps/agent/src/policy/frontline.py`). The next castle goes there; a tower does once the first castle stands, or in danger. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Hidden enemy | An enemy in the game whose town the minimap does not show. Scouts look for it in the unseen parts of the map once no enemy in view is left to attack. | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
+| Home guard | The soldiers that stay at the base during an attack: 6 for each enemy in the game but the attacked one, and none where a castle and the bank can answer a raid (`apps/agent/src/policy/home_guard.py`). | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
 | Input revision | Ledger counter bumped by every input. A choice is always made on a frame taken after the last input. | [Actions and execution](agent/actions-and-execution.md) |
 | Memory | A Markdown rule in `apps/agent/memories/NNN_title.md`, written after a game by `MemoryChain` and loaded into the executor's cached system prompt. | [Prompts and context](agent/prompts-and-context.md) |
 | Minimap reading | Each player's groups of colour on the minimap (`apps/agent/src/minimap.py`). It tells the agent where enemies are and how much of them is left. | [Perception](agent/perception.md) |
@@ -38,11 +39,14 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | RecoveryBudget | Allows three recovery cycles without food or villager progress, then stops the game with `essential_progress_unverified`. | [Actions and execution](agent/actions-and-execution.md) |
 | screentrack | Rust tracker library with Python bindings, the default tracker backend (`AOE2_TRACKER=native`). | [Tracking](agent/tracking.md) |
 | Shadow tracker | `AOE2_TRACKER=shadow`: runs the Python and Rust trackers together, acts on Python's output and logs the differences. | [Tracking](agent/tracking.md) |
+| Shut-in villager | An idle villager in a gap between buildings: it takes orders and goes nowhere (`apps/agent/src/policy/shut_in.py`). The agent passes it and doesn't count it as idle. | [Actions and execution](agent/actions-and-execution.md#building-placement) |
 | Spatial refresh | A post-input capture that an action requests through `frame_refresh`, with a 5 s timeout. | [Perception](agent/perception.md) |
 | Strategist brief | Text from `apps/agent/src/strategist_brief.py` in each strategist request: the situation from the agent's records, the gap to the next age and the actions the current age allows. | [Prompts and context](agent/prompts-and-context.md) |
+| Strong point | The strongest building that shoots, a castle, which lets the base defend itself. A tower doesn't replace it (`apps/agent/src/policy/strong_point.py`). | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
 | System blocks | The executor's two cacheable system prompt parts: `core.md`, `hotkeys.md` and memories, then the current age's prompt. | [Prompts and context](agent/prompts-and-context.md) |
 | tactical_handoff | Older decider only: catalog action, feasible with an own army visible, that asks the deliberate loop to run the LLM executor. | [Decision loops](agent/decision-loops.md) |
 | TypeSafe System One | The routine policy model. It gives each action offered a probability, which is one part of the arbiter's score. | [Decision loops](agent/decision-loops.md) |
+| Worksite | A paid building nobody has seen finished: its place, when to look at it, and the crew sent there (`apps/agent/src/worksites.py`). | [Decision loops](agent/decision-loops.md#needs-and-the-ways-to-serve-them) |
 | Wire | The adapter that selects a vendor: `openai`, `zen` or `anthropic`, set with `AOE2_LLM_WIRE`. | [LLM providers](agent/llm-providers.md) |
 
 ## Detection

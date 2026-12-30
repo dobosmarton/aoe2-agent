@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 from .entity_utils import DROP_OFF_CLASSES_BY_KIND, iter_attrs
 
@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from .ground_search import Point
+
+# Where something lies from the Town Center, in tile widths.
+TownPlace: TypeAlias = tuple[float, float]
 
 _TAKES_IN_FOOD = DROP_OFF_CLASSES_BY_KIND["food"]
 # Farms around such a place reach this far from its middle, in map tiles.
@@ -150,6 +153,7 @@ def builds_beside(building: str) -> tuple[str, ...]:
 __all__ = [
     "CAMP_GROUND_TILES",
     "PlacementRule",
+    "TownPlace",
     "builds_beside",
     "farm_ground_last",
     "keeps_apart",

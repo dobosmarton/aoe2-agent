@@ -1,0 +1,30 @@
+name: raid_behind_the_army
+about: >-
+  2026-12-30, second game that day: the whole army was at a far town when another enemy came
+  with about 26 soldiers. Only 15 new ones were at home, and the base was lost.
+minutes: 10
+town:
+  age: Castle Age
+  bank: {food: [100, 300], wood: [100, 300], gold: [100, 300], stone: [50, 150]}
+  workers: {food: 30, wood: 20, gold: 10}
+  idle: 0
+  soldiers: {knight: 65}
+  buildings: {town_center: 1, house: 27, mill: 3, lumber_camp: 2, mining_camp: 1, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 30
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, amount: [6000, 9000]}
+  - {kind: stone}
+enemies:
+  - {color: yellow, distance: [0.4, 0.5], size: [380, 430], soldiers: [20, 26]}
+  - {color: green, distance: [0.55, 0.64], size: [450, 550], soldiers: [30, 40]}
+  - {color: red, distance: [0.6, 0.7], size: [450, 550], soldiers: [30, 40]}
+events:
+  - {minute: [2.5, 4], raid: {color: green, soldiers: [22, 28], unit: knight}}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 45}
+# It passes in about 9 of 10 runs; without the guard at home in 7 of 10.
+pass_share: 0.7

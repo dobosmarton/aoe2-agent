@@ -8,6 +8,7 @@ import pytest
 from gameplay_agent import executor as ex
 from gameplay_agent.models import FinishBuildingAction, validate_action
 from gameplay_agent.placement_rules import placement_rule
+from gameplay_agent.worksites import Worksite
 
 # A Town Center 400 px wide, so a tile is 100 px wide.
 _TOWN_CENTER = {
@@ -46,7 +47,7 @@ def _buy(menu: str, key: str, price: int = 175) -> None:
 class _Base:
     """Answers each input as the game would, and keeps the orders it got."""
 
-    def __init__(self, ledger: ex.ActionLedger, life: float, building: str) -> None:
+    def __init__(self, ledger: ex.ActionLedger, life: float | None, building: str) -> None:
         self.ledger = ledger
         self.life = life
         self.building = building
@@ -58,9 +59,19 @@ class _Base:
         self.ledger.input_revision += 1
         if action["type"] == "click":
             self._select("villager" if where == "villager_1" else self.building)
+        if where == "h":
+            self.ledger.note_view_key()
         return ex.ActionResult(True, "ok")
 
     async def see(self) -> bool:
+        return True
+
+    async def click_minimap(self, x: int, y: int, _button: str) -> None:
+        self.orders.append(("minimap", (x, y)))
+
+    async def look(self) -> bool:
+        """The view after a click on the minimap; it keeps the selection."""
+        self.ledger.selected_at_revision = self.ledger.input_revision
         return True
 
     def _select(self, name: str) -> None:
@@ -80,6 +91,11 @@ def _finish(
     monkeypatch.setattr(ex, "execute_action", base.execute)
     monkeypatch.setattr(ex, "_spatial_refresh", base.see)
     monkeypatch.setattr(ex, "_selection_refresh", base.see)
+    monkeypatch.setattr(ex, "_mouse_click", base.click_minimap)
+    monkeypatch.setattr(ex, "_translate", lambda x, y: (x, y))
+    monkeypatch.setattr(ex, "_rest_cursor_on_panel", lambda: None)
+    monkeypatch.setattr(ex, "_rescan_fn", base.look)
+    monkeypatch.setattr(ex, "RESCAN_SETTLE_DELAY", 0.0)
     return asyncio.run(ex._handle_finish_building({}, "finish")), base
 
 
@@ -179,6 +195,119 @@ def test_a_foundation_nobody_worked_on_gets_a_villager(
     _wait_for_the_building(clock)
     result, base = _finish(monkeypatch, ledger, life=0.0)
     assert (result.success, base.orders[-1]) == (True, ("right_click", _PLACE))
+
+
+# ---------------------------------------------------------------------------
+# A site out of sight, a large building, and a payment nobody saw
+# ---------------------------------------------------------------------------
+
+_CASTLE_KEY = "c"
+_ON_THE_MINIMAP = (2840, 1732)
+
+
+def _buy_castle(ledger: ex.ActionLedger, *, villagers: int = 60) -> None:
+    """Place a castle in a view the minimap gave, and see its stone paid."""
+    ledger.view_point = _ON_THE_MINIMAP
+    ex.observe_hud(50, 100, {"stone": 1000}, input_revision=0, villagers=villagers)
+    assert ex._note_pending_placement(_CASTLE_KEY, menu=ex.MILITARY_MENU, point=_PLACE)
+    ex.observe_hud(50, 100, {"stone": 350}, input_revision=1, villagers=villagers)
+
+
+def test_the_minimap_brings_back_the_view_a_building_was_placed_in(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """On 2026-12-30 a castle was given up: no view around the Town Center showed it."""
+    _buy_castle(ledger)
+    _, base = _finish(monkeypatch, ledger, life=0.5, shown="castle")
+    assert base.orders[:2] == [("minimap", _ON_THE_MINIMAP), ("click", _PLACE)]
+
+
+@pytest.mark.parametrize(("villagers", "helpers"), [(60, 4), (12, 1)], ids=["60", "12"])
+def test_a_large_building_gets_more_builders_at_once(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, villagers: int, helpers: int
+) -> None:
+    _buy_castle(ledger, villagers=villagers)
+    _, base = _finish(monkeypatch, ledger, life=0.0, shown="castle")
+    assert base.orders.count(("right_click", _PLACE)) == helpers
+
+
+def test_the_builders_that_are_there_go_when_the_crew_is_not_complete(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _buy_castle(ledger)
+    monkeypatch.setattr(ex, "_select_villager", _found_twice(ledger))
+    result, base = _finish(monkeypatch, ledger, life=0.0, shown="castle")
+    assert (result.success, base.orders.count(("right_click", _PLACE))) == (True, 2)
+
+
+def _found_twice(ledger: ex.ActionLedger) -> object:
+    answers = iter(("villager", "villager"))
+
+    async def select(_intent: str, _needed_at: tuple[int, int] | None = None) -> str | None:
+        ledger.selected_unit = next(answers, None)
+        return None if ledger.selected_unit else "no villager with verified bounds in view"
+
+    return select
+
+
+def test_a_small_building_gets_no_help(ledger: ex.ActionLedger) -> None:
+    ledger.villagers = 60
+    _buy(ex.MILITARY_MENU, _BARRACKS_KEY)
+    assert ex.ledger_policy_state().unfinished == ""
+
+
+def test_a_villager_comes_from_the_base_to_a_site_without_one(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ex.set_detected_entities([_VILLAGER])  # Far from the Town Center.
+    _buy_castle(ledger, villagers=12)
+    monkeypatch.setattr(ex, "_select_villager", _found_only_at_base(ledger))
+    _, base = _finish(monkeypatch, ledger, life=0.0, shown="castle")
+    assert base.orders[2:] == [
+        ("press", "h"),
+        ("minimap", _ON_THE_MINIMAP),
+        ("right_click", _PLACE),
+    ]
+
+
+def _found_only_at_base(ledger: ex.ActionLedger) -> object:
+    async def select(_intent: str, _needed_at: tuple[int, int] | None = None) -> str | None:
+        if ledger.view_point is not None:
+            return "no villager with verified bounds in view"
+        ledger.selected_unit = "villager"
+        return None
+
+    return select
+
+
+def test_a_building_nobody_saw_paid_is_looked_at_before_another_is_bought(
+    clock: list[float],
+) -> None:
+    """On 2026-12-30 a second monastery was bought 15 s after the first was given up."""
+    ex.observe_hud(50, 100, {}, input_revision=0, known_resources=frozenset({"wood"}))
+    ex.observe_hud(50, 100, {"wood": 1000}, input_revision=0)
+    assert ex._note_pending_placement(_BARRACKS_KEY, menu=ex.MILITARY_MENU, point=_PLACE)
+    clock[0] += ex._PLACEMENT_SETTLE_SECONDS + ex._PLACEMENT_ABANDON_SECONDS + 1
+    ex.observe_hud(50, 100, {}, input_revision=2)
+    assert ex.ledger_policy_state().unfinished == "barracks"
+
+
+def test_a_foundation_nobody_saw_paid_is_not_bought_again(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ledger.worksites.add_last_look(Worksite(7, "barracks", (800, 100), look_at=0.0))
+    _finish(monkeypatch, ledger, life=0.2)
+    assert "barracks" in ex.ledger_policy_state().pending_buildings
+
+
+def test_a_resumed_foundation_keeps_its_builder(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    _buy(ex.MILITARY_MENU, _BARRACKS_KEY)
+    _wait_for_the_building(clock)
+    before = ex._builders_ground()
+    _finish(monkeypatch, ledger, life=0.0)
+    assert (len(before), len(ex._builders_ground())) == (0, 1)
 
 
 def test_the_order_passes_the_check_of_actions() -> None:

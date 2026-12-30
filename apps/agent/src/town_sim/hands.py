@@ -22,17 +22,20 @@ from ..policy.army import ArmyReading
 from ..policy.candidates import new_mine, training_batch
 from ..policy.catalog import BUILDINGS, BY_ID, RESEARCH, TRADE_LOT, UNITS
 from ..policy.civilization import UniqueUnit
+from ..policy.home_guard import soldiers_to_keep
+from ..policy.shut_in import IdleVillager
 from ..policy.traits import NEEDS_TARGET, PLACES_INSIDE, WORKER_HOME
 from ..policy.upkeep import WORTH_REPAIR
 from ..worksites import Worksite
 from .eyes import place_at
-from .war import Squad, without_siege
+from .war import Squad, split_guard, without_siege
 
 if TYPE_CHECKING:
     from ..entity_utils import ResourceKind
     from ..executor import ActionLedger
     from ..players import DarkPlace, EnemyColor, MapPlace, MineKind
     from ..policy.catalog import ActionSpec
+    from ..policy.shut_in import Work
     from ..policy.state import PolicyState
     from .town import Building, MineState
     from .world import World
@@ -91,6 +94,8 @@ _LOWEST_PRICE = 0.2
 # A mine this close to the place of a camp is the one it serves.
 _MINE_OF_CAMP = 0.04
 _NEXT_LOOK_SECONDS = 45.0
+# Where the villager stands that buildings shut in, from the Town Center.
+_GAP = (2.0, 1.0)
 # Any civilization's castle trains one; this one stands for all of them.
 _UNIQUE_UNIT = UniqueUnit(
     name="Huszar",
@@ -114,6 +119,8 @@ class Hands:
     now: Callable[[], float]
     # How dear each resource is at the market, against the start of the game.
     prices: dict[str, float] = field(default_factory=dict)
+    # The last order a villager took that is shut in.
+    _vain_work: Work | None = None
 
     def carry_out(self, order: _Order, state: PolicyState) -> ActionResult:
         """Do one order the policy gave for `state`."""
@@ -146,11 +153,17 @@ class Hands:
         self.ledger.note_economic_input()
         if not self.world.town.pay(self._cost(spec)):
             return ActionResult(True, "clicked")
-        founded = self.world.town.found(building, spec.seconds)
+        founded = self._found(building, spec.seconds)
         if founded is not None:
             founded.operation = pending.operation_id
             founded.mine = self._mine_near(self.ledger.building_at)
         return ActionResult(True, "clicked")
+
+    def _found(self, building: str, seconds: float) -> Building | None:
+        """Start a building; nobody comes to it when the builder is one that is shut in."""
+        if self._order_shut_in_villager("building"):
+            return self.world.town.found_unmanned(building, seconds)
+        return self.world.town.found(building, seconds)
 
     def _map_place(self, order: _Order, building: str, state: PolicyState) -> MapPlace | None:
         """The mine a camp is for, or the side of the base a building that shoots guards."""
@@ -246,6 +259,8 @@ class Hands:
         kind = cast("ResourceKind", order["resource"])
         action = f"assign_{kind}"
         self.ledger.note_view_key()
+        if self._order_shut_in_villager(kind):
+            return ActionResult(True, "sent")
         if self._slips(action) or not self.world.town.send_idle(kind):
             self._note_empty_mine(kind)
             return executor._nothing_to_gather(kind)
@@ -255,6 +270,19 @@ class Hands:
         executor._note_gather_order("", kind, None)
         self.ledger.note_input()
         return ActionResult(True, "sent")
+
+    def _order_shut_in_villager(self, work: Work) -> bool:
+        """Give an order to a villager that is shut in, if the key for idle villagers
+        selects one; whether it did. The agent passes those it knows."""
+        town, watch = self.world.town, self.ledger.shut_in
+        if not town.shut_in or self.world.rng.random() >= town.shut_in / town.idle:
+            return False
+        watch.note_selected(IdleVillager(_GAP, self._vain_work), self.now())
+        if watch.is_shut_in(_GAP, self.now()):
+            return False
+        watch.note_order(work, self.now())
+        self._vain_work = work
+        return True
 
     def _note_empty_mine(self, kind: ResourceKind) -> None:
         mine = executor._mine_worked(kind)
@@ -327,10 +355,12 @@ class Hands:
         if building.stands:
             executor._note_site_finished(site)
             return ActionResult(True, "it stands")
-        if not building.has_builder:
-            building.has_builder = self.world.town.call_villager()
-        executor._note_builder_sent(site)
-        return ActionResult(True, "a villager completes it")
+        sent = self.world.town.call_villagers(executor._crew_missing(site, building.built))
+        if not sent:
+            return _failed("no villager a click can reach")
+        building.builders += sent
+        executor._note_crew_sent(site, sent, building.built)
+        return ActionResult(True, f"{sent} more villagers complete it")
 
     def _placed_by(self, operation: int) -> Building | None:
         return next((b for b in self.world.town.buildings if b.operation == operation), None)
@@ -348,11 +378,20 @@ class Hands:
         if isinstance(target, ActionResult):
             return target
         attackers = self.world.army if state.whole_army_free else self.world.idle_squads()
-        sent = self._send(attackers, self.world.neighbour(color).place)
+        guard, leaving = self._leave_guard(attackers, soldiers_to_keep(state))
+        sent = self._send(leaving, self.world.neighbour(color).place)
         self.world.siege_aimed = False
         if sent:
             self.world.note_attack(color, sent)
-        return executor._settle_attack(color, target, _orders(sent))
+        orders = replace(_orders(sent), kept=sum(squad.size for squad in guard))
+        return executor._settle_attack(color, target, orders)
+
+    def _leave_guard(self, attackers: list[Squad], guard: int) -> tuple[list[Squad], list[Squad]]:
+        """Split `attackers` into the soldiers that stay at home and those that leave."""
+        busy = [squad for squad in self.world.army if squad not in attackers]
+        staying, leaving = split_guard(attackers, guard)
+        self.world.army = [*busy, *staying, *leaving]
+        return staying, leaving
 
     def defend_base(self, _order: _Order, state: PolicyState) -> ActionResult:
         target = self.ledger.base_watch.posture.intruder

@@ -54,16 +54,13 @@ def _ways(plan: Plan, need: str) -> list[str]:
         (goal_of("research", "horse_collar"), "mill", True),
         (goal_of("unit", "10 mangonels"), "siege_workshop", False),
         (goal_of("research", "ballistics"), "university", False),
-        (goal_of("unit", "5 trebuchets"), "castle", False),
     ],
     ids=lambda value: value.target if isinstance(value, PolicyGoal) else str(value),
 )
 def test_a_building_a_goal_needs_is_built_whether_it_was_lost_or_never_stood(
     goal: PolicyGoal, building: str, lost: bool
 ) -> None:
-    age = "Imperial Age" if building == "castle" else "Castle Age"
     state = town(
-        age=age,
         buildings_seen=town().buildings_seen - {building},
         lost_buildings=frozenset({building} if lost else ()),
         **GUARDED,
@@ -216,6 +213,25 @@ def test_castle_or_soldiers_the_first_castle_goes_before_more_soldiers() -> None
     assert ways[:2] == ["defend_base", "build_castle"]
 
 
+def test_castle_or_soldiers_a_castle_that_is_paid_for_is_finished_first() -> None:
+    state = _under_attack(
+        population=85, unfinished="castle", pending_buildings=frozenset({"castle"})
+    )
+    ways = _ways(plan_for(state, []), "a safe base")
+    assert ways[:2] == ["defend_base", "finish_building"]
+
+
+def test_look_or_buy_a_building_that_may_stand_is_looked_at_first() -> None:
+    """On 2026-12-30 a second monastery was bought while the first one stood unseen."""
+    monastery = goal_of("building", "monastery")
+    assert choose(town(**GUARDED, unfinished="monastery"), monastery).action == "finish_building"
+
+
+def test_castle_or_soldiers_no_other_building_is_finished_in_an_attack() -> None:
+    plan = plan_for(_under_attack(population=85, unfinished="house"), [])
+    assert "finish_building" not in [option.action for option in plan.options]
+
+
 def test_castle_or_soldiers_a_second_castle_waits_for_them() -> None:
     standing = town().buildings_seen | {"castle"}
     state = _under_attack(population=85, buildings_seen=standing)
@@ -224,9 +240,15 @@ def test_castle_or_soldiers_a_second_castle_waits_for_them() -> None:
 
 
 @pytest.mark.parametrize(
-    ("posture", "first"), [("peace", "advance_to_castle"), ("threat", "train_spearman")]
+    ("posture", "area", "first"),
+    [
+        ("peace", 0, "advance_to_castle"),
+        ("threat", 20, "advance_to_castle"),
+        ("threat", 100, "train_spearman"),
+    ],
+    ids=["peace", "a scout", "a large group"],
 )
-def test_next_age_or_army_depends_on_the_danger(posture: str, first: str) -> None:
+def test_next_age_or_army_depends_on_the_danger(posture: str, area: int, first: str) -> None:
     state = town(
         age="Feudal Age",
         buildings_seen=frozenset({"barracks", "stable", "blacksmith", "mining_camp"}),
@@ -234,6 +256,7 @@ def test_next_age_or_army_depends_on_the_danger(posture: str, first: str) -> Non
         population=50,
         posture=posture,
         intruder=RAIDERS,
+        intruders_area=area,
     )
     goals = (goal_of("age", "Castle Age", 9), goal_of("unit", "40 spearmen", 8))
     assert choose(state, *goals).action == first

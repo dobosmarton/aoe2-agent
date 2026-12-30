@@ -57,6 +57,7 @@ NEEDS_TARGET: Final = frozenset({"trebuchet"})
 # Units that hit from afar, and so reach a ship.
 RANGED_UNITS: Final = _ARCHERS
 SOLDIERS: Final = tuple(unit for unit in UNITS if unit != "villager")
+SOLDIER_BUILDINGS: Final = frozenset(UNITS[unit].producer for unit in SOLDIERS)
 
 # The units each upgrade makes stronger. One not listed here is bought only when a
 # goal asks for it.
@@ -145,6 +146,7 @@ __all__ = [
     "ROOM_FOR_ALL",
     "SIEGE_UNITS",
     "SOLDIERS",
+    "SOLDIER_BUILDINGS",
     "TRAIN_WORKER",
     "WORKER_HOME",
     "is_siege_name",

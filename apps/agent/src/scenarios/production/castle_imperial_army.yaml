@@ -33,16 +33,16 @@ steps:
     after: {resources: {wood: 100}, building: lumber_camp}
   - action: advance_to_feudal
     after: {resources: {food: 3000, wood: 1700, gold: 1500}, age: Feudal Age}
-  - action: build_barracks
-    after: {resources: {wood: 1525}, building: barracks}
-  - action: build_stable
-    after: {resources: {wood: 1350}, building: stable}
   - action: build_blacksmith
-    after: {resources: {wood: 1200}, building: blacksmith}
+    after: {resources: {wood: 1550}, building: blacksmith}
   - action: build_market
-    after: {resources: {wood: 1025}, building: market}
+    after: {resources: {wood: 1375}, building: market}
   - action: advance_to_castle
     after: {resources: {food: 2200, gold: 1300}, age: Castle Age}
+  - action: build_barracks
+    after: {resources: {wood: 1200}, building: barracks}
+  - action: build_stable
+    after: {resources: {wood: 1025}, building: stable}
   - action: build_siege_workshop
     after: {resources: {wood: 825}, building: siege_workshop}
   - action: build_monastery

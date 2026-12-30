@@ -113,6 +113,7 @@ def _attacked(soldiers: int, **changes: object) -> PolicyState:
         intruder=RAIDERS,
         intruders_area=RAIDERS.area,
         minimap_groups=(BASE, RED, RAIDERS),
+        raiders=(RAIDERS,),
         population=80 + soldiers,
         population_cap=POPULATION_LIMIT,
     )
@@ -231,7 +232,7 @@ _CYAN = PlayerGroup("cyan", (2600, 1800), 230, (0.4, 0.8))
     ("last", "seconds_ago", "groups", "attacked"),
     [
         ("red", 60.0, (BASE, RED, _CYAN), {"attack_red"}),
-        ("red", 600.0, (BASE, RED, _CYAN), {"attack_red", "attack_cyan"}),
+        ("red", 600.0, (BASE, RED, _CYAN), {"attack_red"}),
         ("red", 60.0, (BASE, _CYAN), {"attack_cyan"}),
     ],
     ids=["the attack is new", "long ago", "nothing is left of it"],

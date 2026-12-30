@@ -145,10 +145,23 @@ class World:
         return squad.is_at(self.town.place, NEAR_BASE)
 
     def _fights(self, squad: Squad) -> bool:
-        """Whether `squad` has an enemy at hand, or tries to reach a ship."""
-        if squad.ordered and (self._raid_beside(squad) is not None or self._wades(squad)):
+        """Whether `squad` has an enemy at hand, or tries to reach one."""
+        at_hand = self._raid_beside(squad) is not None
+        if squad.ordered and (at_hand or self._runs_after_somebody(squad)):
             return True
         return any(self._attacks(squad, each) for each in self.neighbours)
+
+    def _runs_after_somebody(self, squad: Squad) -> bool:
+        """Whether `squad` tries to reach enemies that it never gets to."""
+        return self._wades(squad) or self._chases(squad)
+
+    def _chases(self, squad: Squad) -> bool:
+        """Whether `squad` runs after scouts in the base. On 2026-12-30 a few enemies there
+        kept about 90 soldiers busy for 5 minutes."""
+        scouts_near = any(
+            raid.scouts_until is not None and self.near_base(raid) for raid in self.raiders
+        )
+        return scouts_near and self.near_base(squad)
 
     def _wades(self, squad: Squad) -> bool:
         """Whether `squad` stands in the water beside the base, where it reaches no ship. On
@@ -184,7 +197,7 @@ class World:
         self._sail(seconds)
         self._scouts_ride()
         self._posts_shift(seconds)
-        self._look_around()
+        self._look_around(seconds)
         self._fight_raids(seconds)
         self._fight_at_towns(seconds)
         self.army = joined(self.army)
@@ -284,13 +297,16 @@ class World:
             if self.rng.random() < seconds / _RAID_STAYS_SECONDS:
                 raid.march(_around(raid.post, (0.0, _POST_REACH), self.rng))
 
-    def _look_around(self) -> None:
+    def _look_around(self, seconds: float) -> None:
         """What soldiers see is on the minimap from then on."""
         for squad in self.army:
             self.dark = [place for place in self.dark if not squad.is_at(place, _SIGHT)]
-            for each in (*self.neighbours, *self.town.mines):
+            for mine in self.town.mines:
+                if squad.is_at(mine.place, _SIGHT):
+                    mine.hidden = False
+            for each in self.neighbours:
                 if squad.is_at(each.place, _SIGHT):
-                    each.hidden = False
+                    each.be_seen(seconds)
 
     # ── Fights ────────────────────────────────────────────────────────────
 
@@ -337,7 +353,9 @@ class World:
 
     def _stand_down(self) -> None:
         for squad in self.army:
-            if squad.goal is None and self.near_base(squad) and not self._wades(squad):
+            if squad.goal is not None or not self.near_base(squad):
+                continue
+            if not self._runs_after_somebody(squad):
                 squad.ordered = False
 
     def _strength(self, squad: Squad, riders: float = 0.0) -> float:
@@ -370,7 +388,7 @@ class World:
 
     def lose(self, building: Building) -> None:
         self.town.buildings.remove(building)
-        self.town.idle += building.has_builder + building.has_repairer
+        self.town.idle += building.builders + building.has_repairer
         self._note("lost", building.kind)
         if building.mine is None:
             return
@@ -481,7 +499,8 @@ def _town_of(scenario: Scenario, rng: Random) -> OwnTown:
         town.idle += count
         for _ in range(count):
             town.send_idle(kind)
-    town.idle += start.idle
+    town.idle += start.idle + start.shut_in
+    town.shut_in = start.shut_in
     return town
 
 
@@ -504,6 +523,7 @@ def _neighbour(enemy: Enemy, rng: Random) -> Neighbour:
         soldiers=rng.uniform(*enemy.soldiers),
         soldiers_per_minute=rng.uniform(*enemy.soldiers_per_minute),
         hidden=enemy.hidden,
+        glimpsed=None if enemy.glimpsed is None else rng.uniform(*enemy.glimpsed),
         untouchable=enemy.untouchable,
     )
     if enemy.beaten:

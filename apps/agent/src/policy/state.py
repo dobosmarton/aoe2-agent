@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, assert_never
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
+from .catalog import next_age
 from .civilization import BASE_GAME, Civilization
-from .posture import ATTACK_DISTANCE
+from .posture import ATTACK_DISTANCE, LARGE_RAID_PIXELS
 from .traits import WORKER_HOME
 
 if TYPE_CHECKING:
@@ -54,10 +55,9 @@ CROWDING = 0.6
 # two scouts held the next age back for 6 minutes.
 _SMALLEST_GUARD = 2
 _GUARDS_PER_UNIT = 1.5
-# Enemies near the base that cover this many minimap pixels, about 10 units, are worth the
-# army's way home. Fewer are left to new soldiers and to the buildings that shoot. On
-# 2026-12-29 one unit was taken for 5, and 3 raiders brought an army back that had just left.
-_LARGE_RAID = 4 * UNIT_PIXELS
+# A large raid comes in waves. In the games of 2026-12-30 the next one followed within 33 to
+# 87 seconds, and after a longer pause only a few enemies stayed.
+_WAVES_OVER_SECONDS = 90.0
 # The game selects at most this many units at once.
 SELECTION_LIMIT = 60
 # This share of the soldiers away stands idle when their fight is over.
@@ -69,6 +69,15 @@ _SAME_GROUP = 0.03
 def _units_shown_by(area: float) -> float:
     """About how many units cover this many minimap pixels."""
     return math.pow(area / UNIT_PIXELS, 1 / CROWDING)
+
+
+def _guard_against(area: float) -> float:
+    """How many soldiers are clearly more than the enemies that cover this many pixels."""
+    return _SMALLEST_GUARD + _units_shown_by(area) * _GUARDS_PER_UNIT
+
+
+# The soldiers that make the base safe from a large raid.
+LARGE_RAID_GUARD = _guard_against(LARGE_RAID_PIXELS)
 
 
 def _base_game() -> Civilization:
@@ -140,6 +149,8 @@ class PolicyState:
     # The minimap pixels all the enemies moving near the base cover, and each group of them.
     intruders_area: int = 0
     raiders: tuple[PlayerGroup, ...] = ()
+    # How long ago a large raid was last seen near the base.
+    seconds_since_large_raid: float = math.inf
     # The enemy squares of every size that stay in one place, wherever they are.
     enemy_buildings: tuple[PlayerGroup, ...] = ()
     # Where the next building that shoots belongs, if a side of the base needs one.
@@ -215,6 +226,11 @@ class PolicyState:
         return elapsed_ms(self.captured_at)
 
     @property
+    def age_ahead(self) -> str:
+        """The age the base is in once what is paid for is researched."""
+        return next_age(self.age) if self.age_up_paid else self.age
+
+    @property
     def room_left(self) -> int:
         """How many more units the houses have room for, those on order counted."""
         return self.population_cap - self.population - self.pending_population
@@ -266,8 +282,14 @@ class PolicyState:
     @property
     def whole_army_free(self) -> bool:
         """Whether every soldier can leave for an attack, whatever it does now: all are at
-        home, and no enemy is near."""
-        return not self.army_away and self.intruder is None
+        home, and no enemy is near but a few, which the guard can meet."""
+        return not self.army_away and (self.intruder is None or self._only_a_few_near)
+
+    @property
+    def _only_a_few_near(self) -> bool:
+        """Whether the enemies near the base are no part of a large raid, and do no harm. On
+        2026-12-30 a few of them held 66 to 106 soldiers at home for 5 minutes."""
+        return self._guarded and self.seconds_since_large_raid >= _WAVES_OVER_SECONDS
 
     @property
     def recall_due(self) -> bool:
@@ -285,7 +307,14 @@ class PolicyState:
     def _raid_worth_the_way(self) -> bool:
         """Whether a raid is large, or kills villagers that too few soldiers defend."""
         unopposed = self.villagers_dying and not self.outnumbers_intruders
-        return self.intruders_area >= _LARGE_RAID or unopposed
+        return self.large_raid_near or unopposed
+
+    @property
+    def large_raid_near(self) -> bool:
+        """Whether what is near the base is too large for new soldiers and the buildings, and
+        so worth the army's way home. On 2026-12-29 one unit was taken for 5, and 3 raiders
+        brought an army back that had just left."""
+        return self.intruders_area >= LARGE_RAID_PIXELS
 
     @property
     def army_rests_away(self) -> bool:
@@ -295,15 +324,14 @@ class PolicyState:
         if not self.army_away or self.army is None or not self.army.idle:
             return False
         away = (self.military or 0) - (self.soldiers_at_home or 0)
-        resting = self.army.soldiers - self.new_soldiers
+        resting = self.army.soldiers - self.new_soldiers - self.soldiers_left_behind
         return resting > 0 and resting >= min(away, SELECTION_LIMIT) * _MOST_OF_THE_ARMY
 
     @property
     def guard_needed(self) -> float:
         """How many soldiers make the base safe from what moves near it."""
         largest = 0 if self.intruder is None else self.intruder.area
-        units = _units_shown_by(max(self.intruders_area, largest))
-        return _SMALLEST_GUARD + units * _GUARDS_PER_UNIT
+        return _guard_against(max(self.intruders_area, largest))
 
     def meets_at_edge(self, base: PlayerGroup, raiders: PlayerGroup) -> bool:
         """Whether the soldiers wait for `raiders` at the edge of `base`: no soldier reaches
@@ -352,10 +380,16 @@ class PolicyState:
 
         With every known enemy out and the game still on, one was never seen.
         """
+        known = self.enemies_in_the_game
+        return not known or any(self._large_town(color) is None for color in known)
+
+    @property
+    def enemies_in_the_game(self) -> frozenset[PlayerColor]:
+        """The enemies seen so far that aren't out."""
+        groups = (*self.raiders, *self.enemy_buildings)
         seen: set[PlayerColor] = {enemy.color for enemy in self.enemies}
-        seen |= {group.color for group in (*self.raiders, *self.enemy_buildings)}
-        in_the_game = seen - self.players_out
-        return not in_the_game or any(self._large_town(color) is None for color in in_the_game)
+        seen |= {group.color for group in groups}
+        return frozenset(seen - self.players_out)
 
     def _large_town(self, color: PlayerColor) -> PlayerGroup | None:
         towns = tuple(group for group in self.minimap_groups if not self._is_raid(group))

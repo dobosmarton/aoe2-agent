@@ -146,6 +146,7 @@ def test_an_enemy_never_seen_is_not_destroyed() -> None:
 def _army(**changes: object) -> PolicyState:
     """Game 17's stall: 200 people, 99 of them villagers, red in ruins."""
     state = PolicyState(
+        age="Castle Age",
         population=200,
         population_cap=200,
         villagers=99,
@@ -189,7 +190,7 @@ def test_jev_sees_each_enemy() -> None:
 
 
 def test_jev_sees_the_army_and_its_last_attack() -> None:
-    assert jev_game(_army())["army"] == {
+    assert jev_game(_army(age="Dark Age"))["army"] == {
         "soldiers": 101,
         "idle_soldiers": None,
         "idle_checked_seconds_ago": None,
@@ -214,7 +215,7 @@ def _fallback(state: PolicyState, *goals: PolicyGoal) -> str:
 
 
 def test_the_fallback_attacks_the_enemy_the_top_goal_names() -> None:
-    assert _fallback(_army(), _goal("yellow")) == "attack_yellow"
+    assert _fallback(_army(last_attack=None), _goal("yellow")) == "attack_yellow"
 
 
 def test_a_held_attack_leaves_the_goal_to_the_next_one() -> None:

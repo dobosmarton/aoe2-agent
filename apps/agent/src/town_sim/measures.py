@@ -54,6 +54,12 @@ def _minutes_missing(played: Played, building: str) -> float:
     return missing / 60
 
 
+def _minutes_to_stand(played: Played, building: str) -> float:
+    """From the start until the first one stands."""
+    stands = (each.second / 60 for each in played.samples if each.standing[building])
+    return next(stands, math.inf)
+
+
 def _standing(played: Played, building: str) -> float:
     return played.samples[-1].standing[building]
 
@@ -187,6 +193,7 @@ def _enemies_left(played: Played, _of: str) -> float:
 _MEASURES: Mapping[Measure, Callable[[Played, str], float]] = MappingProxyType(
     {
         "minutes_missing": _minutes_missing,
+        "minutes_to_stand": _minutes_to_stand,
         "standing": _standing,
         "orders": _orders,
         "orders_after_event": _orders_after_event,

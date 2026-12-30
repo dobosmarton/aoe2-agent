@@ -28,8 +28,10 @@ def _as_range(value: object) -> object:
 Drawn: TypeAlias = Annotated[tuple[float, float], BeforeValidator(_as_range)]
 
 Measure: TypeAlias = Literal[
-    # Of a building, by its true state: minutes it was missing, and how many stand at the end.
+    # Of a building, by its true state: minutes it was missing, minutes until the first one
+    # stood, and how many stand at the end.
     "minutes_missing",
+    "minutes_to_stand",
     "standing",
     # Of an action, such as `build_mining_camp` or `train_`: how often it was ordered, how
     # often after an event, and the minutes from the first event to its first order.
@@ -103,6 +105,8 @@ class Enemy(_Part):
     soldiers_per_minute: Drawn = (0.8, 1.5)
     # Whether its town lies in a part of the map nobody has seen.
     hidden: bool = False
+    # The minimap pixels that show of its town until soldiers come near; None for all of it.
+    glimpsed: Drawn | None = None
     # Whether its squares stay on the minimap whatever the army does there.
     untouchable: bool = False
     # Whether it is out already, and only ruins are left.
@@ -119,6 +123,8 @@ class Town(_Part):
     )
     workers: Mapping[ResourceKind, int] = Field(default={})
     idle: int = 3
+    # More idle villagers, which buildings shut in: no order gets them away.
+    shut_in: int = 0
     soldiers: Mapping[str, int] = Field(default={"scout_cavalry": 1})
     # The enemy in whose town these soldiers stand, when they are away.
     soldiers_at: EnemyColor | None = None

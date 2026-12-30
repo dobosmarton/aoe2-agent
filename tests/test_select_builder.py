@@ -14,10 +14,24 @@ import pytest
 from gameplay_agent import executor as ex
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
+
+    from gameplay_agent.entity_utils import ResourceKind
+    from gameplay_agent.policy.shut_in import Work
 
 _TOO_OLD = ex.MAX_SPATIAL_AGE_SECONDS + 1.0
 _TREE = {"id": "tree", "class": "tree", "center": (900, 900), "bbox": (880, 880, 920, 920)}
+
+
+def _town_center(center: tuple[int, int]) -> dict[str, object]:
+    x, y = center
+    return {
+        "id": "tc",
+        "class": "town_center",
+        "center": center,
+        "bbox": (x - 200, y - 100, x + 200, y + 100),
+        "confidence": 0.9,
+    }
 
 
 class _Field:
@@ -32,6 +46,9 @@ class _Field:
         old_views: int = 0,
         refused_clicks: int = 0,
         only_at_base: bool = False,
+        roles: Mapping[str, str] | None = None,
+        idle_names: Sequence[str] = (),
+        gap: tuple[int, int] | None = None,
     ) -> None:
         self.ledger = ledger
         self.under_click = under_click
@@ -39,6 +56,11 @@ class _Field:
         self.old_views = old_views
         self.refused_clicks = refused_clicks
         self.in_view = not only_at_base
+        # What the panel calls each villager a click selects, and each one the key does.
+        self.roles = roles or {}
+        self.idle_names = list(idle_names)
+        # Where the Town Center lies in the view of an idle villager.
+        self.gap = gap
         self.orders: list[str] = []
         self.views = 0
         self._select("town_center")
@@ -53,9 +75,10 @@ class _Field:
         if target == "h":
             self.in_view = True
         if target in self.under_click:
-            self._select(self.under_click[target])
+            self._select(self.under_click[target], self.roles.get(target))
         if target == "." and self.idle:
-            self._select("villager")
+            self._select("villager", self.idle_names.pop(0) if self.idle_names else None)
+            self._show_town_center()
         return ex.ActionResult(True, "ok")
 
     async def see(self) -> bool:
@@ -82,8 +105,13 @@ class _Field:
             "captured_at": time.monotonic() - age,
         }
 
-    def _select(self, name: str) -> None:
+    def _show_town_center(self) -> None:
+        if self.gap is not None:
+            ex.set_detected_entities([_town_center(self.gap)])
+
+    def _select(self, name: str, role: str | None = None) -> None:
         self.ledger.selected_unit = name
+        self.ledger.selected_name = role
         self.ledger.selected_at_revision = self.ledger.input_revision
 
 
@@ -202,3 +230,75 @@ def test_the_order_fails_after_a_few_clicks_that_missed(
     failure = _select_villager(monkeypatch, field)
     clicks = len(field.orders)
     assert (failure, clicks) == ("villager not selected, but 'farm'", ex._VILLAGER_TRIES)
+
+
+# ---------------------------------------------------------------------------
+# Who can't be spared, and who can't get away
+# ---------------------------------------------------------------------------
+
+
+def test_a_villager_on_the_way_to_another_building_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """On 2026-12-30 the builder of a house was taken for a barracks after 3 s."""
+    field = _Field(ledger, {"v1": "villager", "v2": "villager"}, roles={"v1": "builder"})
+    failure = _select_villager(monkeypatch, field)
+    assert (failure, field.orders) == (None, ["v1", "v2"])
+
+
+def test_the_nearest_villager_to_the_site_is_taken(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    field = _Field(ledger, {"v1": "villager", "v2": "villager", "v3": "villager"})
+    _play(monkeypatch, field)
+    asyncio.run(ex._select_villager("mill", (1200, 900)))
+    assert field.orders == ["v3"]
+
+
+_TOWN_CENTER_FROM_THE_GAP = (1400, 700)
+# What the panel calls the villager, the work that tells of, and the order it gets then.
+_VAIN_ORDERS: tuple[tuple[str, ResourceKind | None, Work], ...] = (
+    ("villager", None, "wood"),
+    ("lumberjack", "wood", "building"),
+    ("builder", None, "wood"),
+)
+
+
+def _shut_one_in(monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger) -> None:
+    """An idle villager takes 3 orders for buildings and mines, and stays where it is."""
+    for name, job, order in _VAIN_ORDERS:
+        ledger.selected_job = job
+        field = _Field(ledger, {}, idle=True, idle_names=[name], gap=_TOWN_CENTER_FROM_THE_GAP)
+        _select_builder(monkeypatch, field)
+        ledger.shut_in.note_order(order, ex._now())
+    ledger.selected_job = None
+
+
+def test_an_idle_villager_that_is_shut_in_is_passed(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ledger.idle_present, ledger.idle_count = True, 2
+    _shut_one_in(monkeypatch, ledger)
+    field = _Field(ledger, {"v1": "villager"}, idle=True, gap=_TOWN_CENTER_FROM_THE_GAP)
+    _select_builder(monkeypatch, field)
+    assert field.orders == [".", ".", "v1"]
+
+
+def test_a_villager_that_is_shut_in_waits_for_no_work(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ledger.idle_present, ledger.idle_count = True, 1
+    before = ex.ledger_policy_state().idle_present
+    _shut_one_in(monkeypatch, ledger)
+    state = ex.ledger_policy_state()
+    assert (before, state.idle_present, state.idle_count) == (True, False, 0)
+
+
+def test_the_key_is_not_pressed_for_a_villager_that_is_shut_in(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ledger.idle_present, ledger.idle_count = True, 1
+    _shut_one_in(monkeypatch, ledger)
+    field = _Field(ledger, {"v1": "villager"}, idle=True)
+    _select_builder(monkeypatch, field)
+    assert field.orders == ["v1"]

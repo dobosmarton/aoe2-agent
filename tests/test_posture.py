@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 from gameplay_agent.players import PlayerGroup
 from gameplay_agent.policy.posture import PostureTracker
@@ -134,6 +136,20 @@ def _watch_harmed(tracker: PostureTracker, distance: float | None, seconds: int)
     for at in range(seconds):
         tracker.note_harm(float(at))
         _watch(tracker, distance, at, 1)
+
+
+@pytest.mark.parametrize(
+    ("area", "distance", "seen_at"),
+    [(80, 0.1, 5.0), (79, 0.1, -math.inf), (200, 0.5, -math.inf)],
+    ids=["large", "small", "far away"],
+)
+def test_the_last_large_raid_near_the_base_is_remembered(
+    area: int, distance: float, seen_at: float
+) -> None:
+    tracker = PostureTracker()
+    tracker.observe(_BASE, [_enemy(distance, area)], 5.0)
+    tracker.observe(_BASE, [_enemy(distance, 20)], 50.0)
+    assert tracker.large_raid_at == seen_at
 
 
 def test_harm_with_an_enemy_near_the_base_is_an_attack() -> None:

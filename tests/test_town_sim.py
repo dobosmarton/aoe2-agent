@@ -17,10 +17,13 @@ from gameplay_agent import executor as ex
 from gameplay_agent.decision_log import DecisionLog, read_decisions
 from gameplay_agent.decision_replay import replay
 from gameplay_agent.memory import GameState
-from gameplay_agent.policy import allocation, candidates, needs, posture, reading
+from gameplay_agent.players import ENEMY_COLORS
+from gameplay_agent.policy import allocation, army_start, candidates, needs, posture, reading
 from gameplay_agent.policy.candidates import Block
+from gameplay_agent.policy.shut_in import ShutInWatch
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
+from gameplay_agent.town_sim.eyes import minimap_groups
 from gameplay_agent.town_sim.hands import Hands
 from gameplay_agent.town_sim.measures import Judged, judge, measure
 from gameplay_agent.town_sim.play import play
@@ -29,7 +32,7 @@ from gameplay_agent.town_sim.scenario import Check, Scenario, load_scenario
 from gameplay_agent.town_sim.strategist import goals_for
 from gameplay_agent.town_sim.timeline import timeline
 from gameplay_agent.town_sim.town import MineState, OwnTown
-from gameplay_agent.town_sim.war import Squad, strength
+from gameplay_agent.town_sim.war import Squad, split_guard, strength
 from gameplay_agent.town_sim.world import Happening, World, world_of
 from gameplay_agent.window import use_backend
 
@@ -160,6 +163,28 @@ def _go_to_the_largest_group(patch: pytest.MonkeyPatch) -> None:
     _walk_up_to_anyone(patch)
 
 
+def _attack_what_shows(patch: pytest.MonkeyPatch) -> None:
+    """The rule until 2026-12-30, for a town that hardly shows."""
+    patch.setattr(candidates, "ATTACK_SIZE", 20)
+    patch.setattr(candidates, "soldiers_to_keep", lambda _state: 0)
+    patch.setattr(army_start, "ARMY_AGE", "Feudal Age")
+    patch.setattr(candidates, "ARMY_AGE", "Feudal Age")
+
+
+def _start_the_army_early(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(army_start, "ARMY_AGE", "Dark Age")
+
+
+def _go_where_the_goal_says(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(candidates, "next_targets", lambda _state: frozenset(ENEMY_COLORS))
+
+
+def _take_a_tower_for_enough(patch: pytest.MonkeyPatch) -> None:
+    for module in (needs, allocation):
+        patch.setattr(module, "missing_strong_point", lambda _state: None)
+    patch.setattr(needs, "has_strong_point", lambda _state: True)
+
+
 def _never_gather(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(candidates, "_gather_block", lambda _state: Block("not_due"))
 
@@ -183,11 +208,30 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(needs, "_workers_come_first", lambda _state: False)
 
 
+def _trust_every_idle_villager(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(ShutInWatch, "count", lambda *_: 0)
+    patch.setattr(ShutInWatch, "is_shut_in", lambda *_: False)
+
+
+def _wait_for_an_empty_base(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(PolicyState, "_only_a_few_near", property(lambda _state: False))
+
+
+def _wait_beside_the_ships(patch: pytest.MonkeyPatch) -> None:
+    """Either rule alone gets the army out of the water."""
+    _walk_up_to_anyone(patch)
+    _wait_for_an_empty_base(patch)
+
+
+def _build_alone(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(ex, "crew_for", lambda *_: 1)
+
+
 @pytest.mark.parametrize(
     ("name", "break_rule"),
     [
         ("army_away", _never_recall),
-        ("ships_at_the_shore", _walk_up_to_anyone),
+        ("ships_at_the_shore", _wait_beside_the_ships),
         ("group_outside_the_base", _go_to_the_largest_group),
         ("scouts_in_the_base", _keep_a_large_guard),
         ("army_in_a_won_town", _never_gather),
@@ -195,6 +239,13 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
         ("mine_without_room", _ignore_missing_room),
         ("villagers_killed", _ignore_lost_workers),
         ("strong_neighbours", _wait_for_an_alarm),
+        ("far_unknown_town", _attack_what_shows),
+        ("tower_before_the_castle", _take_a_tower_for_enough),
+        ("early_army_goals", _start_the_army_early),
+        ("near_enemy_first", _go_where_the_goal_says),
+        ("shut_in_villager", _trust_every_idle_villager),
+        ("castle_with_a_crew", _build_alone),
+        ("few_raiders_stay", _wait_for_an_empty_base),
     ],
 )
 def test_a_scenario_fails_without_the_rule_it_guards(
@@ -440,6 +491,41 @@ def test_the_soldiers_that_fell_are_those_bought_and_not_there_any_more() -> Non
     played.world.happened[:] = bought
     fought = replace(played, samples=(first, last))
     assert measure(fought, "soldiers_lost") == 5
+
+
+def _shown_of_green(world: World) -> int:
+    return next(group.area for group in minimap_groups(world) if group.color == "green")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "least", "most"),
+    [(0, 20, 45), (60, 150, 250), (300, 450, 700)],
+    ids=["nobody was there", "a minute there", "all seen"],
+)
+def test_a_far_town_shows_more_the_longer_soldiers_are_there(
+    seconds: int, least: int, most: int
+) -> None:
+    world = world_of(_scenario("far_unknown_town"), 1)
+    green = world.neighbour("green")
+    green.glimpsed = 30.0
+    green.be_seen(seconds)
+    assert least <= _shown_of_green(world) <= most
+
+
+@pytest.mark.parametrize(
+    ("guard", "stay", "leave"),
+    [
+        (18, [{"knight": 18}], [{"knight": 22, "battering_ram": 3}]),
+        (0, [], [{"knight": 40, "battering_ram": 3}]),
+    ],
+    ids=["a guard", "nobody"],
+)
+def test_a_guard_of_soldiers_stays_when_the_army_leaves(
+    guard: int, stay: list[dict[str, int]], leave: list[dict[str, int]]
+) -> None:
+    army = Squad("blue", Counter({"battering_ram": 3, "knight": 40}), _BASE)
+    parts = [[squad.units for squad in part] for part in split_guard([army], guard)]
+    assert parts == [stay, leave]
 
 
 def test_a_group_at_its_post_stays_outside_the_base() -> None:

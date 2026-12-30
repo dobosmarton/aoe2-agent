@@ -9,6 +9,7 @@ from gameplay_agent.policy.traits import is_siege_name
 from tests.army_frames import blank, panel, paste
 
 _PICTURE = (1000, 1700)
+_FIVE = (_PICTURE,) * 5
 
 
 def test_the_soldiers_of_a_mixed_army_are_counted() -> None:
@@ -32,11 +33,11 @@ def test_a_panel_without_a_group_shows_no_army(name: str) -> None:
 @pytest.mark.parametrize(
     ("before", "after", "worked"),
     [
-        (SelectedArmy(5, (_PICTURE, _PICTURE)), SelectedArmy(5, (_PICTURE,)), True),
-        (SelectedArmy(5, (_PICTURE,)), SelectedArmy(5), True),
-        (SelectedArmy(1, (_PICTURE,)), SelectedArmy(), True),
-        (SelectedArmy(5, (_PICTURE,)), SelectedArmy(5, (_PICTURE,)), False),
-        (SelectedArmy(5, (_PICTURE,)), SelectedArmy(), False),
+        (SelectedArmy(_FIVE, (_PICTURE, _PICTURE)), SelectedArmy(_FIVE, (_PICTURE,)), True),
+        (SelectedArmy(_FIVE, (_PICTURE,)), SelectedArmy(_FIVE), True),
+        (SelectedArmy((_PICTURE,), (_PICTURE,)), SelectedArmy(), True),
+        (SelectedArmy(_FIVE, (_PICTURE,)), SelectedArmy(_FIVE, (_PICTURE,)), False),
+        (SelectedArmy(_FIVE, (_PICTURE,)), SelectedArmy(), False),
     ],
     ids=["one kind gone", "all gone", "one soldier left", "nothing changed", "soldiers gone"],
 )

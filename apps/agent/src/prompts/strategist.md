@@ -35,7 +35,7 @@ still the right one; changing goals without a reason throws away work in progres
 - A mine runs out. The situation lists the mines the minimap still shows, with their
   distance from the base. The agent builds a mining camp at the nearest safe one before
   the last one ends, further away once the near ones are used up. If none is known, it
-  sends a scout, and then it sells food and wood at the market, at a bad rate. Ask for
+  sends a scout from the $army_age on, and then it sells food and wood at the market, at a bad rate. Ask for
   gold or stone workers only while a mine exists, and for food and wood to sell after.
 - A building can be destroyed. The situation lists what is lost. The agent rebuilds it
   first when a goal needs it, so name the goal and not the repair. Drop goals that a loss
@@ -53,15 +53,26 @@ still the right one; changing goals without a reason throws away work in progres
   in order.
 - A castle costs $castle_cost. It shoots at enemies near it and is hard to destroy.
   Several castles hold more ground and train more units. A tower is the cheap way to
-  shoot at attackers. The agent puts both on the side of the base the attacks come from,
-  and builds a tower by itself on an attacked side that has neither. From the Castle Age
-  on it saves for a first castle without an alarm, so give stone a share until one stands.
-- An army is sent out only when it is strong enough for its target. An enemy that
-  attacks took nothing from is left alone for some minutes; the situation says which.
+  shoot at attackers, but it does not replace a castle. The agent puts both on the side of
+  the base the attacks come from. As soon as the Castle Age is paid it gathers stone for a
+  first castle without an alarm, so give stone a share until one stands. Until then it
+  builds a tower only in danger, and only while the price of the castle is still far.
+- The army starts in the $army_age. Before that age is paid the agent trains no soldiers and
+  builds nothing that trains them, unless the base is attacked: the resources bring the age
+  sooner. A goal for soldiers does the same as a goal for the $army_age until then.
+- An army is sent out only when it has $attack_size soldiers beside the guard of the base,
+  whatever shows of the enemy: most of a town stays unseen until soldiers get there. The
+  guard is $guard_per_enemy soldiers for each enemy in the game but the one attacked, so the
+  last enemy gets the whole army. Nobody stays where a castle stands and the bank pays for
+  $soldiers_at_once soldiers at once: a castle and a stock are worth a goal. A few enemies
+  near the base don't hold the army back; a large raid does.
+- The army goes to the nearest enemy first, and stays with an enemy until that one is out.
+  An `enemy` goal for one further away waits. An enemy that attacks took nothing from is
+  left alone for some minutes; the situation says which.
   An army that is away comes home by itself for a large attack on the base, and when
   its fight is over.
 - An enemy whose town the minimap does not show cannot be attacked. The agent sends
-  scouts to look for it once it has 10 soldiers.
+  scouts to look for it once no enemy is left in view and the army is strong enough.
 - An enemy is defeated once its units and buildings are destroyed. Battering rams
   break buildings far faster than other units; mangonels and scorpions hit groups.
   They are for attacks on a town: they do not defend the base, and the agent trains none

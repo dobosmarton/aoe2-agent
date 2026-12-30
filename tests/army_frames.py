@@ -112,6 +112,25 @@ class ArmyGame:
         return grid("idle_group" if self.selected else "nothing_selected")
 
 
+class HeldKeysGame(ArmyGame):
+    """An army game that also takes held keys, and notes which were down at each click."""
+
+    def __init__(self, idle_groups: int) -> None:
+        super().__init__(idle_groups)
+        self.held: list[str] = []
+        self.held_at_click: list[tuple[str, ...]] = []
+
+    def keyDown(self, name: str) -> None:
+        self.held.append(name)
+
+    def keyUp(self, name: str) -> None:
+        self.held.remove(name)
+
+    def click(self, x: int, y: int) -> None:
+        self.held_at_click.append(tuple(self.held))
+        super().click(x, y)
+
+
 def play(monkeypatch: pytest.MonkeyPatch, game: ArmyGame) -> None:
     """Send the executor's key presses, clicks and frames to `game`."""
     monkeypatch.setattr(ex, "pyautogui", game)

@@ -3,7 +3,8 @@
 With several units selected the panel shows one picture for each, 15 in a row and 60 at
 most, sorted by unit. The number of them covers the upper left of the first picture. A
 click on a picture with ctrl and shift held takes every unit of its kind out of the
-selection, so the agent can order those that fight units and leave the siege units.
+selection, so the agent can order those that fight units and leave the siege units. With
+ctrl alone it takes out that one unit, so a guard can stay at home.
 Several buildings of one kind show in the same way, so the pictures also count them.
 """
 
@@ -13,7 +14,7 @@ import functools
 import itertools
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeAlias, cast
 
 import cv2
 import numpy as np
@@ -54,13 +55,21 @@ _LIGHT_LEVEL = 90
 _BAR_SHARE = 0.9
 
 
+_Point: TypeAlias = tuple[int, int]
+
+
 @dataclass(frozen=True, slots=True)
 class SelectedArmy:
-    """The soldiers in a selection: how many fight units, and the middle of the picture of
-    each siege unit. None of either for a single unit, whose panel has another layout."""
+    """The soldiers in a selection: the middle of the picture of each one that fights units,
+    and of each siege unit. None of either for a single unit, whose panel has another
+    layout."""
 
-    fighters: int = 0
-    siege: tuple[tuple[int, int], ...] = ()
+    fighting: tuple[_Point, ...] = ()
+    siege: tuple[_Point, ...] = ()
+
+    @property
+    def fighters(self) -> int:
+        return len(self.fighting)
 
     @property
     def soldiers(self) -> int:
@@ -82,23 +91,23 @@ def count_pictures(frame: NDArray[np.uint8]) -> int:
 
 def read_selected_army(frame: NDArray[np.uint8]) -> SelectedArmy:
     """The soldiers the selection panel of an RGB frame shows."""
-    pictures = _pictures(frame)
-    siege = [corner for corner in pictures if _shows_siege(frame, corner)]
     half = _picture_size(len(frame)) // 2
-    return SelectedArmy(
-        fighters=len(pictures) - len(siege),
-        siege=tuple((x + half, y + half) for x, y in siege),
-    )
+    fighting: list[_Point] = []
+    siege: list[_Point] = []
+    for corner in _pictures(frame):
+        group = siege if _shows_siege(frame, corner) else fighting
+        group.append((corner[0] + half, corner[1] + half))
+    return SelectedArmy(tuple(fighting), tuple(siege))
 
 
-def _pictures(frame: NDArray[np.uint8]) -> list[tuple[int, int]]:
+def _pictures(frame: NDArray[np.uint8]) -> list[_Point]:
     """The upper left corner of each picture the panel shows."""
     return list(
         itertools.takewhile(lambda corner: _shows_picture(frame, corner), _corners(len(frame)))
     )
 
 
-def _corners(frame_height: int) -> list[tuple[int, int]]:
+def _corners(frame_height: int) -> list[_Point]:
     """The upper left corner of every place a picture can be at."""
     scale = frame_height / REFERENCE_HEIGHT
     return [
@@ -115,7 +124,7 @@ def _picture_size(frame_height: int) -> int:
     return round(_PICTURE_SIZE * frame_height / REFERENCE_HEIGHT)
 
 
-def _shows_picture(frame: NDArray[np.uint8], corner: tuple[int, int]) -> bool:
+def _shows_picture(frame: NDArray[np.uint8], corner: _Point) -> bool:
     """Whether a picture with its life bar is at `corner`."""
     bar = _rows(frame, corner, _BAR_ROWS)
     near_blue = np.abs(bar - np.asarray(_BAR_BLUE)) <= _BAR_TOLERANCE
@@ -126,9 +135,7 @@ def _shows_picture(frame: NDArray[np.uint8], corner: tuple[int, int]) -> bool:
     return bool(np.mean(_rows(frame, corner, _PANEL_ROWS)) >= _LIGHT_LEVEL)
 
 
-def _rows(
-    frame: NDArray[np.uint8], corner: tuple[int, int], rows: tuple[int, int]
-) -> NDArray[np.int16]:
+def _rows(frame: NDArray[np.uint8], corner: _Point, rows: tuple[int, int]) -> NDArray[np.int16]:
     """The pixels inside a picture between two of its rows, given at the reference height."""
     scale = len(frame) / REFERENCE_HEIGHT
     top, bottom = (corner[1] + round(row * scale) for row in rows)
@@ -136,7 +143,7 @@ def _rows(
     return frame[top:bottom, left:right].astype(np.int16)
 
 
-def _shows_siege(frame: NDArray[np.uint8], corner: tuple[int, int]) -> bool:
+def _shows_siege(frame: NDArray[np.uint8], corner: _Point) -> bool:
     """Whether the picture at `corner` is that of a siege unit."""
     scale = len(frame) / REFERENCE_HEIGHT
     reach = max(round(_SEARCH_REACH * scale), 1)

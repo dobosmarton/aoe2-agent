@@ -57,6 +57,9 @@ _TOUGH: Mapping[str, float] = MappingProxyType(
     {"house": 350.0, "castle": 4500.0, "town_center": 2600.0, "tower": 1200.0}
 )
 _TOUGH_OTHERS = 900.0
+# The minimap pixels of a town that soldiers beside it uncover in a second: on 2026-12-30
+# three groups of them took about 3 minutes to see one of 500.
+_SEEN_PER_SECOND = 2.5
 # A town smaller than this share of what it was is beaten.
 _BEATEN_SHARE = 0.05
 
@@ -119,6 +122,8 @@ class Neighbour:
     soldiers: float
     soldiers_per_minute: float
     hidden: bool = False
+    # The minimap pixels that show of its town while nobody was near it; None once seen.
+    glimpsed: float | None = None
     untouchable: bool = False
     # Seconds; infinite for one that never attacks.
     next_raid: float = math.inf
@@ -133,6 +138,15 @@ class Neighbour:
     @property
     def is_out(self) -> bool:
         return self.size <= self.full_size * _BEATEN_SHARE
+
+    def be_seen(self, seconds: float) -> None:
+        """Soldiers are near: more of the town comes on the minimap, until all of it is."""
+        self.hidden = False
+        if self.glimpsed is None:
+            return
+        self.glimpsed += _SEEN_PER_SECOND * seconds
+        if self.glimpsed >= self.size:
+            self.glimpsed = None
 
 
 def strength(units: Counter[str], researched: Collection[str], *, riders: float = 0.0) -> float:
@@ -209,6 +223,19 @@ def without_siege(squad: Squad) -> tuple[Squad, Squad]:
     return fighters, replace(squad, units=siege, wounds=0.0)
 
 
+def split_guard(squads: Iterable[Squad], guard: int) -> tuple[list[Squad], list[Squad]]:
+    """Up to `guard` soldiers of `squads` that fight units, who stay, and all the others."""
+    staying: list[Squad] = []
+    leaving: list[Squad] = []
+    for squad in squads:
+        fighters = [unit for unit in squad.units.elements() if unit not in SIEGE_UNITS]
+        still_needed = guard - sum(each.size for each in staying)
+        stays = Counter(fighters[:still_needed])
+        staying.append(replace(squad, units=stays, wounds=0.0))
+        leaving.append(replace(squad, units=squad.units - stays))
+    return [each for each in staying if each.size], [each for each in leaving if each.size]
+
+
 def toughness(building: str) -> float:
     return _TOUGH.get(building, _TOUGH_OTHERS)
 
@@ -258,6 +285,7 @@ __all__ = [
     "razing",
     "seconds_per_villager",
     "share_of_riders",
+    "split_guard",
     "strength",
     "toughness",
     "without_siege",

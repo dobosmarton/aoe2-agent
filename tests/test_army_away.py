@@ -15,7 +15,7 @@ from gameplay_agent.policy.frontline import GuardPost
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.reading import army_reading_due
 
-from tests.needs_town import BASE, RAIDERS, RED, choose, town
+from tests.needs_town import BASE, GUARDED, JOBS, RAIDERS, RED, choose, town
 
 if TYPE_CHECKING:
     from gameplay_agent.policy.state import PolicyState
@@ -220,7 +220,8 @@ _UNSEEN = DarkPlace((2450, 1750), (0.1, 0.6))
 
 def _hidden(**changes: object) -> PolicyState:
     known: dict[str, object] = {
-        "population": 120,
+        "population": 180,
+        "population_cap": 200,
         "minimap_groups": (BASE,),
         "search_places": (_UNSEEN,),
         "new_soldiers": 3,
@@ -236,7 +237,7 @@ def test_a_hidden_enemy_is_looked_for() -> None:
     "changes",
     [
         {"minimap_groups": (BASE, RED), "enemy_peaks": {"red": 200}},
-        {"population": 85},
+        {"population": 120},
         {"army": _BUSY, "new_soldiers": 0},
         {"search_places": ()},
     ],
@@ -283,9 +284,28 @@ def test_a_guard_that_does_not_keep_the_villagers_alive_is_not_enough(dying: boo
     assert guarded.base_in_danger is dying
 
 
+_POST = GuardPost((2740, 1720), (0.7, 0.4))
+
+
 def test_an_attacked_side_gets_a_building_that_shoots() -> None:
-    post = GuardPost((2740, 1720), (0.7, 0.4))
-    assert {"build_castle", "build_tower"} <= _actions(town(guard_post=post))
+    assert {"build_castle", "build_tower"} <= _actions(town(guard_post=_POST, **GUARDED))
+
+
+@pytest.mark.parametrize("age", ["Feudal Age", "Castle Age"])
+def test_no_tower_takes_the_stone_of_the_first_castle(age: str) -> None:
+    """On 2026-12-30 two towers did, and the castle was paid in the middle of the last raid."""
+    assert "build_tower" not in _actions(town(age=age, guard_post=_POST))
+
+
+@pytest.mark.parametrize(
+    ("stone", "tower"), [(580, False), (150, True)], ids=["castle near", "castle far"]
+)
+def test_in_danger_a_tower_is_built_only_while_the_castle_is_far(stone: int, tower: bool) -> None:
+    jobs = {**JOBS, "stone": 5}
+    state = _raid(
+        _LARGE_RAID, population=90, stone=stone, villager_jobs=jobs, soldiers_since_departure=None
+    )
+    assert ("build_tower" in _actions(replace(state, guard_post=_POST))) is tower
 
 
 def test_without_an_attacked_side_no_tower_is_built() -> None:

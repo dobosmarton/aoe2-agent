@@ -12,9 +12,11 @@ from typing import TYPE_CHECKING
 import pytest
 from gameplay_agent.policy.allocation import Allocation, for_state
 from gameplay_agent.policy.candidates import workers_without_camp
+from gameplay_agent.policy.catalog import BY_ID, next_age
 from gameplay_agent.policy.income import drop_offs_that_pay_back, new_sources
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.plan import Rank
+from gameplay_agent.policy.prices import is_soon_affordable
 from gameplay_agent.policy.strong_point import missing_strong_point
 
 from tests.needs_town import BASE, GUARDED, JOBS, RAIDERS, goal_of, town
@@ -112,11 +114,11 @@ def test_no_villager_is_pulled_away_while_the_base_is_in_danger() -> None:
     ("age", "counts", "expected"),
     [
         ("Castle Age", {}, "build_castle"),
-        ("Castle Age", {"tower": 1}, None),
+        ("Castle Age", {"tower": 2}, "build_castle"),
         ("Castle Age", {"castle": 1}, None),
         ("Feudal Age", {}, None),
     ],
-    ids=["none shoots", "a tower shoots", "a castle shoots", "too early"],
+    ids=["none shoots", "only towers shoot", "a castle shoots", "too early"],
 )
 def test_the_strong_point_a_base_lacks(
     age: str, counts: dict[str, int], expected: str | None
@@ -129,9 +131,49 @@ def test_a_base_asks_for_a_strong_point_without_an_alarm() -> None:
     assert _ways(town(), "a base that defends itself") == ["build_castle"]
 
 
+def _stone_share(state: PolicyState) -> float:
+    return for_state(state, _SHARES).share("stone")
+
+
 def test_villagers_go_to_the_stone_a_strong_point_lacks() -> None:
-    state = town(stone=0)
-    assert for_state(state, _SHARES).share("stone") > _SHARES.share("stone")
+    assert _stone_share(town(stone=0)) > _SHARES.share("stone")
+
+
+def test_the_next_age_waits_with_its_price_for_the_strong_point() -> None:
+    """On 2026-12-30 it left 3 of 47 villagers for the stone of the castle."""
+    poor = town(food=100, gold=0, stone=0)
+    assert _stone_share(poor) == pytest.approx(_stone_share(town(food=1500, gold=1500, stone=0)))
+
+
+@pytest.mark.parametrize(
+    ("paid", "pulled"), [(frozenset({"castle_age"}), True), (frozenset(), False)]
+)
+def test_the_stone_is_gathered_from_the_moment_the_age_is_paid(
+    paid: frozenset[str], pulled: bool
+) -> None:
+    feudal = town(age="Feudal Age", food=1500, gold=1500, stone=0, age_up_paid=paid)
+    assert (_stone_share(feudal) > _SHARES.share("stone")) is pulled
+
+
+@pytest.mark.parametrize(
+    ("stone", "soon"), [(650, True), (580, True), (150, False)], ids=["there", "near", "far"]
+)
+def test_a_price_is_near_when_the_income_brings_it_within_moments(stone: int, soon: bool) -> None:
+    state = town(stone=stone, villager_jobs={**JOBS, "stone": 5})
+    assert is_soon_affordable(BY_ID["build_castle"], state) is soon
+
+
+def test_a_price_nobody_gathers_for_is_far() -> None:
+    state = town(stone=600, villager_jobs={**JOBS, "stone": 0})
+    assert not is_soon_affordable(BY_ID["build_castle"], state)
+
+
+@pytest.mark.parametrize(
+    ("age", "following"),
+    [("Feudal Age", "Castle Age"), ("Imperial Age", "Imperial Age"), ("Unknown", "Unknown")],
+)
+def test_the_age_that_follows(age: str, following: str) -> None:
+    assert next_age(age) == following
 
 
 # ---------------------------------------------------------------------------

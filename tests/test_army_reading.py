@@ -46,6 +46,7 @@ _RED = _group("red", 48, (0.6, 0.2))
 def _army(**changes: object) -> PolicyState:
     """Game 17's stall: 101 soldiers away, red at 48 of the 136 pixels it covered."""
     state = PolicyState(
+        age="Castle Age",
         population=200,
         population_cap=200,
         villagers=99,
@@ -79,9 +80,11 @@ def test_an_army_that_is_all_free_is_not_read() -> None:
     assert not army_reading_due(_army(soldiers_since_departure=None))
 
 
-def test_an_army_with_enemies_near_its_base_is_read() -> None:
+@pytest.mark.parametrize(("raid_ago", "due"), [(30.0, True), (600.0, False)])
+def test_an_army_is_read_while_a_large_raid_keeps_it_at_home(raid_ago: float, due: bool) -> None:
     raider = _group("cyan", 20, (0.25, 0.2))
-    assert army_reading_due(_army(soldiers_since_departure=None, intruder=raider))
+    state = _army(soldiers_since_departure=None, intruder=raider, seconds_since_large_raid=raid_ago)
+    assert army_reading_due(state) is due
 
 
 def test_no_army_is_not_read() -> None:

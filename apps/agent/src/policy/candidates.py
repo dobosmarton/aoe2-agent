@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, TypeAlias, cast
 from ..entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, RESOURCE_KINDS, ResourceKind
 from ..players import ENEMY_COLORS, MINE_KINDS, meeting_point, sighting_of
 from .allocation import gatherable_kinds, move_source
+from .army_start import ARMY_AGE, waits_for_the_army_age
 from .catalog import (
     AGE_UPS,
     BY_ID,
@@ -23,16 +24,21 @@ from .catalog import (
     UNITS,
     ActionSpec,
     age_reached,
+    next_age,
 )
+from .home_guard import soldiers_to_keep
+from .prices import is_soon_affordable
 from .shelter import LONGEST_SHELTER_SECONDS, SECONDS_BETWEEN_BELLS
 from .sites import MINE_REACH
+from .strong_point import has_strong_point, missing_strong_point
+from .targets import next_targets
 from .traits import (
     DEFENSIVE_BUILDINGS,
     NEEDS_TARGET,
     ONLY_DEFENSIVE,
     PLACES_INSIDE,
     ROOM_FOR_ALL,
-    SOLDIERS,
+    SOLDIER_BUILDINGS,
     TRAIN_WORKER,
     WORKER_HOME,
 )
@@ -73,22 +79,16 @@ _ORDERS_A_LARGE_BANK_PAYS = 2
 # this many units, and this many of one kind are enough.
 _UNITS_TO_EXPAND = 3 * TRAINING_BATCH_LIMIT
 _MOST_OF_A_KIND = 5
-# Soldiers an attack needs: a few against anyone, more for each part of the minimap the
-# enemy covers, and never more than this. Groups of 5 to 10 sent one after another were
-# lost one after another in the game against the Standard AI (2026-12-27).
-_SMALLEST_ATTACK = 20
-_AREA_PER_SOLDIER = 15
-LARGEST_ATTACK = 40
+# Soldiers an attack needs, whatever shows of the enemy: most of a town stays unseen until
+# soldiers get there. On 2026-12-30 one that showed 21 minimap pixels had more than 500, and
+# the 23 soldiers that looked like enough for it were lost.
+ATTACK_SIZE = 40
 # Fewer than this many don't follow an army that already fights: they walk on their own.
 _SMALLEST_REINFORCEMENT = 5
-# How long the army stays with the enemy it was sent against before it turns to another.
-_ATTACK_FOCUS_SECONDS = 240.0
 # Soldiers trained since the army was last ordered, before they are sent to join it.
 _SOLDIERS_TO_GATHER = 5
 # With this many soldiers left, wherever they are, villagers aren't on their own.
 _SOLDIERS_THAT_DEFEND = 5
-# With this many soldiers one of them can look for an enemy's town.
-_SOLDIERS_TO_SEARCH = 10
 _MINING_CAMP = "mining_camp"
 _LUMBER_CAMP = "lumber_camp"
 _MILL = "mill"
@@ -159,7 +159,7 @@ def housing_needed(state: PolicyState) -> bool:
 
 
 def _room_wanted(state: PolicyState) -> int:
-    trained = sum(state.count_of(building) for building in _SOLDIER_BUILDINGS)
+    trained = sum(state.count_of(building) for building in SOLDIER_BUILDINGS)
     wanted = _ROOM_PER_WORKER_HOME * state.count_of(WORKER_HOME) + _ROOM_PER_BARRACKS * trained
     return min(max(wanted, _ROOM_PER_WORKER_HOME), _MOST_ROOM)
 
@@ -197,6 +197,8 @@ def _common_block(spec: ActionSpec, state: PolicyState) -> Block | None:
         return Block("unread", "age")
     if not age_reached(state.age, spec.age):
         return Block("age", spec.age)
+    if waits_for_the_army_age(spec, state):
+        return Block("age", ARMY_AGE)
     if spec.producer in state.lost_buildings:
         return Block("building", spec.producer)
     if missing := spec.requires - state.buildings_seen:
@@ -240,7 +242,7 @@ def _kind_block(spec: ActionSpec, state: PolicyState) -> Block | None:
         case "repair":
             return Block("not_due") if state.base_in_danger or state.repair is None else None
         case "finish":
-            return Block("not_due") if state.base_in_danger or not state.unfinished else None
+            return _finish_block(state)
         case "siege":
             return _siege_block(state)
         case "shelter":
@@ -269,6 +271,12 @@ def _build_block(spec: ActionSpec, state: PolicyState) -> Block | None:
     return None
 
 
+def _finish_block(state: PolicyState) -> Block | None:
+    """Nobody goes out to build while enemies are in the base, except what defends it."""
+    kept_inside = state.base_in_danger and state.unfinished not in DEFENSIVE_BUILDINGS
+    return Block("not_due") if kept_inside or not state.unfinished else None
+
+
 def _builder_block(state: PolicyState) -> Block | None:
     """Whether a villager can be picked to build: an idle one, or one in view."""
     if not state.spatial_valid:
@@ -279,7 +287,11 @@ def _builder_block(state: PolicyState) -> Block | None:
 
 
 def _mining_camp_block(state: PolicyState) -> Block | None:
-    """A first camp takes any mine in view; each later one needs its own mine."""
+    """A first camp takes any mine in view; each later one needs its own mine. None is
+    needed before the age in which villagers are sent to a mine: on 2026-12-30 the first
+    100 wood went into a camp nobody used for 10 minutes."""
+    if set(MINE_KINDS).isdisjoint(gatherable_kinds(state.age)):
+        return Block("age", next_age(state.age))
     if mine_for_camp(state) is not None:
         return None
     if state.count_of(_MINING_CAMP) > 0:
@@ -354,7 +366,7 @@ def wanted_count(spec: ActionSpec, state: PolicyState) -> int:
     stands is too little for the workers or the bank."""
     standing = state.count_of(spec.subject)
     if spec.subject in ONLY_DEFENSIVE:
-        return standing + (state.guard_post is not None and standing < _MOST_OF_A_KIND)
+        return standing + (_side_needs_a_guard(state) and standing < _MOST_OF_A_KIND)
     if standing == 0:
         return 1
     if spec.subject == _LUMBER_CAMP:
@@ -368,6 +380,20 @@ def wanted_count(spec: ActionSpec, state: PolicyState) -> int:
     ):
         return standing + 1
     return standing
+
+
+def _side_needs_a_guard(state: PolicyState) -> bool:
+    """Whether a weaker building that shoots belongs on an attacked side now.
+
+    The strong point keeps its stone from it, unless the base is in danger and the price is
+    still far: on 2026-12-30 two towers took 250 of it in peace, and one more in the last
+    raid, when only 70 were missing.
+    """
+    if state.guard_post is None or has_strong_point(state):
+        return state.guard_post is not None
+    missing = missing_strong_point(state)
+    soon = missing is not None and is_soon_affordable(missing, state)
+    return state.base_in_danger and not soon
 
 
 def _mills_wanted(standing: int, state: PolicyState) -> int:
@@ -527,7 +553,8 @@ def _line_reached(earlier: str, state: PolicyState) -> bool:
 
 def _attack_block(color: str, state: PolicyState) -> Block | None:
     """What keeps the army from a `color` attack: nobody to send it to, no soldier known
-    to be free, another enemy it fights now, too few soldiers, or too few of them free."""
+    to be free, another enemy it fights now or that is nearer, too few soldiers, or too few
+    of them free."""
     if (
         color not in ENEMY_COLORS
         or not state.military
@@ -536,9 +563,9 @@ def _attack_block(color: str, state: PolicyState) -> Block | None:
         or _has_other_work(color, state)
     ):
         return Block("target")
-    if _fights_another(color, state):
-        return Block("not_due")
-    if not strong_enough(color, state):
+    if color not in next_targets(state):
+        return Block("target", "a nearer enemy goes first")
+    if not strong_enough(state):
         return Block("strength")
     return None if _enough_would_go(color, state) else Block("not_due")
 
@@ -550,54 +577,32 @@ def _has_other_work(color: EnemyColor, state: PolicyState) -> bool:
     for more soldiers: in the simulated games those made the next age 3 minutes late.
     """
     busy = state.army is not None and not state.army.idle
-    return busy and not (state.whole_army_free and strong_enough(color, state))
+    return busy and not (state.whole_army_free and strong_enough(state))
 
 
-def _fights_another(color: str, state: PolicyState) -> bool:
-    """Whether the army was lately sent against another enemy that is still there."""
-    order = state.last_attack
-    return (
-        order is not None
-        and order.color != color
-        and order.color not in state.fruitless_targets
-        and state.town_of(order.color) is not None
-        and order.seconds_ago(state.captured_at) < _ATTACK_FOCUS_SECONDS
-    )
-
-
-def strong_enough(color: EnemyColor, state: PolicyState) -> bool:
-    """Whether the army can take on what the minimap shows of `color`, and what moves near
-    the base besides.
+def strong_enough(state: PolicyState) -> bool:
+    """Whether the army can take on an enemy's town, and keep the base safe besides.
 
     A full population can't make it any stronger, so it goes then as it is.
     """
-    if state.military is None:
+    if state.military is None or not age_reached(state.age, ARMY_AGE):
         return False
     if state.population >= POPULATION_LIMIT - TRAINING_BATCH_LIMIT:
         return True
-    at_home = 0.0 if state.posture == "peace" else state.guard_needed
-    return state.military >= _attack_size(color, state) + at_home
-
-
-def _attack_size(color: EnemyColor, state: PolicyState) -> int:
-    """How many soldiers what the minimap shows of `color` calls for."""
-    sighting = sighting_of(color, state.enemies)
-    area = 0 if sighting is None else sighting.area
-    return min(_SMALLEST_ATTACK + area // _AREA_PER_SOLDIER, LARGEST_ATTACK)
+    return state.military >= ATTACK_SIZE + soldiers_to_keep(state)
 
 
 def _enough_would_go(color: EnemyColor, state: PolicyState) -> bool:
     """Whether the soldiers an attack order reaches now are enough for `color`.
 
-    Those that do something else stay where they are, unless the whole army is free. On
-    2026-12-29 an army of 77 was strong enough, but only 19 of them stood idle, and those
-    went alone.
+    Those that do something else stay where they are, unless the whole army is free, and so
+    does the guard. On 2026-12-29 an army of 77 was strong enough, but only 19 of them stood
+    idle, and those went alone.
     """
     if state.whole_army_free or state.army is None:
         return True
-    joins = _joins_an_attack(color, state)
-    needed = _SMALLEST_REINFORCEMENT if joins else _attack_size(color, state)
-    return state.army.soldiers >= min(needed, state.military or 0)
+    needed = _SMALLEST_REINFORCEMENT if _joins_an_attack(color, state) else ATTACK_SIZE
+    return state.army.soldiers - soldiers_to_keep(state) >= min(needed, state.military or 0)
 
 
 def _joins_an_attack(color: EnemyColor, state: PolicyState) -> bool:
@@ -661,18 +666,21 @@ def _call_back_block(state: PolicyState) -> Block | None:
 
 
 def _scout_block(places: Sequence[DarkPlace], state: PolicyState) -> Block | None:
-    """What keeps a scout at home: an attack on the base, none of the `places` to look at,
-    no soldier but the last one, or none that is known to be free."""
-    if state.base_in_danger or not places:
+    """What keeps a scout at home: an age without an army, an attack on the base, none of
+    the `places` to look at, no soldier but the last one, or none that is known to be free."""
+    if not age_reached(state.age, ARMY_AGE) or state.base_in_danger or not places:
         return Block("not_due")
     all_busy = state.army is not None and not state.army.idle and state.new_soldiers <= 0
     return Block("target") if all_busy or (state.military or 0) <= 1 else None
 
 
 def search_due(state: PolicyState) -> bool:
-    """Whether to look for an enemy's town: one is hidden, and there are soldiers enough
-    that the army can soon use what a scout finds."""
-    return state.hidden_enemy and (state.military or 0) >= _SOLDIERS_TO_SEARCH
+    """Whether to look for an enemy's town: one is hidden, none shows that the army could
+    go to, and it is strong enough to use what a scout finds.
+
+    On 2026-12-30 8 scouts left in the Feudal Age. What they found drew the army away.
+    """
+    return state.hidden_enemy and not next_targets(state) and strong_enough(state)
 
 
 def _attack_texts(color: EnemyColor, state: PolicyState) -> tuple[str, ...]:
@@ -724,8 +732,6 @@ def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKi
 
 
 _AGE_UP_IDS = frozenset(age_up.action_id for age_up in AGE_UPS.values())
-# The buildings that train soldiers.
-_SOLDIER_BUILDINGS = frozenset(UNITS[unit].producer for unit in SOLDIERS)
 
 
 # The executor's order for each kind of action that needs no more said.
@@ -855,7 +861,7 @@ def candidate_by_id(candidate_id: str, state: PolicyState) -> ActionCandidate | 
 
 
 __all__ = [
-    "LARGEST_ATTACK",
+    "ATTACK_SIZE",
     "ActionCandidate",
     "Block",
     "BlockKind",
