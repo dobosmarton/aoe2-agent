@@ -21,8 +21,8 @@ mines:
 enemies:
   - {color: yellow, size: [900, 1200], distance: [0.4, 0.55]}
   - {color: cyan, soldiers: [20, 30]}
-events: [{minute: [1, 2], raid: {color: cyan, soldiers: [28, 36]}}]
+events: [{minute: [1, 2], raid: {color: cyan, soldiers: [44, 52]}}]
 checks:
   - {measure: alive, at_least: 1}
   - {measure: minutes_to_order, of: defend_base, at_most: 5}
-  - {measure: villagers, at_least: 50}
+  - {measure: villagers, at_least: 60}

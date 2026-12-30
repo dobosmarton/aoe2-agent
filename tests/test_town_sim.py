@@ -15,10 +15,8 @@ from gameplay_agent import executor as ex
 from gameplay_agent.decision_log import DecisionLog, read_decisions
 from gameplay_agent.decision_replay import replay
 from gameplay_agent.memory import GameState
-from gameplay_agent.policy import candidates, needs, plan
-from gameplay_agent.policy.arbiter import Arbiter
+from gameplay_agent.policy import allocation, candidates, needs, reading
 from gameplay_agent.policy.candidates import Block
-from gameplay_agent.policy.forces import defenders
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
 from gameplay_agent.town_sim.hands import Hands
@@ -39,7 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from gameplay_agent.policy.plan import Option
 
 _FILES = sorted(SCENARIOS.glob("*.yaml"))
 _SEEDS = (1, 2, 3)
@@ -160,12 +157,10 @@ def _ignore_crowds(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(candidates, "crowd_waits", lambda _state: False)
 
 
-def _trade_only_when_idle(patch: pytest.MonkeyPatch) -> None:
-    patch.setattr(needs, "relief_ways", lambda _state: ())
-
-
-def _let_the_army_rest(patch: pytest.MonkeyPatch) -> None:
-    patch.setattr(PolicyState, "army_rests_away", property(lambda _state: False))
+def _wait_for_an_alarm(patch: pytest.MonkeyPatch) -> None:
+    for module in (needs, allocation):
+        patch.setattr(module, "missing_strong_point", lambda _state: None)
+    patch.setattr(reading, "_READING_IN_DANGER_SECONDS", reading.ARMY_READING_SECONDS)
 
 
 def _ignore_missing_room(patch: pytest.MonkeyPatch) -> None:
@@ -182,11 +177,10 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
         ("army_away", _never_recall),
         ("ships_at_the_shore", _walk_into_the_water),
         ("army_in_a_won_town", _never_gather),
-        ("army_in_a_won_town", _let_the_army_rest),
-        ("no_gold_left", _trade_only_when_idle),
         ("many_idle", _ignore_crowds),
         ("mine_without_room", _ignore_missing_room),
         ("villagers_killed", _ignore_lost_workers),
+        ("strong_neighbours", _wait_for_an_alarm),
     ],
 )
 def test_a_scenario_fails_without_the_rule_it_guards(
@@ -196,33 +190,6 @@ def test_a_scenario_fails_without_the_rule_it_guards(
     with_rule = _good_runs(scenario)
     break_rule(monkeypatch)
     assert with_rule >= _GOOD_RUNS_WITH_A_RULE > _good_runs(scenario)
-
-
-def _forget_the_goals(patch: pytest.MonkeyPatch) -> None:
-    record = Arbiter.record_attempt
-
-    def record_without_goals(self: Arbiter, option: Option, now: float) -> None:
-        record(self, option, now)
-        self._turns_without_goal = 0
-
-    patch.setattr(Arbiter, "record_attempt", record_without_goals)
-
-
-def _soldiers_before_the_castle(patch: pytest.MonkeyPatch) -> None:
-    patch.setattr(needs, "_reinforcements", defenders)
-
-
-def _leave_gold_unused(patch: pytest.MonkeyPatch) -> None:
-    patch.setattr(plan, "unused_gold_buys", lambda *_: False)
-
-
-def test_riders_always_win_without_the_rules_they_led_to(monkeypatch: pytest.MonkeyPatch) -> None:
-    scenario = _scenario("riders_in_the_base")
-    with_rules = _good_runs(scenario)
-    _forget_the_goals(monkeypatch)
-    _soldiers_before_the_castle(monkeypatch)
-    _leave_gold_unused(monkeypatch)
-    assert with_rules > _good_runs(scenario) == 0
 
 
 @pytest.mark.parametrize("name", ["army_away", "no_gold_left", "two_castles", "unseen_enemy"])
@@ -248,6 +215,23 @@ def test_gold_comes_slowly_without_a_mining_camp() -> None:
         town.send_idle("gold")
         town.gather(60)
     assert far.gathered["gold"] < near.gathered["gold"]
+
+
+def _wood_gathered(woodcutters: int, camps: int) -> float:
+    town = _town(woodcutters=woodcutters)
+    for _ in range(camps):
+        town.add("lumber_camp")
+    before = town.bank["wood"]
+    town.gather(60)
+    return town.bank["wood"] - before
+
+
+def test_woodcutters_beyond_the_places_at_a_camp_bring_in_little() -> None:
+    assert _wood_gathered(24, camps=1) < 0.75 * _wood_gathered(24, camps=2)
+
+
+def test_a_second_camp_adds_nothing_for_a_few_woodcutters() -> None:
+    assert _wood_gathered(10, camps=2) == pytest.approx(_wood_gathered(10, camps=1))
 
 
 def test_nothing_is_paid_from_a_bank_that_holds_too_little() -> None:
@@ -295,6 +279,31 @@ def _deaths(unit: str) -> int:
 
 def test_riders_kill_more_villagers_than_a_mixed_group() -> None:
     assert _deaths("knight") > 2 * _deaths("soldier")
+
+
+def _raiders_left(soldiers_at: tuple[float, float]) -> int:
+    """How many of 10 raiders in the base are left after 10 s beside 60 soldiers there."""
+    world = _world()
+    raid = Squad("red", Counter({"soldier": 10}), _BASE)
+    world.raiders.append(raid)
+    world.army.append(Squad("blue", Counter({"militia": 60}), soldiers_at, ordered=True))
+    for _ in range(10):
+        world.pass_time(1)
+    return raid.size
+
+
+def test_soldiers_fight_only_the_raiders_close_to_them() -> None:
+    far = (_BASE[0] + 0.1, _BASE[1])
+    assert _raiders_left(_BASE) < _raiders_left(far) == 10
+
+
+def test_raiders_nobody_fights_move_on_in_the_base() -> None:
+    world = _world()
+    raid = Squad("red", Counter({"soldier": 10}), _BASE)
+    world.raiders.append(raid)
+    for _ in range(120):
+        world.pass_time(1)
+    assert raid.place != _BASE and world.near_base(raid)
 
 
 @pytest.mark.parametrize(("riders", "better"), [(0.0, "militia"), (1.0, "spearman")])

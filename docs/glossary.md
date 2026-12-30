@@ -81,7 +81,7 @@ Terms used across the documentation, with the page that explains each one. Jump 
 | Reaper | The API task that drops a closed fork's broker buffer after a grace period. | [Web architecture](web/architecture.md) |
 | Scenario | A named starting `WorldState` for ranking: balanced, food-poor, wood-poor or late-start. | [Ranking](arena/ranking.md) |
 | score_valid | False when the ledger holds uncertain operations or the game profile is missing or unverified. | [Autoresearch](autoresearch/overview.md) |
-| Screen simulator | The drawn game screen on which the real capture, detector, text reader and executor carry out one building order (`apps/agent/src/screen_sim/`). | [Screen simulator](arena/screen-sim.md) |
+| Screen simulator | The drawn game screen on which the real capture, detector, text reader and executor carry out a building order (`apps/agent/src/screen_sim/`). | [Screen simulator](arena/screen-sim.md) |
 | Seq | Per-run sequence number the broker assigns to each event, giving a total order for replay and resume. | [Event broker](arena/event-broker.md) |
 | SSE | Server-sent events: one-way HTTP streaming that the dashboard uses to read run events. | [Web architecture](web/architecture.md) |
 | Town scenario | A YAML file in `apps/agent/src/scenarios/towns/`: how a simulated town starts, what happens to it, and what must hold at the end. | [Town simulator](arena/town-sim.md) |

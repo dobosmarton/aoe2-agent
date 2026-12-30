@@ -327,6 +327,16 @@ def _workable(kind: ResourceKind, state: PolicyState) -> Iterator[KnownMine]:
     return iter(near if any(not mine.running_low for mine in near) else safe)
 
 
+def workers_without_camp(kind: ResourceKind, state: PolicyState) -> int:
+    """How many villagers on `kind` find no place at a camp, and carry each load far. Food
+    is left out: farms only go up beside a place that takes it in. A mining camp counts for
+    each kind of mine, because the camera doesn't always show which one it stands at."""
+    if kind == "food":
+        return 0
+    camps = state.count_of(_MINING_CAMP if kind in MINE_KINDS else _LUMBER_CAMP)
+    return max(state.villager_jobs.get(kind, 0) - _WORKERS_PER_CAMP * camps, 0)
+
+
 def _mine_kinds_by_need(state: PolicyState) -> list[MineKind]:
     """The mine kinds, the one furthest below its share of the villagers first."""
     if state.allocation is None:
@@ -705,8 +715,10 @@ def _reassignment_source(target: ResourceKind, state: PolicyState) -> ResourceKi
         or not source_known(target, state)
     ):
         return None
+    # Of all kinds, also those nobody is sent to in this age: the builder of a mining camp
+    # stayed at the gold through the whole Dark Age.
     in_view: list[ResourceKind] = [
-        kind for kind in kinds if CLASSES_BY_KIND[kind] & state.visible_classes
+        kind for kind in RESOURCE_KINDS if CLASSES_BY_KIND[kind] & state.visible_classes
     ]
     return move_source(state.allocation, state.villager_jobs, target, in_view)
 
@@ -866,4 +878,5 @@ __all__ = [
     "training_batch",
     "wanted_count",
     "workers_lost",
+    "workers_without_camp",
 ]

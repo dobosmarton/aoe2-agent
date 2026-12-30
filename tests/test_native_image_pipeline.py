@@ -244,3 +244,25 @@ def test_an_in_process_detector_gets_pixels_and_the_jpeg_is_still_kept(
     assert raw is not None and raw.screenshot == screenshot
     assert Image.open(io.BytesIO(screenshot)).size == (80, 60)
     assert encodings == 1
+
+
+def test_readings_of_the_bar_are_counted_and_not_the_frames_between_them(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """The age is read on one turn in 5: with frame numbers it was never read here."""
+    turns: list[int] = []
+
+    async def read(*_args: object, turn: int, **_kwargs: object) -> tuple[dict[str, int], None]:
+        turns.append(turn)
+        return {}, None
+
+    monkeypatch.setattr("gameplay_agent.loops.source.read_hud_pixels", read)
+    source = GameSource()
+    pixels = NativeCapture(bytes(12), 2, 2, 0.0, None)
+
+    async def read_the_bar() -> None:
+        for frame in (1, 6, 11, 16, 21):
+            await source._hud(pixels, frame, TickTimings())
+
+    asyncio.run(read_the_bar())
+    assert turns == [0, 1, 2, 3, 4]

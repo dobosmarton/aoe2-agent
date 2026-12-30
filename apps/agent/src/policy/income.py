@@ -7,21 +7,23 @@ from typing import TYPE_CHECKING
 
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..players import MINE_KINDS
-from .allocation import gatherable_kinds, seeded
-from .candidates import blocked_by, lasting_mine_known
+from .allocation import GATHER_RATE, gatherable_kinds, move_source, seeded
+from .candidates import blocked_by, lasting_mine_known, source_known, workers_without_camp
 from .catalog import BY_ID, SCOUT_DARK_AREA, SPECS, TRADE_GOLD_PRICE, TRADE_LOT, Resource
 from .traits import INCOME_BUILDS
 
 if TYPE_CHECKING:
     from .state import PolicyState
 
-# What one villager gathers in a second, roughly the same for every resource.
-_GATHER_RATE = 0.33
 # What stays in the bank of a resource that is sold for another.
 _KEPT_WHEN_SOLD = 300
 # More than this of a resource, with nothing saved for it, is a stock nobody uses. Each
 # trade lowers the price of the next, so less of it is kept for when the mines end.
 _UNUSED_STOCK = 1000
+# The part of its income a villager loses without a camp beside it, and how soon a camp has
+# to bring its price back to go before other purchases.
+_LOST_BY_WALKING = 0.5
+_PAYS_BACK_SECONDS = 90.0
 # With less than this part of its villagers, a resource has almost no income.
 _HARDLY_ANYBODY = 0.25
 
@@ -64,11 +66,21 @@ def _sending_ways(kind: Resource) -> tuple[str, ...]:
 def new_sources(kind: Resource, state: PolicyState) -> tuple[str, ...]:
     """The builds that open a place to gather `kind`, where one is missing.
 
-    A build that takes villagers off other work waits for an idle one, or for a stall.
+    A build whose builder stays to work there waits for an idle villager, for a stall, or
+    until `kind` has no source and fewer villagers than its share. Without the last one,
+    all those that ate up the sheep and the berries went to the trees, and food income ended.
     """
     counted = all(BY_ID[build].counted for build in INCOME_BUILDS[kind])
-    workers_wait = bool(state.idle_present) or state.food_stalled
+    source_gone = not source_known(kind, state) and _move_due(kind, state)
+    workers_wait = bool(state.idle_present) or state.food_stalled or source_gone
     return INCOME_BUILDS[kind] if counted or workers_wait else ()
+
+
+def _move_due(kind: ResourceKind, state: PolicyState) -> bool:
+    """Whether a villager on another resource should gather `kind`."""
+    if state.allocation is None:
+        return False
+    return move_source(state.allocation, state.villager_jobs, kind, RESOURCE_KINDS) is not None
 
 
 def _source_ends(kind: Resource, state: PolicyState) -> bool:
@@ -128,7 +140,13 @@ def relief_ways(state: PolicyState) -> tuple[str, ...]:
         return ()
     if _gatherable_now(kind, state):
         return _gathering_ways(kind, state)
-    return (*_searches_for(kind), *_unused_stock_for(kind, state))
+    return (*_searches_for(kind), *_unused_stock_for(kind, state), *_places_to_make(kind))
+
+
+def _places_to_make(kind: Resource) -> tuple[str, ...]:
+    """The builds that make a new source of `kind`, however often they failed: ground for
+    a farm is somewhere, while a mine ends for good."""
+    return () if kind in MINE_KINDS else INCOME_BUILDS[kind]
 
 
 def _searches_for(kind: Resource) -> tuple[str, ...]:
@@ -172,6 +190,29 @@ def drop_offs(state: PolicyState) -> tuple[str, ...]:
     return tuple(builds)
 
 
+def drop_offs_that_pay_back(state: PolicyState) -> tuple[str, ...]:
+    """The drop-off buildings that so many villagers lack that what their walks cost soon
+    exceeds the price.
+
+    On 2026-12-29 up to 25 villagers shared one lumber camp for 6 minutes: farms and houses
+    took the wood of the second one, and the next age came 4 minutes late.
+    """
+    allocation = state.allocation or seeded(state.age)
+    builds = dict.fromkeys(
+        build
+        for kind in gatherable_kinds(state.age)
+        if allocation.share(kind) > 0
+        for build in INCOME_BUILDS[kind]
+        if _pays_back_soon(build, kind, state)
+    )
+    return tuple(builds)
+
+
+def _pays_back_soon(build: str, kind: ResourceKind, state: PolicyState) -> bool:
+    lost = workers_without_camp(kind, state) * GATHER_RATE * _LOST_BY_WALKING
+    return lost * _PAYS_BACK_SECONDS >= state.civilization.total_cost_of(BY_ID[build])
+
+
 def _ending(state: PolicyState) -> list[ResourceKind]:
     """The resources villagers should gather whose known sources end."""
     allocation = state.allocation or seeded(state.age)
@@ -207,11 +248,12 @@ def seconds_to_afford(kind: Resource, price: int, state: PolicyState) -> float:
     if missing <= 0:
         return 0.0
     workers = state.villager_jobs.get(kind, 0)
-    return missing / (workers * _GATHER_RATE) if workers else math.inf
+    return missing / (workers * GATHER_RATE) if workers else math.inf
 
 
 __all__ = [
     "drop_offs",
+    "drop_offs_that_pay_back",
     "income_ways",
     "new_sources",
     "quick_income_ways",

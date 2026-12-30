@@ -32,7 +32,7 @@ from ..loops.snapshot import FramePipe
 from ..loops.source import GameActuator, GameSource
 from ..memory import AgentMemory
 from ..policy.candidates import blocked_by, candidate_for
-from ..policy.catalog import SPECS
+from ..policy.catalog import BY_ID
 from .desktop import LiveScene, use_desktop
 from .scene import Scene
 from .village import add_idle_villager, make_village
@@ -45,9 +45,10 @@ if TYPE_CHECKING:
 
     from ..loops.snapshot import SpatialRefresh
     from ..policy.candidates import Block
+    from ..policy.catalog import ActionSpec
     from .album import Album
+    from .blueprint import Blueprint
 
-_ORDER = next(spec for spec in SPECS if spec.id == "build_house")
 # In every third village somebody is idle, so a key finds the builder and no click is needed.
 _IDLE_EVERY = 3
 _TICK = 0.05
@@ -65,6 +66,14 @@ class Attempt:
     villagers_queued: int  # Trained by a key meant for the build menu.
     seconds: float
     view_ages: tuple[float, ...]  # Of each view the agent asked for, when it arrived.
+
+
+@dataclass(frozen=True, slots=True)
+class Trial:
+    """What the agent is told to build, and how long each detection takes meanwhile."""
+
+    building: Blueprint
+    delays: tuple[float, ...]
 
 
 class LateDetector:
@@ -114,22 +123,24 @@ class _TimedPipe(FramePipe):
 
 @dataclass(frozen=True, slots=True)
 class _Player:
-    """The agent's loops around one scene."""
+    """The agent's loops around one scene, and what it is told to build."""
 
+    order: ActionSpec
     ctx: LoopContext
     ledger: ActionLedger
     frames: _TimedPipe
 
 
-async def order_house(
-    seed: int, detector: EntityDetector, delays: tuple[float, ...], album: Album | None = None
+async def order_building(
+    trial: Trial, seed: int, detector: EntityDetector, album: Album | None = None
 ) -> Attempt:
-    """Tell the agent to build a house in the village of `seed`, and show it in `album`."""
+    """Give the order of `trial` in the village of `seed`, and show it in `album`."""
     rng = Random(seed)
-    scene = _scene(seed, rng)
+    scene = _scene(trial.building, seed, rng)
     idle_villager = scene.idle_count > 0
-    late_detector = LateDetector(detector, delays, rng)
-    with use_desktop(LiveScene(scene), album), _playing(late_detector) as player:
+    late_detector = LateDetector(detector, trial.delays, rng)
+    order = BY_ID[trial.building.action_id]
+    with use_desktop(LiveScene(scene), album), _playing(order, late_detector) as player:
         watching = asyncio.create_task(perceive_loop(player.ctx))
         try:
             await _until_possible(player)
@@ -150,37 +161,37 @@ async def order_house(
     )
 
 
-def _scene(seed: int, rng: Random) -> Scene:
+def _scene(ordered: Blueprint, seed: int, rng: Random) -> Scene:
     village = make_village(rng)
     if seed % _IDLE_EVERY == 0:
         add_idle_villager(village, rng)
     # An order starts as the one before it ends: with the Town Center selected.
-    return Scene(village, selected=village.town_center)
+    return Scene(village, ordered, selected=village.town_center)
 
 
 async def _until_possible(player: _Player) -> None:
-    """Wait until the agent has seen the village and would think of a house at all."""
+    """Wait until the agent has seen the village and would think of the building at all."""
     give_up_at = time.monotonic() + _FIRST_VIEW_TIMEOUT
     while (block := _block(player)) is not None:
         if time.monotonic() > give_up_at:
-            raise TimeoutError(f"the agent never wanted a house: {block}")
+            raise TimeoutError(f"the agent never wanted to {player.order.id}: {block}")
         await asyncio.sleep(_TICK)
 
 
 def _block(player: _Player) -> Block | None:
-    return blocked_by(_ORDER, ledger_policy_state(player.ledger))
+    return blocked_by(player.order, ledger_policy_state(player.ledger))
 
 
 async def _give_order(player: _Player) -> str:
     """Give the order as the act loop does; why it failed, or ""."""
-    order = candidate_for(_ORDER, ledger_policy_state(player.ledger))
+    order = candidate_for(player.order, ledger_policy_state(player.ledger))
     async with player.ctx.input_lock:
         results = await player.ctx.actuator.execute(order.render())
     return next((result.detail for result in results if not result.success), "")
 
 
 @contextmanager
-def _playing(detector: LateDetector) -> Iterator[_Player]:
+def _playing(order: ActionSpec, detector: LateDetector) -> Iterator[_Player]:
     """The agent with a fresh memory, wired up as in a game."""
     ledger = ActionLedger()
     ledger.buildings_confirmed.add("town_center")
@@ -202,11 +213,11 @@ def _playing(detector: LateDetector) -> Iterator[_Player]:
         config.log_dir = Path(folder)
         connect_executor(frames)
         try:
-            yield _Player(ctx, ledger, frames)
+            yield _Player(order, ctx, ledger, frames)
         finally:
             clear_refresh_callbacks()
             config.log_dir = log_dir
             unbind_ledger(token)
 
 
-__all__ = ["Attempt", "LateDetector", "order_house"]
+__all__ = ["Attempt", "LateDetector", "Trial", "order_building"]

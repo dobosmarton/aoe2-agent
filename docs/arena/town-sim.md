@@ -8,13 +8,13 @@ It is not the [world sim](world-sim.md), which is a Dark Age economy for compari
 
 - A scenario is a YAML file that says how the town starts, what happens to it, and what must hold at the end ([scenarios](#scenarios)).
 - The decisions, the goals, the action ledger and its settlement are the real ones. The game, the screen and the mouse are the model's ([what is real](#what-is-real-and-what-is-not)).
-- Most scenarios come from a fault seen in a recorded game. The older decider that lost the first of those games fails 13 of the 18 ([does it find faults](#does-it-find-faults)).
+- Most scenarios come from a fault seen in a recorded game. The older decider that lost the first of those games fails 13 of the 19 ([does it find faults](#does-it-find-faults)).
 - A pass says that the decisions are sound in that situation. It doesn't prove that a hotkey works or that the agent wins, so a real game stays the last test ([limits](#limits)).
 
 ## Commands
 
 ```bash
-just town-sim                                   # every scenario, 20 runs each, about 40 s
+just town-sim                                   # every scenario, 20 runs each, about 50 s
 just town-sim lost_building army_away           # only these
 just town-sim lost_building --runs 100          # more starts
 just town-sim lost_building --seed 7            # one run, minute by minute
@@ -89,26 +89,25 @@ flowchart LR
 - **Modelled**: gathering, building, training, mines that end, fights, raids, and how long each order takes. An order fails about as often as it did in the game of 2026-12-28.
 - **Left out**: capture, detection, OCR, clicks, the LLM strategist and Jev's probabilities. A script stands in for the strategist.
 
-The numbers come from the recorded games. This is the number of villagers in the game won on 2026-12-28, and in four simulated games:
+The times of the orders come from the game of 2026-12-29 at full speed, the first one that macOS did not slow down: 1.2 s to train a unit, 3 s for a building. With the rules the agent had then, the model gives the villagers and the ages of that game: 29 villagers at minute 10 against 28, the Feudal Age at 10.8 against 10.1, and the Castle Age at 17.0 against 17.6. The corrected rules are faster in the model. This is the number of villagers in the recorded game and in four simulated ones:
 
 | Minute | Recorded | Simulated |
 |---|---|---|
-| 5 | 17 | 15 to 17 |
-| 10 | 29 | 27 to 30 |
-| 20 | 51 | 47 to 54 |
-| 30 | 68 | 64 to 68 |
-| 35 | 79 | 76 to 80 |
+| 5 | 14 | 14 to 19 |
+| 10 | 28 | 27 to 34 |
+| 15 | 48 | 38 to 39 |
+| 20 | 58 | 52 to 55 |
 
-The recorded game was won at minute 87, the simulated ones between 69 and 82.
+A raid ended the recorded economy after minute 20. The simulated games were won between minute 70 and 79.
 
 ## Does it find faults
 
 A simulator that passes everything proves nothing, so it was tried on code with known faults:
 
-- **The older decider** lost the first game against the Standard AI. It fails 13 of 18 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
-- **Single rules switched off**: without the rule, `army_away`, `army_in_a_won_town`, `many_idle`, `mine_without_room`, `no_gold_left`, `ships_at_the_shore` and `villagers_killed` fail. `riders_in_the_base` passes in 0 of 40 runs without the 3 rules it led to, and each of them alone makes a difference.
+- **The older decider** lost the first game against the Standard AI. It fails 13 of 19 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
+- **Single rules switched off**: without the rule, `army_away`, `army_in_a_won_town`, `many_idle`, `mine_without_room`, `ships_at_the_shore`, `strong_neighbours` and `villagers_killed` fail. `no_gold_left` and `riders_in_the_base` pass now even without the rules they led to, because newer rules reach the same end; the unit tests still guard those rules.
 - **Faults nobody had named**: `no_gold_left` and `unseen_gold` failed when they were new. Trade for a missing resource had the lowest class, so it waited while other work went on, and thousands of wood lay unused beside almost no gold. An army that had won also stood in the empty town for about 3 minutes. Both are corrected.
-- **Two weak spots are left**: `riders_in_the_base` passes in 57 of 100 runs, so its `pass_share` is only 0.3. In the others the riders kill too many villagers before the castle stands. `villagers_killed` passes with seeds 1 to 20, and in 75 of 80 runs with more of them. In the others the town doesn't recover in time.
+- **The weak spot**: `strong_neighbours`, the game lost on 2026-12-29 at minute 36, passes in 99 of 120 runs, and in 14 of the first 20, so its `pass_share` is 0.7. Before the rules this game led to, the base survived in 11 of 40 runs.
 
 `last_villagers`, `many_idle`, `ships_at_the_shore` and `villagers_killed` pass with both deciders. For the last three a switched-off rule shows what they guard; `last_villagers` only guards against a step back.
 

@@ -17,7 +17,7 @@ Perception turns the game window into `Perception` frames: text and numbers that
 | Method | Platform | Behaviour |
 |---|---|---|
 | `auto` (default) | Both | `mss` on Windows. On macOS `stream`, and `window` for the rest of the run once the stream fails |
-| `stream` | macOS | ScreenCaptureKit stream at 30 fps; each grab takes the newest frame, or one Quartz capture when that frame is older than 0.25 s |
+| `stream` | macOS | ScreenCaptureKit stream at 30 fps; each grab takes the newest frame, or one new ScreenCaptureKit picture when that frame is older than 0.25 s or than the last input |
 | `window` | macOS | One Quartz window capture per call |
 | `mss` | Windows | One screen region grab per call |
 
@@ -64,6 +64,8 @@ The detector is a remote `aoe2-server` when `AOE2_DETECTION_HOST` is set, otherw
 
 **Late results.** `integrate_spatial` drops a result when the executor moved the camera after the capture (`camera_input`), or when a newer capture was already published (`older_capture`). Otherwise it estimates camera motion, runs the tracker and builds the text summary; see [tracking](tracking.md).
 
+**A closer look for food.** Villagers eat sheep right beside the Town Center, where the detector often misses them on the full frame: in 21 of 40 frames of the first 90 s of a game it found no food an order could use. So while no sure food is in view, `close_look.py` cuts out two thirds of the frame around the Town Center and detects once more. There the sheep are larger, and 39 of 40 frames gave a target. A look takes about 20 ms. After one that finds nothing the next waits 5 s. Only the detector in this process does it, not the HTTP one.
+
 ### Ownership
 
 `classify_entities_pixels` (`packages/detection/src/inference/ownership.py`) labels military units and the buildings the agent can build by player colour. It samples a strip above the box and the top 30% of the box:
@@ -82,7 +84,7 @@ The older decider's alarm counts only units marked `enemy`, so it needs a verifi
 2. **Read the digits.** Template matching runs first when digit templates ship for that size, or when `AOE2_OCR_BACKEND` is `template`. Otherwise the OCR backend it names reads them.
 3. **Fill the gaps.** If population or more than one resource is missing, the OCR backend rereads the bar and fills only the missing fields.
 4. **Reject bad frames.** A reading with fewer than three of the four resources is dropped (`ocr_frame_discarded`). Worker counts that contradict the villager count or the population are removed.
-5. **Read the age.** It changes about three times a game, so the template path reads it only when the capture ID is a multiple of 5. While an age advance is being researched the field shows the next age's name over a red bar, so the read is skipped.
+5. **Read the age.** It changes about three times a game, so the template path reads it on one routine reading in 5. The readings are counted, not the captures: the bar was read on every fifth capture for long times, and the age was then missed for up to 106 s. While an age advance is being researched the field shows the next age's name over a red bar, so the read is skipped.
 
 The result is a `ResourceReadings` dict with only the keys that were read: `food`, `wood`, `gold`, `stone`, `population`, `age`, `villagers`, four `*_workers` counts, `idle_present` and `idle_count`. Idle villagers are read from the colour of the idle badge, and counted only when it is lit.
 

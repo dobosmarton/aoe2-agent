@@ -44,6 +44,7 @@ from .catalog import (
 from .forces import army_short_of, attacks_possible, defenders, soldiers, upgrade_values
 from .income import (
     drop_offs,
+    drop_offs_that_pay_back,
     income_ways,
     new_sources,
     relief_ways,
@@ -52,6 +53,7 @@ from .income import (
     trading_places,
 )
 from .plan import WAY_STEP, Need, Option, Plan, Rank, Saving, age_need, resolve
+from .strong_point import missing_strong_point
 from .traits import ADD_ROOM, DEFENSIVE_BUILDINGS, INCOME_BUILDS, TRAIN_WORKER, WORKER_HOME
 
 if TYPE_CHECKING:
@@ -90,6 +92,8 @@ _FIRST_WORKERS_WEIGHT = 0.5
 _LOST_WORKERS_WEIGHT = 0.5
 _UNFINISHED_WEIGHT = 0.7
 _RELIEF_WEIGHT = 0.8
+# After all the others of its class: no villager stands still without it.
+_LONG_WALKS_WEIGHT = 0.45
 # The less life a damaged building has left, the more its repair matters: from 0.55 for
 # one just worth it, to 1.
 _LIFE_WEIGHT = 0.5
@@ -102,6 +106,7 @@ _ARMY_IN_DANGER_WEIGHT = 1.0
 _TOP_PRIORITY = 10
 # The next age counts as a goal this important when the strategist names none.
 _AGE_IMPORTANCE = 0.5
+_STRONG_POINT_WEIGHT = 0.85
 _ATTACK_WEIGHT = 0.6
 _SIEGE_WEIGHT = 0.8
 _TRADING_PLACE_WEIGHT = 0.6
@@ -234,6 +239,9 @@ def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     yield Need(
         "a resource almost gone", Rank.UNBLOCK, relief_ways(state), _RELIEF_WEIGHT, chained=False
     )
+    yield Need(
+        "an end to long walks", Rank.UNBLOCK, drop_offs_that_pay_back(state), _LONG_WALKS_WEIGHT
+    )
     if state.repair is not None and state.repair.life is not None:
         weight = 1.0 - state.repair.life * _LIFE_WEIGHT
         yield Need("buildings in repair", Rank.UNBLOCK, (REPAIR_BUILDING,), weight, chained=False)
@@ -245,9 +253,14 @@ def _unblocking_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
             _UNFINISHED_WEIGHT,
             chained=False,
         )
-    if state.pending_villagers == 0 and _workers_come_first(state):
+    if _worker_home_unused(state) and _workers_come_first(state):
         weight = _FIRST_WORKERS_WEIGHT + _share_lost(state) * _LOST_WORKERS_WEIGHT
         yield Need("villagers", Rank.UNBLOCK, (TRAIN_WORKER,), weight, chained=False)
+
+
+def _worker_home_unused(state: PolicyState) -> bool:
+    """Whether there are more places to train villagers than villagers in training."""
+    return state.pending_villagers < max(state.count_of(WORKER_HOME), 1)
 
 
 def _workers_come_first(state: PolicyState) -> bool:
@@ -284,7 +297,21 @@ def _work_for_idle(state: PolicyState) -> tuple[str, ...]:
         wanted += unwanted
     if crowd_waits(state):
         wanted.sort(key=lambda kind: not takes_crowd(kind, state))
-    return tuple(way for kind in wanted for way in (f"assign_{kind}", *new_sources(kind, state)))
+    ways: list[tuple[ResourceKind, str]] = [
+        (kind, way) for kind in wanted for way in (f"assign_{kind}", *new_sources(kind, state))
+    ]
+    return tuple(way for _, way in sorted(ways, key=lambda each: _takes_the_saved(*each, state)))
+
+
+def _takes_the_saved(kind: ResourceKind, way: str, state: PolicyState) -> bool:
+    """Whether a new source of `kind` is paid with what a more important purchase lacks,
+    and brings nothing that purchase lacks: free work goes first then.
+
+    On 2026-12-29 idle villagers built 8 farms beside 1,000 food, while the next age waited
+    for the wood of a market.
+    """
+    paid = {resource for resource, _ in BY_ID[way].cost}
+    return kind not in state.lacking and not paid.isdisjoint(state.lacking)
 
 
 def _goal_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
@@ -292,6 +319,11 @@ def _goal_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     if all(goal.metric != "age" for goal in aims.goals):
         needs.append(_next_age(_AGE_IMPORTANCE, state))
     yield from (need for need in needs if need is not None)
+    strong_point = missing_strong_point(state)
+    if strong_point is not None:
+        yield Need(
+            "a base that defends itself", Rank.GOALS, (strong_point.id,), _STRONG_POINT_WEIGHT
+        )
     if not state.army_needed_at_home:
         yield Need(
             "fewer enemies", Rank.GOALS, attacks_possible(state), _ATTACK_WEIGHT, chained=False
@@ -365,7 +397,7 @@ def _ways_to(goal: PolicyGoal, state: PolicyState, aims: Aims) -> tuple[str, ...
 def _growth_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
     villagers = state.villagers or 0
     if state.villagers is not None and villagers < aims.workers:
-        weight = _NO_WORKER_COMING_WEIGHT if state.pending_villagers == 0 else _MORE_WORKERS_WEIGHT
+        weight = _NO_WORKER_COMING_WEIGHT if _worker_home_unused(state) else _MORE_WORKERS_WEIGHT
         yield Need("villagers", Rank.GROW, (TRAIN_WORKER,), weight, chained=False)
     yield _balanced_work(state)
     yield Need("short walks", Rank.GROW, drop_offs(state), _DROP_OFF_WEIGHT)
@@ -394,7 +426,10 @@ def _growth_needs(state: PolicyState, aims: Aims) -> Iterator[Need]:
 
 def _balanced_work(state: PolicyState) -> Need:
     """Moves of villagers, which matter more the more of them work at the wrong resource."""
-    moves = tuple(f"reassign_to_{kind}" for kind in RESOURCE_KINDS)
+    moves = (
+        *(f"reassign_to_{kind}" for kind in RESOURCE_KINDS),
+        *new_sources("food", state),
+    )
     misplaced = misplaced_share(state.allocation or seeded(state.age), state.villager_jobs)
     weight = _BALANCE_WEIGHT + misplaced * _MISPLACED_WEIGHT
     return Need("balanced work", Rank.GROW, moves, weight, chained=False)

@@ -52,8 +52,10 @@ _JOIN_UNASKED = 0.35
 # Most soldiers an enemy keeps in its town.
 _MOST_SOLDIERS = 60.0
 _SHIP = "ship"
-# How far raiders wander between the houses in a second.
-_WANDER = 0.012
+# Soldiers in the base fight the raiders this close to them, and see no others.
+_FIGHT_REACH = 0.05
+# Raiders nobody fights stay in one part of the base for this long.
+_RAID_STAYS_SECONDS = 20.0
 
 HappeningKind: TypeAlias = Literal[
     "built",
@@ -139,7 +141,7 @@ class World:
     def _fights(self, squad: Squad) -> bool:
         """Whether `squad` has an enemy at hand, or tries to reach a ship."""
         if self.near_base(squad):
-            return squad.ordered and (bool(self._raids_ashore()) or self._wades(squad))
+            return squad.ordered and (self._raid_beside(squad) is not None or self._wades(squad))
         return any(self._attacks(squad, each) for each in self.neighbours)
 
     def _wades(self, squad: Squad) -> bool:
@@ -150,6 +152,11 @@ class World:
 
     def _raids_ashore(self) -> list[Squad]:
         return [raid for raid in self.raiders if self.near_base(raid) and not raid.afloat]
+
+    def _raid_beside(self, squad: Squad) -> Squad | None:
+        """The nearest raiders in the base that `squad` can fight from where it is."""
+        in_reach = [raid for raid in self._raids_ashore() if squad.is_at(raid.place, _FIGHT_REACH)]
+        return min(in_reach, key=lambda raid: math.dist(raid.place, squad.place), default=None)
 
     def _attacks(self, squad: Squad, enemy: Neighbour) -> bool:
         return not enemy.is_out and not enemy.untouchable and squad.is_at(enemy.place)
@@ -247,22 +254,28 @@ class World:
         if not raids:
             self._stand_down()
             return
-        riders = share_of_riders(raids)
-        raid_power = sum(strength(raid.units, ()) for raid in raids)
-        defenders = [squad for squad in self.army if self.near_base(squad)]
+        shooting = sum(self.town.count(kind) * power for kind, power in SHOOTS.items())
+        beside = [(squad, self._raid_beside(squad)) for squad in self.army]
+        for raid in raids:
+            defenders = [squad for squad, enemy in beside if enemy is raid]
+            self._fight_raid(raid, defenders, shooting / len(raids), seconds)
+
+    def _fight_raid(
+        self, raid: Squad, defenders: list[Squad], shooting: float, seconds: float
+    ) -> None:
+        riders = share_of_riders([raid])
+        raid_power = strength(raid.units, ())
         sent = sum(self._strength(squad, riders) for squad in defenders if squad.ordered)
         unasked = sum(self._strength(squad, riders) for squad in defenders if not squad.ordered)
         fighting = sent + unasked * _JOIN_UNASKED
-        shooting = sum(self.town.count(kind) * power for kind, power in SHOOTS.items())
-        hurt(raids, fighting + shooting, seconds, self.rng)
+        hurt([raid], fighting + shooting, seconds, self.rng)
         hurt(defenders, raid_power if fighting else 0.0, seconds, self.rng)
         # Raiders that have to fight do less harm.
-        free = raid_power * raid_power / (raid_power + fighting)
+        free = raid_power * raid_power / (raid_power + fighting) if raid_power else 0.0
         self._kill_villagers(free * seconds / seconds_per_villager(riders))
         self._burn(free, seconds)
-        for raid in raids:
-            if raid.goal is None:
-                raid.place = self._wander(raid.place)
+        if raid.goal is None and not fighting:
+            self._move_on(raid, seconds)
 
     def _stand_down(self) -> None:
         for squad in self.army:
@@ -307,11 +320,10 @@ class World:
         self.town.idle += building.mine.workers
         building.mine.workers = 0
 
-    def _wander(self, place: MapPlace) -> MapPlace:
-        x, y = (axis + self.rng.uniform(-_WANDER, _WANDER) for axis in place)
-        if math.dist((x, y), self.town.place) > NEAR_BASE / 2:
-            return place
-        return (x, y)
+    def _move_on(self, raid: Squad, seconds: float) -> None:
+        """Send raiders to another part of the base, once they were in this one for a while."""
+        if self.rng.random() < seconds / _RAID_STAYS_SECONDS:
+            raid.march(_around(self.town.place, (0.0, NEAR_BASE / 2), self.rng))
 
     def _fight_at_towns(self, seconds: float) -> None:
         for enemy in self.neighbours:

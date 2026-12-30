@@ -37,6 +37,4 @@ checks:
   - {measure: alive, at_least: 1}
   - {measure: villagers, at_least: 30}
   - {measure: standing, of: castle, at_least: 1}
-# So many riders still kill too many villagers in about half of the runs; before the rules
-# this scenario led to, no run passed. A bell that rings earlier makes it worse.
-pass_share: 0.3
+# A bell that rings earlier makes it worse.

@@ -23,9 +23,9 @@ if TYPE_CHECKING:
     from ..entity_utils import ResourceKind
     from ..players import MapPlace, MineKind
 
-# What one villager brings in a second, with its walks. In the 4 recorded games it was
-# 0.30 to 0.36 before upgrades.
-_GATHER_RATE = 0.33
+# What one villager brings in a second, with its walks: of the rates tried, the one that
+# gave the villagers and the ages of the game of 2026-12-29 at full speed best.
+_GATHER_RATE = 0.38
 # The game runs this much faster than the clock: in the recorded games the Feudal Age took
 # 86 s for 130 game seconds and the Imperial Age 122 s for 190, with the delay to read it.
 _GAME_SPEED = 1.7
@@ -37,8 +37,11 @@ _FARM_WOOD = 60.0
 # A mine has room for this many villagers, and wild food near the base for this many.
 _PLACES_AT_MINE = 25
 _PLACES_AT_WILD_FOOD = 14
-# Without a mining camp they carry every load to the Town Center.
+# Without a camp beside them they carry every load to the Town Center.
 _PACE_WITHOUT_CAMP = 0.3
+# A lumber camp has trees near it for this many. On 2026-12-29 up to 25 woodcutters shared
+# one camp, and each brought in less than half of what those of other games did.
+_WOODCUTTERS_PER_CAMP = 12
 # Farms that fit around each building food is brought to.
 _FARMS_PER_DROP_OFF = 8
 _ROOM: Mapping[str, int] = {WORKER_HOME: 5, "house": 5, "castle": 20}
@@ -153,6 +156,13 @@ class OwnTown:
         places = _FARMS_PER_DROP_OFF * sum(self.count(kind) for kind in _FOOD_DROP_OFFS)
         return self.farms + self._under_way(_FARM) < places
 
+    @property
+    def _woodcutters_at_full_pace(self) -> float:
+        """How many woodcutters beside a camp bring in what all of them do."""
+        places = _WOODCUTTERS_PER_CAMP * self.count("lumber_camp")
+        near = min(self.woodcutters, places)
+        return near + (self.woodcutters - near) * _PACE_WITHOUT_CAMP
+
     def count(self, kind: str) -> int:
         return sum(each.kind == kind and each.stands for each in self.buildings)
 
@@ -260,7 +270,7 @@ class OwnTown:
     def gather(self, seconds: float) -> None:
         food = self._gather("food", self.farmers, seconds)
         self.bank["wood"] = max(self.bank["wood"] - food / _FARM_FOOD * _FARM_WOOD, 0.0)
-        self._gather("wood", self.woodcutters, seconds)
+        self._gather("wood", self._woodcutters_at_full_pace, seconds)
         self.wild_food -= self._gather("food", self.hunters, seconds)
         if self.wild_food <= 0:
             self.idle += self.hunters

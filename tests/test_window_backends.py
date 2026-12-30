@@ -11,7 +11,6 @@ pytest.importorskip("Quartz")
 
 from gameplay_agent import screen_macos
 from gameplay_agent import window_macos as wm
-from gameplay_agent.capture import Frame
 from gameplay_agent.window import GameGeometry
 
 from tests.window_fakes import MAC_GAME
@@ -261,9 +260,14 @@ class _FakeStream:
         opened.append(geometry)
         self.top = 66
         self.stopped = False
+        self.stills = 0
 
     def take(self) -> tuple[object, float]:
         return "buffer", 7.5
+
+    def still(self) -> object:
+        self.stills += 1
+        return "still"
 
     def stop(self) -> None:
         self.stopped = True
@@ -326,23 +330,20 @@ def test_the_stream_needs_the_window_number() -> None:
 
 
 def test_an_old_stream_frame_is_replaced_by_a_still_capture() -> None:
-    stills: list[GameGeometry] = []
+    used: list[object] = []
 
-    def still(area: GameGeometry) -> Frame:
-        stills.append(area)
-        return Frame(b"", area.width, area.height, 9.0)
+    def to_rgb(buffer: object, _top: int) -> np.ndarray:
+        used.append(buffer)
+        return np.zeros((MAC_GAME.height, MAC_GAME.width, 3), dtype=np.uint8)
 
-    def no_pixels(_buffer: object, _top: int) -> np.ndarray:
-        raise AssertionError("an old stream frame must not be used")
-
-    now = [7.6]  # The fake stream's frame arrived at 7.5.
+    # The fake stream's frame arrived at 7.5, and a paused game sends no newer one.
+    paused_at = 7.5 + screen_macos.STREAM_MAX_AGE_SECONDS + 0.01
     grabber = screen_macos.StreamGrabber(
-        lambda g: _FakeStream(g, []), no_pixels, still=still, clock=lambda: now[0]
+        lambda g: _FakeStream(g, []), to_rgb, clock=lambda: paused_at
     )
-    now[0] = 7.5 + screen_macos.STREAM_MAX_AGE_SECONDS + 0.01  # Paused: no new frames.
     frame = grabber.grab(MAC_GAME, 1)
-    assert stills == [MAC_GAME]
-    assert frame.captured_at == 9.0  # The still's own time, not the old frame's.
+    assert used == ["still"]
+    assert frame.captured_at == paused_at  # The still's own time, not the old frame's.
 
 
 class _ArrivingStream(_FakeStream):
@@ -357,45 +358,39 @@ class _ArrivingStream(_FakeStream):
         return "buffer", at
 
 
-def _waiting_grabber(
-    times: list[float], stills: list[GameGeometry]
-) -> tuple[screen_macos.StreamGrabber, list[float]]:
+def _waiting_grabber(stream: _ArrivingStream) -> tuple[screen_macos.StreamGrabber, list[float]]:
     now = [7.6]
 
     def sleep(seconds: float) -> None:
         now[0] += seconds
 
-    def still(area: GameGeometry) -> Frame:
-        stills.append(area)
-        return Frame(b"", area.width, area.height, now[0])
-
     def to_rgb(_buffer: object, _top: int) -> np.ndarray:
         return np.zeros((MAC_GAME.height, MAC_GAME.width, 3), dtype=np.uint8)
 
     grabber = screen_macos.StreamGrabber(
-        lambda g: _ArrivingStream(g, times), to_rgb, still=still, clock=lambda: now[0], sleep=sleep
+        lambda _: stream, to_rgb, clock=lambda: now[0], sleep=sleep
     )
     return grabber, now
 
 
 def test_a_grab_after_an_input_waits_for_a_newer_frame() -> None:
-    stills: list[GameGeometry] = []
     # The newest frame predates the request at 7.55; the next one arrives at 7.58.
-    grabber, _now = _waiting_grabber([7.5, 7.5, 7.58], stills)
+    stream = _ArrivingStream(MAC_GAME, [7.5, 7.5, 7.58])
+    grabber, _now = _waiting_grabber(stream)
     frame = grabber.grab(MAC_GAME, 1, after=7.55)
     assert frame.captured_at == 7.58
-    assert stills == []
+    assert stream.stills == 0
 
 
 def test_a_grab_after_an_input_takes_a_still_when_no_newer_frame_comes() -> None:
-    stills: list[GameGeometry] = []
-    grabber, now = _waiting_grabber([7.5], stills)
+    stream = _ArrivingStream(MAC_GAME, [7.5])
+    grabber, now = _waiting_grabber(stream)
     frame = grabber.grab(MAC_GAME, 1, after=7.55)
-    assert stills == [MAC_GAME]
+    assert stream.stills == 1
     assert frame.captured_at == now[0]
     assert frame.captured_at > 7.55
 
 
 def test_a_grab_without_after_takes_the_newest_frame_at_once() -> None:
-    grabber, _now = _waiting_grabber([7.5, 7.58], [])
+    grabber, _now = _waiting_grabber(_ArrivingStream(MAC_GAME, [7.5, 7.58]))
     assert grabber.grab(MAC_GAME, 1).captured_at == 7.5

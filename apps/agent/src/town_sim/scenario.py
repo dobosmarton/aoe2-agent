@@ -123,8 +123,8 @@ class Town(_Part):
     soldiers_at: EnemyColor | None = None
     buildings: Mapping[str, int] = Field(default={"town_center": 1})
     farms: int = 0
-    # Food from sheep, berries and deer near the base.
-    wild_food: Drawn = (2400, 2900)
+    # Food from sheep and berries near the base. The agent hunts neither boar nor deer.
+    wild_food: Drawn = (900, 2600)
     researched: tuple[str, ...] = ()
 
 

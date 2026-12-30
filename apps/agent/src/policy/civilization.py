@@ -106,6 +106,10 @@ class Civilization:
             return price
         return self.prices.get(spec.id, spec.cost)
 
+    def total_cost_of(self, spec: ActionSpec) -> int:
+        """What `cost_of` asks for, all resources together."""
+        return sum(amount for _, amount in self.cost_of(spec))
+
     def description_of(self, spec: ActionSpec) -> str:
         """The catalog description, naming the unit when the action is the unique unit's."""
         if self.unique_unit is None or spec.id not in UNIQUE_UNIT_ACTIONS:

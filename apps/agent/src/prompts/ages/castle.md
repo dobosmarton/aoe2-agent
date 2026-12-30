@@ -15,7 +15,7 @@ A villager has two build menus, economic (`menu="q"`) and military (`menu="w"`).
 ## Economy
 
 - Under 80 population, keep the Town Center producing villagers. Above that, put the army first and only replace lost villagers.
-- Aim for 15-18 villagers on food, 10-12 on wood, 6-8 on gold, and 3-4 on stone if you plan a castle.
+- Aim for 15-18 villagers on food, 10-12 on wood, 6-8 on gold, and 3-4 on stone until a castle stands.
 
 ## Military
 
@@ -26,7 +26,7 @@ Have an archery range, a stable and a siege workshop (`build` `menu="w"` `buildi
 
 Research attack and armor at the blacksmith for the unit type you have most of.
 
-**Castle:** 650 stone (`build` `menu="w"` `building_key="c"`). It shoots at attackers and trains the unique unit.
+**Castle:** 650 stone (`build` `menu="w"` `building_key="c"`). It shoots at attackers and trains the unique unit. Build the first one before enemies come: a raid can end an undefended base within a minute.
 
 ## Imperial Age
 

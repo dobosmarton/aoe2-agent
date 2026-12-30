@@ -1,11 +1,11 @@
-"""Order a house in many drawn villages, and count how often the first order brings one.
+"""Order a building in many drawn villages, and count how often the first order brings it.
 
-Usage: python -m gameplay_agent.screen_sim.run [--villages 30]
+Usage: python -m gameplay_agent.screen_sim.run [--villages 30] [--building castle] [--speed slowed]
        python -m gameplay_agent.screen_sim.run --seed 7 [--show tmp/village]
 
 With `--seed` it plays one village and prints what the agent logs. With `--show` it also
 writes a page that shows each input, to open in a browser. It ends with 1 when too few
-orders bring a house.
+orders bring the building.
 """
 
 from __future__ import annotations
@@ -17,9 +17,10 @@ import statistics
 import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 import structlog
 from detection.inference.detector import get_detector
@@ -27,27 +28,38 @@ from detection.inference.detector import get_detector
 from ..config import config
 from ..entity_snapshot import MAX_SPATIAL_AGE_SECONDS
 from .album import Album
-from .play import Attempt, order_house
+from .blueprint import BLUEPRINTS
+from .play import Attempt, Trial, order_building
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from detection.inference.detector import EntityDetector
+
 
 _VILLAGES = 30
 # More would keep the detector longer than the recorded delays, and views would be too old.
 _PROCESSES = 4
 _PASS_SHARE = 0.9
-# Seconds that one detection takes, from the fastest in steps of a tenth of all. With these,
-# a view is as old when it arrives as in the game of 2026-12-29: 0.9 s in the middle, and
-# 21% of 518 views too old for a click.
-_DELAYS = (0.05, 0.13, 0.18, 0.24, 0.32, 0.43, 0.51, 0.62, 0.78, 1.04, 2.0)
+Speed: TypeAlias = Literal["full", "slowed"]
+# Seconds that one detection takes, from the fastest in steps of a tenth of all, in two
+# games of 2026-12-29: one at full speed, and one where macOS slowed the agent and a view
+# was 0.9 s old in the middle when it arrived. Clicks that go where something stood a
+# moment ago only fail in the second.
+_DELAYS: Mapping[Speed, tuple[float, ...]] = MappingProxyType(
+    {
+        "full": (0.047, 0.049, 0.05, 0.051, 0.052, 0.053, 0.054, 0.056, 0.06, 0.073, 0.125),
+        "slowed": (0.05, 0.13, 0.18, 0.24, 0.32, 0.43, 0.51, 0.62, 0.78, 1.04, 2.0),
+    }
+)
 
 
 class _Arguments(argparse.Namespace):
     villages: int
     seed: int | None
     show: Path | None
+    speed: Speed
+    building: str
 
 
 def main() -> None:
@@ -57,27 +69,30 @@ def main() -> None:
     parser.add_argument("--villages", type=int, default=_VILLAGES)
     parser.add_argument("--seed", type=int, help="play this one village and show the log")
     parser.add_argument("--show", type=Path, help="write a page with the pictures of --seed here")
+    parser.add_argument("--speed", choices=tuple(_DELAYS), default="full")
+    parser.add_argument("--building", choices=tuple(BLUEPRINTS), default="house")
     arguments = parser.parse_args(namespace=_Arguments())
+    trial = Trial(BLUEPRINTS[arguments.building], _DELAYS[arguments.speed])
     if arguments.seed is not None:
-        _show_one(arguments.seed, arguments.show)
+        _show_one(arguments.seed, trial, arguments.show)
         return
-    attempts = play_villages(range(1, arguments.villages + 1))
+    attempts = play_villages(range(1, arguments.villages + 1), trial)
     print("\n".join(summary(attempts)))
     sys.exit(0 if share_placed(attempts) >= _PASS_SHARE else 1)
 
 
-def play_villages(seeds: Sequence[int]) -> list[Attempt]:
+def play_villages(seeds: Sequence[int], trial: Trial) -> list[Attempt]:
     with ProcessPoolExecutor(_PROCESSES, initializer=_silence_logs) as pool:
-        return list(pool.map(play_village, seeds))
+        return list(pool.map(partial(_play_village, trial=trial), seeds))
 
 
-def play_village(seed: int) -> Attempt:
-    return asyncio.run(order_house(seed, _detector(), _DELAYS))
+def _play_village(seed: int, trial: Trial, album: Album | None = None) -> Attempt:
+    return asyncio.run(order_building(trial, seed, _detector(), album))
 
 
-def _show_one(seed: int, folder: Path | None) -> None:
+def _show_one(seed: int, trial: Trial, folder: Path | None) -> None:
     album = None if folder is None else Album()
-    line = _line(asyncio.run(order_house(seed, _detector(), _DELAYS, album)))
+    line = _line(_play_village(seed, trial, album))
     print(line)
     if album is not None and folder is not None:
         print(f"open {album.write(folder, line)}")
@@ -94,7 +109,7 @@ def summary(attempts: Sequence[Attempt]) -> list[str]:
     return [
         *(_line(attempt) for attempt in attempts),
         "",
-        f"{share_placed(attempts):.0%} of {len(attempts)} orders brought a house",
+        f"{share_placed(attempts):.0%} of {len(attempts)} orders brought the building",
         f"  builder found with the key: {_score(each for each in attempts if each.idle_villager)}",
         f"  builder found with a click: {_score(each for each in attempts if not each.idle_villager)}",
         *(f"  {count} x {failure}" for failure, count in failures.most_common()),
@@ -110,7 +125,7 @@ def _score(attempts: Iterable[Attempt]) -> str:
 
 
 def _line(attempt: Attempt) -> str:
-    result = "house" if attempt.placed else f"no house: {attempt.failure}"
+    result = "built" if attempt.placed else f"not built: {attempt.failure}"
     ages = " ".join(f"{age:.1f}" for age in attempt.view_ages)
     return f"village {attempt.seed:>3}  {attempt.seconds:>4.1f} s  views {ages:<24}  {result}"
 

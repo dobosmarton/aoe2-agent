@@ -13,6 +13,8 @@ from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.state import PolicyState
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from gameplay_agent.policy.arbiter import Choice
 
 JOBS = {"food": 30, "wood": 20, "gold": 20, "stone": 10}
@@ -20,6 +22,8 @@ BASE = PlayerGroup("blue", (2800, 1700), 900, (0.8, 0.4))
 RED = PlayerGroup("red", (2600, 1750), 200, (0.3, 0.4))
 # About 15 units that stand together.
 RAIDERS = PlayerGroup("cyan", (2790, 1710), 100, (0.75, 0.4))
+# A base with a building that shoots: it asks for no castle of its own.
+GUARDED: Mapping[str, object] = {"building_counts": {"lumber_camp": 2, "tower": 1}}
 DARK = DarkPlace((2690, 1690), (0.65, 0.4))
 
 
@@ -41,6 +45,7 @@ def town(**changes: object) -> PolicyState:
         buildings_seen=frozenset(
             {"mill", "lumber_camp", "mining_camp", "barracks", "stable", "blacksmith", "market"}
         ),
+        building_counts={"lumber_camp": 2},
         visible_classes=frozenset({"villager", "tree", "gold_mine", "stone_mine", "farm"}),
         captured_at=1000.0,
     )

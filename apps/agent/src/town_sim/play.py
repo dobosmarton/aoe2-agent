@@ -47,30 +47,31 @@ _CLOCK_START = 10_000.0
 _LOOK_SECONDS = 2.0
 _SAMPLE_SECONDS = 10.0
 _GOALS_SECONDS = 30.0
-# From the end of one action to the start of the next, in the recorded games.
-_THINK_SECONDS = 0.8
+# From the end of one action to the start of the next, in the game of 2026-12-29 at full
+# speed: before it macOS slowed the agent, and each order took about 4 times as long.
+_THINK_SECONDS = 0.2
 # The resource bar is read this soon after the last input of an order.
-_READ_AFTER = 0.8
+_READ_AFTER = 0.2
 # How long after it stands a building is in view.
 _NOTICED_AFTER = (2.0, 25.0)
 # How long each order took, from its first input to the reading after it.
 _ORDER_SECONDS: Mapping[str, float] = MappingProxyType(
     {
-        "build": 8.5,
-        "research": 3.9,
-        "queue_villager": 4.5,
-        "train_unit": 6.1,
-        "assign_idle": 3.5,
-        "reassign": 2.2,
-        "read_army": 2.1,
-        "attack_army": 8.2,
-        "defend_base": 7.3,
-        "gather_army": 8.7,
-        "aim_siege": 1.0,
-        "read_unique_unit": 6.0,
+        "build": 3.0,
+        "research": 1.1,
+        "queue_villager": 1.2,
+        "train_unit": 1.2,
+        "assign_idle": 1.2,
+        "reassign": 0.7,
+        "read_army": 0.7,
+        "attack_army": 3.0,
+        "defend_base": 4.3,
+        "gather_army": 2.3,
+        "aim_siege": 0.5,
+        "read_unique_unit": 1.5,
     }
 )
-_OTHER_ORDER_SECONDS = 3.6
+_OTHER_ORDER_SECONDS = 1.6
 # The scout every game starts with is not one the agent bought.
 _GIVEN_SOLDIERS = Counter({"scout_cavalry": 1})
 

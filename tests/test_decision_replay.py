@@ -44,7 +44,7 @@ _FULL = town(
     guard_post=GuardPost((3, 4), (0.5, 0.5)),
     repair=RepairJob("castle", 0.4),
     last_attack=AttackOrder("red", 900.0, 200),
-    army=ArmyReading(idle=True, at=990.0, soldiers=12),
+    army=ArmyReading(idle=True, at=995.0, soldiers=12),
     enemy_peaks={"red": 300},
     players_out=frozenset({"green"}),
     lost_buildings=frozenset({"stable"}),

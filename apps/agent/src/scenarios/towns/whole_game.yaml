@@ -31,4 +31,3 @@ checks:
   - {measure: orders, of: build_mining_camp, at_most: 20}
   - {measure: attacks_on_the_dead, at_most: 2}
   - {measure: enemies_left, at_most: 1}
-pass_share: 0.8

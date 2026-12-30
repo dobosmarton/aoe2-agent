@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
-from gameplay_agent.mac_memory import MemoryReading, parse_reading
+from gameplay_agent.mac_memory import MemoryReading, agent_memory_mb, parse_reading
+
+_HELD_MB = 200
 
 
 def _printed(free: int, swap: float) -> str:
@@ -27,3 +31,12 @@ def test_other_output_gives_no_reading(output: str) -> None:
 def test_memory_is_low_with_little_free_or_much_swap(free: int, swap: float, low: bool) -> None:
     reading = parse_reading(_printed(free, swap))
     assert reading is not None and reading.is_low is low
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="reads a macOS counter")
+def test_the_memory_of_the_agent_grows_with_what_it_holds() -> None:
+    before = agent_memory_mb() or 0
+    held = bytearray(b"x") * _HELD_MB * 1024 * 1024
+    after = agent_memory_mb() or 0
+    del held
+    assert after - before >= 0.9 * _HELD_MB

@@ -8,6 +8,7 @@ from gameplay_agent.hud_layout import hud_layout_for
 from gameplay_agent.targeting import click_point, gather_target, takes_click_from
 
 _LAYOUT = hud_layout_for(3024, 1898)
+_TILE = 88.0
 
 
 def _thing(
@@ -70,6 +71,8 @@ def test_a_point_a_pixel_off_another_box_is_not_clear() -> None:
         ("villager", "cow", True),
         ("tree", "villager", True),
         ("gold_mine", "mining_camp", True),
+        ("sheep", "town_center", False),  # It is eaten in front of the building.
+        ("villager", "town_center", True),
     ],
 )
 def test_which_objects_take_a_click(target: str, other: str, takes: bool) -> None:
@@ -79,16 +82,41 @@ def test_which_objects_take_a_click(target: str, other: str, takes: bool) -> Non
 def test_the_nearest_reachable_resource_is_the_gather_target() -> None:
     near_but_hidden = _thing("near", "gold_mine", (500, 10, 600, 80))
     far = _thing("far", "gold_mine", (2000, 1000, 2100, 1080))
-    target = gather_target([near_but_hidden, far], "gold", (700, 300), _LAYOUT)
+    target = gather_target([near_but_hidden, far], "gold", (700, 300), _LAYOUT, _TILE)
     assert target is not None and target.entity_id == "far"
 
 
 def test_a_resource_covered_by_another_object_is_not_a_gather_target() -> None:
     sheep = _thing("sheep", "sheep", (1470, 770, 1530, 830))
     villager = _thing("v", "villager", (1465, 765, 1535, 835))
-    assert gather_target([sheep, villager], "food", (1500, 800), _LAYOUT) is None
+    assert gather_target([sheep, villager], "food", (1500, 800), _LAYOUT, _TILE) is None
 
 
 def test_an_unsure_detection_is_not_a_gather_target() -> None:
     tree = _thing("tree", "tree", (1000, 700, 1100, 900), confidence=0.3)
-    assert gather_target([tree], "wood", (1000, 800), _LAYOUT) is None
+    assert gather_target([tree], "wood", (1000, 800), _LAYOUT, _TILE) is None
+
+
+_CAMP = _thing("camp", "lumber_camp", (1900, 850, 2060, 950))
+
+
+def test_a_tree_beside_a_camp_goes_before_a_nearer_one() -> None:
+    near = _thing("near", "tree", (900, 800, 1000, 900))
+    beside_camp = _thing("beside", "tree", (2100, 800, 2200, 900))
+    target = gather_target([_CAMP, near, beside_camp], "wood", (950, 850), _LAYOUT, _TILE)
+    assert target is not None and target.entity_id == "beside"
+
+
+def test_a_forest_is_as_far_from_a_camp_as_the_click_on_it() -> None:
+    lone_tree = _thing("lone", "tree", (1500, 850, 1560, 950))
+    forest = _thing("forest", "tree", (2080, 300, 2900, 900))  # The click goes to its middle.
+    target = gather_target([_CAMP, lone_tree, forest], "wood", (2400, 600), _LAYOUT, _TILE)
+    assert target is not None and target.entity_id == "lone"
+
+
+def test_a_camp_of_another_kind_draws_no_woodcutter() -> None:
+    mining_camp = _thing("mines", "mining_camp", (1900, 850, 2060, 950))
+    near = _thing("near", "tree", (900, 800, 1000, 900))
+    beside_mines = _thing("beside", "tree", (2100, 800, 2200, 900))
+    target = gather_target([mining_camp, near, beside_mines], "wood", (950, 850), _LAYOUT, _TILE)
+    assert target is not None and target.entity_id == "near"

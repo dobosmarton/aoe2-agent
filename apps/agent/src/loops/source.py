@@ -25,6 +25,7 @@ from ..camera_motion import (
     cursor_exclusions,
     estimate_motion,
 )
+from ..close_look import CloseLook, food_in_cut, with_food
 from ..config import config
 from ..detection_phase import DetectionBusyError, detect_frame, summarize_frame, takes_pixels
 from ..detector_scale import DetectorScale, frame_image, restore, shrunk_jpeg
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from detection.inference.detector import EntityDetector
     from detection.inference.ownership import Owner
     from detection.inference.remote_detector import RemoteDetector
+    from PIL import Image
 
     from ..diagnostic_writer import DiagnosticWriter
     from ..entity_snapshot import EntitySnapshot
@@ -235,6 +237,8 @@ class GameSource:
         self._tracking = make_tracking()
         self._history = self._tracking.tracker
         self._scale = DetectorScale()
+        self._close_look = CloseLook()
+        self._routine_hud_reads = 0
         self._last_analysis: np.ndarray | None = None
         self._last_camera_command_revision = -1
         self._last_geometry: tuple[int, int, tuple[int, int, int, int] | None] | None = None
@@ -638,13 +642,18 @@ class GameSource:
         timings: TickTimings,
     ) -> ResourceReadings:
         """Read the resource bar, and show the OCR boxes it calibrated."""
+        routine = tick > 0
         with timings.phase("ocr"):
             hud_readings, calib = await read_hud_pixels(
                 pixels.pixels(),
-                turn=tick,
+                turn=self._routine_hud_reads,
                 full_size=(pixels.width, pixels.height),
-                mode="critical" if tick == 0 else "routine",
+                mode="routine" if routine else "critical",
             )
+        # The age is read on one routine reading in a few. Counted by frames it was missed
+        # for up to 106 s in the game of 2026-12-29: the bar was read on every fifth one.
+        if routine:
+            self._routine_hud_reads += 1
         if self._overlay is not None and calib is not None:
             self._overlay.set_ocr_fields(calib.field_rects())
         return hud_readings
@@ -712,7 +721,7 @@ class GameSource:
         scale = self._scale.scale
         if takes_pixels(detector):
             image = await in_background(frame_image, pixels, scale)
-            entities = await detect_frame(detector, image)
+            entities = await self._look_closer(await detect_frame(detector, image), image)
         elif scale == 1.0 and screenshot is not None:
             entities = await detect_frame(detector, screenshot)
         else:
@@ -722,6 +731,20 @@ class GameSource:
             entities = restore(entities, scale)
         self._scale.observe(entities, (pixels.shape[1], pixels.shape[0]))
         return entities
+
+    async def _look_closer(
+        self, entities: tuple[EntitySnapshot, ...], image: Image.Image
+    ) -> tuple[EntitySnapshot, ...]:
+        """`entities`, with the food a second detection around the Town Center finds, if due."""
+        detector = self._detector
+        now = time.monotonic()
+        cut = self._close_look.cut(entities, image.size, now)
+        if detector is None or cut is None:
+            return entities
+        closer = await detect_frame(detector, image.crop((cut.x0, cut.y0, cut.x1, cut.y1)))
+        found = food_in_cut(closer, cut)
+        self._close_look.note(found, now)
+        return with_food(entities, found, cut)
 
     def _save_sample(self, screenshot: bytes, tick: int) -> None:
         """Write a sampled published detection using its existing JPEG."""

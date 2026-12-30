@@ -5153,14 +5153,14 @@ def _nothing_to_gather(kind: ResourceKind) -> ActionResult:
 
 
 def _target_in_view(kind: ResourceKind) -> ClickTarget | None:
-    """What to gather of `kind`, nearest the middle of the view."""
+    """What to gather of `kind`: with the shortest way to a drop-off, then nearest the middle."""
     width, height = _window_size()
     return _to_gather(kind, (width / 2, height / 2))
 
 
 def _to_gather(kind: ResourceKind, origin: tuple[float, float]) -> ClickTarget | None:
-    """The nearest thing to gather `kind` from: food first where no farm is needed."""
-    found = gather_target(_detected_entities, kind, origin, _layout())
+    """The best thing to gather `kind` from: food first where no farm is needed."""
+    found = gather_target(_detected_entities, kind, origin, _layout(), _tile_width())
     if found is not None or kind != "food":
         return found
     return nearest_of(_detected_entities, _free_farms(), origin, _layout())

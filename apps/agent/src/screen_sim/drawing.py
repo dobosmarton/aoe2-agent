@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .digits import number
 from .ground import on_ground
 from .scene import HEIGHT, WIDTH
 from .sprites import art, resource_bar, sprites
@@ -25,7 +26,12 @@ _NAME_INK = (20, 14, 8)
 _RESOURCE_BAR = (0, 0, 1286, 92)  # The picture also holds some of the map beside it.
 # Where the bar shows each value, and the plain part of the bar around it.
 _WOOD_BOX = (80, 26, 162, 64)
+_VALUE_INSET = 5  # From the left edge of its box to a value.
+_NUMBERS_TOP = 28  # Where the bar's own digits start.
 _POPULATION_BOX = (706, 26, 800, 64)
+_FULL_HOUSES = "35/35"  # So the agent wants a house.
+_STONE_BOX = (546, 26, 626, 64)
+_AGE_BOX = (1030, 26, 1210, 64)
 _IDLE_BADGE = (820, 20, 870, 68)
 _IDLE_COUNT_AT = (846, 42)
 _IDLE_YELLOW = (236, 190, 30)
@@ -47,7 +53,7 @@ def draw(scene: Scene) -> Image.Image:
     frame = _ground(scene)
     _draw_things(frame, scene)
     if scene.placing:
-        _draw_house_on_cursor(frame, scene)
+        _draw_building_on_cursor(frame, scene)
     _draw_hud(frame, scene)
     return frame
 
@@ -68,11 +74,10 @@ def _draw_things(frame: Image.Image, scene: Scene) -> None:
         frame.paste(picture.image, picture.corner(*scene.on_screen(each.place)), picture.image)
 
 
-def _draw_house_on_cursor(frame: Image.Image, scene: Scene) -> None:
-    fits = scene.house_fits()
-    house = sprites()["house_0"][0]
-    corner = house.corner(*scene.on_screen(scene.house_place()))
-    picture = _tinted("house_0", _ACCEPTED if fits else _REFUSED)
+def _draw_building_on_cursor(frame: Image.Image, scene: Scene) -> None:
+    sprite = scene.ordered.sprite
+    corner = sprites()[sprite][0].corner(*scene.on_screen(scene.building_place()))
+    picture = _tinted(sprite, _ACCEPTED if scene.building_fits() else _REFUSED)
     frame.paste(picture, corner, picture)
 
 
@@ -88,20 +93,27 @@ def _tinted(sprite: str, colour: tuple[int, int, int]) -> Image.Image:
 def _draw_hud(frame: Image.Image, scene: Scene) -> None:
     hud = _hud()
     frame.paste(hud, (0, 0), hud)
-    _write_value(frame, _WOOD_BOX, str(scene.wood))
-    _write_value(frame, _POPULATION_BOX, scene.population)
+    _write_number(frame, _WOOD_BOX, scene.bank["wood"])
+    _write_number(frame, _STONE_BOX, scene.bank["stone"])
+    _write_text(frame, _AGE_BOX, scene.ordered.age)
+    _write_text(frame, _POPULATION_BOX, _FULL_HOUSES)
     if scene.idle_count:
         _light_idle_badge(frame, scene.idle_count)
     if scene.selected is not None:
         ImageDraw.Draw(frame).text(_NAME_AT, scene.selected.name, _NAME_INK, _font(_NAME_SIZE))
 
 
-def _write_value(frame: Image.Image, box: tuple[int, int, int, int], value: str) -> None:
+def _write_number(frame: Image.Image, box: tuple[int, int, int, int], value: int) -> None:
     """Write over the value that the bar's picture shows."""
+    ImageDraw.Draw(frame).rectangle(box, _BAR_BLACK)
+    frame.paste(number(value, _BAR_BLACK), (box[0] + _VALUE_INSET, _NUMBERS_TOP))
+
+
+def _write_text(frame: Image.Image, box: tuple[int, int, int, int], text: str) -> None:
     pen = ImageDraw.Draw(frame)
     pen.rectangle(box, _BAR_BLACK)
     middle = (box[1] + box[3]) / 2
-    pen.text((box[0] + 5, middle), value, _VALUE_INK, _font(_VALUE_SIZE), anchor="lm")
+    pen.text((box[0] + _VALUE_INSET, middle), text, _VALUE_INK, _font(_VALUE_SIZE), anchor="lm")
 
 
 def _light_idle_badge(frame: Image.Image, count: int) -> None:

@@ -12,10 +12,17 @@ import pytest
 from gameplay_agent import executor as ex
 from gameplay_agent.hud_layout import hud_layout_for
 from gameplay_agent.placement_preview import PreviewRegion, changed_share, red_share
-from gameplay_agent.resource_ocr import calibration_for, detect_idle_present, idle_badge_box
+from gameplay_agent.resource_ocr import (
+    calibration_for,
+    detect_idle_present,
+    idle_badge_box,
+    prepare_hud_pixels,
+    read_resource_bar_pixels,
+)
 from gameplay_agent.screen import capture_native
 from gameplay_agent.screen_sim import run
 from gameplay_agent.screen_sim.album import Album
+from gameplay_agent.screen_sim.blueprint import CASTLE
 from gameplay_agent.screen_sim.desktop import LiveScene, use_desktop
 from gameplay_agent.screen_sim.drawing import draw
 from gameplay_agent.screen_sim.ground import Pixel, facing, on_ground, overlap, place_at
@@ -196,17 +203,17 @@ def test_a_click_on_a_panel_does_not_reach_the_map(scene: Scene) -> None:
 
 def test_a_house_on_free_ground_is_paid_and_gets_its_builder(scene: Scene) -> None:
     builder = scene.village.villagers[0]
-    before = scene.wood
+    before = scene.bank["wood"]
     _hold_house(scene)
     _click(scene, _FREE_GROUND)
-    assert (len(scene.foundations), before - scene.wood, builder.job) == (1, 25, "build")
+    assert (len(scene.foundations), before - scene.bank["wood"], builder.job) == (1, 25, "build")
 
 
 def test_a_house_on_taken_ground_is_refused(scene: Scene) -> None:
-    before = scene.wood
+    before = scene.bank["wood"]
     _hold_house(scene)
     _click(scene, _TOWN_CENTER)
-    assert (scene.foundations, scene.wood, scene.placing) == ([], before, True)
+    assert (scene.foundations, scene.bank["wood"], scene.placing) == ([], before, True)
 
 
 @pytest.mark.parametrize(
@@ -223,8 +230,55 @@ def test_the_agent_reads_the_house_on_the_cursor(scene: Scene, at: Pixel, red: b
 
 
 # ---------------------------------------------------------------------------
+# A castle
+# ---------------------------------------------------------------------------
+
+
+def _with_castle_on_cursor() -> Scene:
+    scene = Scene(make_village(Random(1)), CASTLE)
+    scene.selected = scene.village.villagers[0]
+    for key in ("w", "c"):
+        scene.press(key)
+    return scene
+
+
+def test_the_military_menu_leads_to_a_castle_paid_with_stone() -> None:
+    scene = _with_castle_on_cursor()
+    _click(scene, _FREE_GROUND)
+    assert (len(scene.foundations), scene.bank) == (1, {"wood": 2249, "stone": 260})
+
+
+def test_the_economic_menu_has_no_castle() -> None:
+    scene = Scene(make_village(Random(1)), CASTLE)
+    scene.selected = scene.village.villagers[0]
+    for key in ("q", "c"):
+        scene.press(key)
+    assert not scene.placing
+
+
+def test_a_castle_needs_more_ground_than_a_house() -> None:
+    castle = _with_castle_on_cursor()
+    castle.village.things = [castle.village.town_center]
+    house = Scene(castle.village)
+    for scene in (castle, house):
+        scene.cursor = scene.on_screen((-3.0, 0.0))  # The Town Center ends at -2.
+    assert (castle.building_fits(), house.building_fits()) == (False, True)
+
+
+# ---------------------------------------------------------------------------
 # The screen
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stone", [910, 260, 65])
+def test_the_agent_reads_a_number_put_together_from_the_games_digits(stone: int) -> None:
+    scene = Scene(make_village(Random(1)))
+    scene.bank["stone"] = stone
+    calibration = calibration_for(WIDTH, HEIGHT)
+    assert calibration is not None
+    bar = prepare_hud_pixels(_pixels(scene), (WIDTH, HEIGHT))
+    readings = read_resource_bar_pixels(bar, calibration, backend="template")
+    assert readings["stone"] == stone
 
 
 @pytest.mark.parametrize("idle", [False, True], ids=["nobody idle", "one idle"])
@@ -292,7 +346,7 @@ def test_the_summary_tells_how_the_builder_was_found() -> None:
     attempts = [_attempt(placed=True, idle_villager=True), _attempt(placed=False)]
     lines = run.summary(attempts)
     expected = [
-        "50% of 2 orders brought a house",
+        "50% of 2 orders brought the building",
         "  builder found with the key: 1 of 1",
         "  builder found with a click: 0 of 1",
         "  1 x no builder: old view",

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, assert_never
 
+from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
 from .civilization import BASE_GAME, Civilization
@@ -363,6 +364,15 @@ class PolicyState:
     def uncommitted(self, kind: Resource) -> int:
         """What is banked of one resource and not yet owed to an unsettled purchase."""
         return self.banked(kind) - self.reserved_resources.get(kind, 0)
+
+    @property
+    def lacking(self) -> frozenset[ResourceKind]:
+        """The resources the bank holds too little of for the purchase that is saved for."""
+        return frozenset(
+            kind
+            for kind in RESOURCE_KINDS
+            if self.uncommitted(kind) < self.saved_resources.get(kind, 0)
+        )
 
     def spare(self, kind: Resource) -> int:
         """What is uncommitted and not saved for a purchase that matters more."""

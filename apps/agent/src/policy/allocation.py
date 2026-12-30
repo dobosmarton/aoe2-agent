@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal
 
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
+from .catalog import AGE_UPS, BY_ID
+from .strong_point import missing_strong_point
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
+    from .catalog import ActionSpec, AgeUp
     from .state import PolicyState
 
 # Default per-age targets used until the strategist answers, including when
@@ -34,6 +38,12 @@ _CASTLE_GOLD_COST = 200
 _BANK_IS_ENOUGH: Final = 1500
 _BANK_IS_FULL: Final = 3000
 _SMALLEST_SHARE: Final = 0.2
+# What one villager gathers in a second, roughly the same for every resource.
+GATHER_RATE: Final = 0.33
+# As many villagers gather what the large purchases ahead still lack as bring it in within
+# this long, but never more than a part of them.
+_GATHERED_WITHIN_SECONDS: Final = 120.0
+_MOST_PULLED: Final = 0.3
 # Targets are whole numbers: this keeps the parts of a share.
 _PARTS: Final = 10
 # How far both ends of a move must be from their target share, in villagers. At one,
@@ -123,7 +133,57 @@ def for_state(
         base = _with_extra(base, "wood")
     if state.age == "Feudal Age" and state.gold < _CASTLE_GOLD_COST:
         base = _with_extra(base, "gold")
-    return _less_of_the_banked(base, state)
+    return _towards_large_purchases(_less_of_the_banked(base, state), state)
+
+
+def _towards_large_purchases(base: Allocation, state: PolicyState) -> Allocation:
+    """`base` with a part of the villagers on what the large purchases ahead still lack.
+
+    On 2026-12-29 the agent held 1,300 food for 6 minutes and waited for 175 wood.
+    """
+    lacking = _still_lacking(state)
+    total = sum(lacking.values())
+    staffed = sum(state.villager_jobs.get(kind, 0) for kind in RESOURCE_KINDS)
+    if not total or not staffed or not state.calm:
+        return base
+    needed = total / (GATHER_RATE * _GATHERED_WITHIN_SECONDS)
+    pull = min(needed / staffed, _MOST_PULLED)
+
+    def share(kind: ResourceKind) -> float:
+        return (1 - pull) * base.share(kind) + pull * lacking.get(kind, 0) / total
+
+    return Allocation({kind: round(100 * share(kind)) for kind in gatherable_kinds(state.age)})
+
+
+def _still_lacking(state: PolicyState) -> dict[ResourceKind, int]:
+    """What the bank lacks of the price of all the large purchases ahead."""
+    price = Counter[ResourceKind]()
+    for purchase in _large_purchases(state):
+        price.update(dict(state.civilization.cost_of(purchase)))
+    return {kind: max(amount - state.banked(kind), 0) for kind, amount in price.items()}
+
+
+def _large_purchases(state: PolicyState) -> list[ActionSpec]:
+    """The next age with the cheapest buildings it still asks for, and a building that
+    shoots while the base has none."""
+    strong_point = missing_strong_point(state)
+    purchases = [] if strong_point is None else [strong_point]
+    age_up = AGE_UPS.get(state.age)
+    if age_up is not None:
+        purchases.append(BY_ID[age_up.action_id])
+        purchases += [BY_ID[f"build_{name}"] for name in _cheapest_missing(age_up, state)]
+    return purchases
+
+
+def _cheapest_missing(age_up: AgeUp, state: PolicyState) -> list[str]:
+    """The cheapest buildings `age_up` still asks for, those paid already left out."""
+    there = state.buildings_seen | state.building_purchases
+    missing = age_up.buildings - there
+
+    def price(building: str) -> tuple[int, str]:
+        return (state.civilization.total_cost_of(BY_ID[f"build_{building}"]), building)
+
+    return sorted(missing, key=price)[: age_up.missing(there)]
 
 
 def _less_of_the_banked(base: Allocation, state: PolicyState) -> Allocation:

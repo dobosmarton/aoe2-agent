@@ -79,6 +79,13 @@ GATHER_CLASSES_BY_KIND: dict[ResourceKind, frozenset[str]] = {
     **CLASSES_BY_KIND,
     "food": CLASSES_BY_KIND["food"] - {"farm", "boar", "rhinoceros", "deer"},
 }
+# The buildings that take in what villagers gather of each kind.
+DROP_OFF_CLASSES_BY_KIND: dict[ResourceKind, frozenset[str]] = {
+    "food": frozenset({"town_center", "mill"}),
+    "wood": frozenset({"town_center", "lumber_camp"}),
+    "gold": frozenset({"town_center", "mining_camp"}),
+    "stone": frozenset({"town_center", "mining_camp"}),
+}
 # Camps/drop-offs that also signal a villager's job (used by the job model, not for
 # gather targeting — you can't right-click a lumber camp to chop). A mining camp
 # serves both gold and stone; it maps to gold here (the common case) and stone

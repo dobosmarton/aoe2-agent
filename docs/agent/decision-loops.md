@@ -110,8 +110,8 @@ A need is a fact that must become true: room for more people, an income of gold,
 | Class | Examples |
 |---|---|
 | 1. Survive | Enemies move in the base; no Town Center stands; food is almost gone and does not rise |
-| 2. Unblock | No room; idle villagers; many villagers were lost; a damaged building; a building nobody finished; a lost building that a goal needs; no income of a resource that a goal needs; a resource that is almost gone and that hardly anybody gathers |
-| 3. Goals | Everything the strategist asks for, and the next age. Work for an army that rests away. In danger, the army as well |
+| 2. Unblock | No room; idle villagers; many villagers were lost; a damaged building; a building nobody finished; a lost building that a goal needs; no income of a resource that a goal needs; a resource that is almost gone and that hardly anybody gathers; villagers that walk far because the camps are full |
+| 3. Goals | Everything the strategist asks for, and the next age. A first building that shoots, from the Castle Age on. Work for an army that rests away. In danger, the army as well |
 | 4. Grow | Villagers up to the target, upgrades that are worth their price, more production, drop-offs, an army in peace, soldiers from a bank of 2,000 or more |
 | 5. Spend | A stock that nothing else uses |
 
@@ -121,6 +121,7 @@ A need lists several ways, the best first. If one is possible, it becomes an opt
 |---|---|
 | The building it is bought at | That building. One that a goal needs and that was lost moves to class 2 |
 | Resources | The income pays within 90 s (240 s for an age): save for it. Otherwise that income |
+| Nothing: it failed and waits for the next try | In classes 1 and 2 its price is kept. A house that found no ground at first lost its wood to a mill, and the town had no room for 17 minutes |
 | A source of a resource | A camp at the nearest safe free mine, or a farm or drop-off |
 | Room, an age, an earlier upgrade | A house, that age, that upgrade |
 | Soldiers for an attack | Training them |
@@ -154,6 +155,10 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 
 **Buildings.** After an attack the agent looks at each building that has a "go to" key, the ones that defend the base first, and repairs what is damaged. While enemies stay near the base, each building gets a look every 4 minutes.
 
+**Long walks.** A camp has trees or a mine beside it for 12 villagers. Those beyond that bring in about half. Once that loss is worth the price of another camp within 90 s, the camp is a need of class 2, the last one there. In the game lost on 2026-12-29 up to 25 woodcutters shared one lumber camp for 6 minutes, while houses and farms took the wood of the second one.
+
+**A base that defends itself.** From the Castle Age on, a base without a castle or a tower needs a castle, without an alarm (`policy/strong_point.py`). To gather 650 stone and to build it takes minutes, and a raid ends a base within one. A part of the villagers goes to stone for it.
+
 **Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 15 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends a villager to complete it. A site gets 3 looks.
 
 **Lost villagers.** With fewer than 75% of the most villagers there ever were, new ones move to class 2, and they weigh more the more were lost. The first villagers of each age (26, 36, 60, 60) are in class 2 as well.
@@ -181,6 +186,10 @@ Which rule wins when two disagree:
 | Search or mine | Both can send a scout. The search takes 1 of 10 or more soldiers, and neither goes while the base is in danger |
 | Shares or a crowd | 6 or more idle villagers get work first, the shares come later |
 | Guard or another purchase | The guard takes only what the bank pays now, so it never holds back a saving |
+| New camp or other work of class 2 | The other work: nobody stands still without the camp |
+| Farm or free work | An idle villager goes to free work first, when a farm would cost what a more important purchase still lacks. When food is short the farm goes first |
+| Large purchase or the shares | In peace up to 30% of the villagers gather what the next age, its buildings and the first castle still lack. In danger the shares of the strategist count alone |
+| First castle or next age | The one that matters more in the score; the other can use what is left |
 | First castle or more soldiers | In danger the castle, if the bank pays for it now and nothing that shoots stands yet. After that the soldiers go first |
 | Goal or work for the idle | The work, but every fourth turn is the goal's |
 | Repair or fight | Repair waits until the base is out of danger, and then goes before the goals |
@@ -250,7 +259,7 @@ Some facts can only be read by looking them up in the game, so the act loop runs
 | Reading | Due when |
 |---|---|
 | `read_unique_unit` | A castle stands and its unique unit is unread, or, in the Imperial Age, the elite upgrade's price |
-| `read_army` | An order for the idle soldiers would follow: once, then every 30 s while the last look found fewer of them than an attack needs. An attack of the whole army needs no look |
+| `read_army` | An order for the idle soldiers would follow: once, then every 30 s while the last look found fewer of them than an attack needs. While the base is in danger every 8 s: raiders ride on, and the soldiers sent after them stand where they were. An attack of the whole army needs no look |
 
 ## Goals
 
@@ -285,8 +294,9 @@ The targets are then adjusted to the moment:
 - Food under 60 puts everyone on food, or food 2 and wood 1 when wood is under 80 as well.
 - In the Feudal Age, gold under 200 adds one gold slot.
 - A resource with more than 1,500 in the bank loses a part of its share, down to a fifth at 3,000.
+- In peace a part of the villagers, at most 30%, gathers what the large purchases ahead still lack: the next age, the cheapest buildings it asks for, and the first castle. The part is as large as needed to bring it in within 2 minutes, so a small gap moves few. In one game 1,300 food lay unused for 6 minutes while the next age waited for 175 wood.
 
-Idle villagers go to the resource furthest below its share. A working villager moves only when the target is at least one short and its current resource at least one over, so a move never overshoots and is never undone by the next one.
+Idle villagers go to the resource furthest below its share. A working villager moves only when the target is at least one short and its current resource at least one over, so a move never overshoots and is never undone by the next one. When food is short of villagers and has no source left, not even in view, a villager leaves other work to build a farm. While sheep or berries are in view nobody does: a farm in the first minutes takes the wood of the first camp.
 
 ## When the strategist runs
 
@@ -353,6 +363,7 @@ Paths are under `apps/agent/src/`.
 | `policy/catalog.py`, `policy/candidates.py` | The actions; which are feasible |
 | `policy/needs.py`, `policy/plan.py`, `policy/arbiter.py` | The needs; from a need to an action, and what is missing; the choice |
 | `policy/aims.py`, `policy/income.py`, `policy/forces.py`, `policy/traits.py` | What the goals ask for; the ways to a resource; soldiers, attacks and upgrades; what is special about a building or unit |
+| `policy/strong_point.py` | The first building that shoots, while the base has none |
 | `policy/targets.py`, `policy/reading.py` | Enemies that attacks took nothing from; readings |
 | `base_watch.py`, `policy/posture.py`, `policy/losses.py` | What the minimap shows around the base; the danger there; villagers that die |
 | `worksites.py`, `farms.py` | The paid buildings to look at; the farms nobody works on |

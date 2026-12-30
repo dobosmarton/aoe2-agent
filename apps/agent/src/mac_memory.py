@@ -6,9 +6,12 @@ swapped out, the Mac stopped to answer, and the user had to switch it off.
 
 from __future__ import annotations
 
+import ctypes
+import os
 import re
 import subprocess
 from dataclasses import dataclass
+from typing import cast
 
 _FREE_SHARE = "kern.memorystatus_level"
 _SWAP = "vm.swapusage"
@@ -18,6 +21,11 @@ _SYSCTL_TIMEOUT_SECONDS = 2.0
 _LEAST_FREE_PERCENT = 30
 _MOST_SWAP_MB = 4096.0
 _BYTES_PER_MB = 1024 * 1024
+# `struct rusage_info_v0` of libproc: 16 bytes of identity, then 10 counters. The eighth
+# is the memory of the process that Activity Monitor shows.
+_USAGE_VERSION = 0
+_USAGE_WORDS = 12
+_FOOTPRINT_WORD = 9
 _SWAP_USED = re.compile(r"used = ([\d.]+)M")
 
 
@@ -57,11 +65,19 @@ def read_memory() -> MemoryReading | None:
     return parse_reading(done.stdout)
 
 
-def agent_peak_mb() -> int:
-    """The most memory this process has held so far on a Mac, which counts it in bytes."""
-    import resource  # Windows has no such module.
+def agent_memory_mb() -> int | None:
+    """The memory this process holds on a Mac, or None when it can't be read.
 
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // _BYTES_PER_MB
+    It counts what macOS compressed or swapped out, which the resident size leaves out:
+    on 2026-12-29 the agent held 7.3 GB while its resident size never passed 1.1 GB.
+    """
+    usage = (ctypes.c_uint64 * _USAGE_WORDS)()
+    try:
+        # ctypes can't know what a C function gives back; this one gives an int.
+        failed = cast("int", ctypes.CDLL(None).proc_pid_rusage(os.getpid(), _USAGE_VERSION, usage))
+    except (AttributeError, OSError, TypeError):
+        return None
+    return None if failed else usage[_FOOTPRINT_WORD] // _BYTES_PER_MB
 
 
-__all__ = ["MemoryReading", "agent_peak_mb", "parse_reading", "read_memory"]
+__all__ = ["MemoryReading", "agent_memory_mb", "parse_reading", "read_memory"]

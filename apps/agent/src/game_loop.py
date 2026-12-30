@@ -54,7 +54,7 @@ from .loops.context import LoopContext
 from .loops.deliberate import deliberate_loop
 from .loops.perceive import perceive_loop, save_action_evidence
 from .loops.source import GameActuator, GameSource, frame_refresh
-from .mac_memory import agent_peak_mb, read_memory
+from .mac_memory import agent_memory_mb, read_memory
 from .memory import AgentMemory
 from .models import validate_actions
 from .policy.civilization import BASE_GAME, civilization_named
@@ -105,7 +105,7 @@ async def _watch_memory(stop: asyncio.Event) -> None:
         if reading is not None:
             log.info(
                 "memory_use",
-                agent_peak_mb=agent_peak_mb(),
+                agent_mb=agent_memory_mb(),
                 free_percent=reading.free_percent,
                 swap_used_mb=round(reading.swap_used_mb),
             )

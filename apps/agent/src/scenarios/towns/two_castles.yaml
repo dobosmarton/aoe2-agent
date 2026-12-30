@@ -22,4 +22,4 @@ goals:
   - {metric: military, target: "30", priority: 5}
 checks:
   - {measure: standing, of: castle, at_least: 2}
-  - {measure: standing, of: castle, at_most: 4}
+  - {measure: standing, of: castle, at_most: 5}

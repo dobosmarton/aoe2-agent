@@ -19,5 +19,5 @@ mines:
   - {kind: stone}
 enemies: [{color: red}]
 checks:
-  - {measure: idle_villager_minutes, at_most: 30}
+  - {measure: idle_villager_minutes, at_most: 10}
   - {measure: idle_villagers, at_most: 4}

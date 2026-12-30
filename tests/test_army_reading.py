@@ -105,6 +105,15 @@ def test_a_busy_army_just_read_is_not_read_again() -> None:
     assert not army_reading_due(_army(army=_read(ARMY_READING_SECONDS - 1, idle=False)))
 
 
+@pytest.mark.parametrize(("seconds_ago", "due"), [(5, False), (10, True)])
+def test_a_busy_army_is_read_again_soon_while_the_base_is_in_danger(
+    seconds_ago: float, due: bool
+) -> None:
+    raiders = _group("red", 100, (0.25, 0.2))
+    attacked = _army(posture="attack", intruder=raiders, army=_read(seconds_ago, idle=False))
+    assert army_reading_due(attacked) is due
+
+
 def test_a_failed_reading_waits() -> None:
     assert not army_reading_due(_army(suppressed_actions=frozenset({READ_ARMY})))
 

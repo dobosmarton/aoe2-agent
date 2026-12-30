@@ -14,14 +14,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from .entity_utils import iter_attrs
+from .entity_utils import DROP_OFF_CLASSES_BY_KIND, iter_attrs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from .ground_search import Point
 
-_TAKES_IN_FOOD = frozenset({"mill", "town_center"})
+_TAKES_IN_FOOD = DROP_OFF_CLASSES_BY_KIND["food"]
 # Farms around such a place reach this far from its middle, in map tiles.
 _FARM_GROUND_TILES = 6.5
 # Trees and mines this close to a camp are worked from it: another camp there adds nothing.
@@ -60,7 +60,7 @@ class PlacementRule:
     tile_width: float
 
     def allows(self, point: tuple[int, int]) -> bool:
-        nearest = _tiles_to_nearest(point, self.places, self.tile_width)
+        nearest = tiles_to_nearest(point, self.places, self.tile_width)
         return self.distance.at_least <= nearest <= self.distance.at_most
 
 
@@ -73,9 +73,10 @@ def tiles_between(
     return max(abs(across + down), abs(across - down))
 
 
-def _tiles_to_nearest(
+def tiles_to_nearest(
     point: tuple[float, float], places: Sequence[tuple[float, float]], tile_width: float
 ) -> float:
+    """The way from `point` to the nearest of `places`; endless without one."""
     return min((tiles_between(point, place, tile_width) for place in places), default=math.inf)
 
 
@@ -86,7 +87,7 @@ def farm_ground_last(
     places = _places_of(_TAKES_IN_FOOD, entities)
     return sorted(
         points,
-        key=lambda point: _tiles_to_nearest(point, places, tile_width) <= _FARM_GROUND_TILES,
+        key=lambda point: tiles_to_nearest(point, places, tile_width) <= _FARM_GROUND_TILES,
     )
 
 
@@ -139,4 +140,5 @@ __all__ = [
     "needs_neighbour",
     "placement_rule",
     "tiles_between",
+    "tiles_to_nearest",
 ]

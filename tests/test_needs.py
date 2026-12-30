@@ -26,7 +26,7 @@ from gameplay_agent.policy.plan import Plan, Rank
 from gameplay_agent.policy.sites import KnownMine
 from gameplay_agent.policy.state import PolicyState
 
-from tests.needs_town import BASE, DARK, JOBS, RAIDERS, RED, choose, goal_of, town
+from tests.needs_town import BASE, DARK, GUARDED, JOBS, RAIDERS, RED, choose, goal_of, town
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -66,6 +66,7 @@ def test_a_building_a_goal_needs_is_built_whether_it_was_lost_or_never_stood(
         age=age,
         buildings_seen=town().buildings_seen - {building},
         lost_buildings=frozenset({building} if lost else ()),
+        **GUARDED,
     )
     assert _ways(plan_for(state, [goal]), goal.name) == [f"build_{building}"]
 
@@ -221,7 +222,7 @@ def test_castle_or_soldiers_a_second_castle_waits_for_them() -> None:
 def test_next_age_or_army_depends_on_the_danger(posture: str, first: str) -> None:
     state = town(
         age="Feudal Age",
-        buildings_seen=frozenset({"barracks", "stable", "blacksmith"}),
+        buildings_seen=frozenset({"barracks", "stable", "blacksmith", "mining_camp"}),
         villagers=40,
         population=50,
         posture=posture,
@@ -265,7 +266,7 @@ def test_new_mine_or_market_the_mine_goes_first() -> None:
 
 def test_new_mine_or_market_the_market_serves_when_every_mine_is_dangerous() -> None:
     mine = KnownMine("gold", (2700, 1700), (0.7, 0.4), 0.1, safe=False, has_camp=False)
-    state = town(gold=0, villager_jobs={**JOBS, "gold": 0}, mines=(mine,))
+    state = town(gold=0, villager_jobs={**JOBS, "gold": 0}, mines=(mine,), **GUARDED)
     state = replace(state, visible_classes=frozenset({"villager"}))
     assert choose(state, goal_of("gold", "800")).action.startswith("sell_")
 

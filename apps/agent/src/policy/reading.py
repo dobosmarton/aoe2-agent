@@ -43,6 +43,9 @@ READ_ARMY_CANDIDATE = ActionCandidate(
 # fight or their way meanwhile. One that found enough holds until the army is ordered:
 # nothing but the agent orders it.
 ARMY_READING_SECONDS = 30.0
+# In danger it holds much shorter: raiders ride on, and the soldiers sent after them stand
+# where they were. On 2026-12-29 the next order to defend came 37 s after the last one.
+_READING_IN_DANGER_SECONDS = 8.0
 
 
 def due_reading(state: PolicyState) -> ActionCandidate | None:
@@ -70,7 +73,8 @@ def army_reading_due(state: PolicyState) -> bool:
     army = state.army
     if army is None:
         return True
-    outdated = state.captured_at - army.at >= ARMY_READING_SECONDS
+    holds = _READING_IN_DANGER_SECONDS if state.base_in_danger else ARMY_READING_SECONDS
+    outdated = state.captured_at - army.at >= holds
     return outdated and not _enough_idle(army, state.military)
 
 

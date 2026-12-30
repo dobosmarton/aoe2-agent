@@ -4,7 +4,9 @@ Both grabbers name the game's window, so another app's window on top can't leak
 into the frame, and both clip it to the game area, without the band under the menu
 bar. `StreamGrabber` keeps a ScreenCaptureKit stream running and hands out its
 newest frame (about 50 ms per grab on the probe); `WindowGrabber` asks Quartz for
-one capture per call (about 95 ms, and Quartz deprecates it).
+one capture per call. It is only the way out when the stream fails: Quartz deprecates
+it, and macOS 26 never frees the 22 MB of each of its pictures. On 2026-12-29 the agent
+grew to 9 GB in half an hour that way.
 """
 
 # pyobjc fills its framework modules at runtime, so a static checker can't see
@@ -40,7 +42,7 @@ STREAM_QUEUE_DEPTH = 4
 ANSWER_SECONDS = 5.0  # For ScreenCaptureKit's completion handlers and the first frame.
 # A running game sends a new frame every 33 ms. A paused game, or one behind a menu,
 # sends none, and its newest frame was 1-1.5 s old live. Past this age the grabber
-# takes one window capture instead, so a frame's time is always when the screen
+# takes one new picture instead, so a frame's time is always when the screen
 # looked like that.
 STREAM_MAX_AGE_SECONDS = 0.25
 # How long a grab waits for a frame newer than its `after`. The stream hands out the
@@ -190,6 +192,7 @@ class Stream(Protocol):
     top: int  # Window rows above the game area.
 
     def take(self) -> tuple[object, float]: ...
+    def still(self) -> object: ...
     def stop(self) -> None: ...
 
 
@@ -228,6 +231,7 @@ class _ScreenCaptureKitStream:
         config.setMinimumFrameInterval_(CoreMedia.CMTimeMake(1, STREAM_FPS))
         config.setQueueDepth_(STREAM_QUEUE_DEPTH)
         source = ScreenCaptureKit.SCContentFilter.alloc().initWithDesktopIndependentWindow_(window)
+        self._source, self._config = source, config
         self._latest = LatestFrame()
         self._output = _Output.alloc().init()
         self._output.latest = self._latest
@@ -246,6 +250,19 @@ class _ScreenCaptureKitStream:
 
     def take(self) -> tuple[object, float]:
         return self._latest.take(ANSWER_SECONDS)
+
+    def still(self) -> object:
+        """One picture of the window as it is now, whether or not the screen changes."""
+        sample, error = _answer(
+            lambda handler: (
+                ScreenCaptureKit.SCScreenshotManager.captureSampleBufferWithFilter_configuration_completionHandler_(
+                    self._source, self._config, handler
+                )
+            )
+        )
+        if error is not None:
+            raise RuntimeError(f"ScreenCaptureKit took no picture: {error}")
+        return CoreMedia.CMSampleBufferGetImageBuffer(sample)
 
     def stop(self) -> None:
         try:
@@ -273,21 +290,19 @@ class StreamGrabber:
 
     The stream starts on the first grab and restarts when the window or the game
     area's size changes. When the screen stops changing, the stream stops sending
-    frames; a frame older than `STREAM_MAX_AGE_SECONDS` is replaced by `still`, one
-    capture of the window as it is now.
+    frames; a frame older than `STREAM_MAX_AGE_SECONDS` is replaced by one picture
+    of the window as it is now.
     """
 
     def __init__(
         self,
         open_stream: Callable[[GameGeometry], Stream] = _ScreenCaptureKitStream,
         to_rgb: Callable[[object, int], np.ndarray] = pixel_buffer_to_rgb,
-        still: Callable[[GameGeometry], Frame] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._open_stream = open_stream
         self._to_rgb = to_rgb
-        self._still = still or (lambda area: WindowGrabber().grab(area, 0))
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
@@ -306,12 +321,7 @@ class StreamGrabber:
                 self._stop()
                 self._stream, self._key = self._open_stream(area), key
             stream = self._stream
-        buffer, captured_at = self._take_after(stream, after)
-        too_early = after is not None and captured_at <= after
-        if too_early or self._clock() - captured_at > STREAM_MAX_AGE_SECONDS:
-            self._note_stills(True, captured_at)
-            return self._still(area)
-        self._note_stills(False, captured_at)
+        buffer, captured_at = self._current_picture(stream, after)
         pixels = self._to_rgb(buffer, stream.top)
         if pixels.shape[:2] != (area.height, area.width):
             raise RuntimeError(
@@ -319,6 +329,17 @@ class StreamGrabber:
                 f"is {area.width}x{area.height}"
             )
         return Frame(pixels.tobytes(), area.width, area.height, captured_at)
+
+    def _current_picture(self, stream: Stream, after: float | None) -> tuple[object, float]:
+        """The newest frame, or a still where that one is too old or not from after `after`."""
+        buffer, captured_at = self._take_after(stream, after)
+        too_early = after is not None and captured_at <= after
+        needs_still = too_early or self._clock() - captured_at > STREAM_MAX_AGE_SECONDS
+        self._note_stills(needs_still, captured_at)
+        if not needs_still:
+            return buffer, captured_at
+        taken_at = self._clock()
+        return stream.still(), taken_at
 
     def _take_after(self, stream: Stream, after: float | None) -> tuple[object, float]:
         """The newest frame, waiting briefly for one drawn after `after`."""
@@ -332,7 +353,7 @@ class StreamGrabber:
         return buffer, captured_at
 
     def _note_stills(self, stills: bool, captured_at: float) -> None:
-        """Log when the screen stops and starts changing, not on every grab."""
+        """Log when the stream stops and starts being enough, not on every grab."""
         if stills == self._stills:
             return
         self._stills = stills

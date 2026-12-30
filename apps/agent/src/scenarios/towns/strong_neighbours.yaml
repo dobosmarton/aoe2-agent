@@ -1,0 +1,26 @@
+name: strong_neighbours
+about: >-
+  2026-12-29, first game at full speed: the enemies attacked with 20 to 30 soldiers from
+  minute 23 on, the next group half a minute later, and more every few minutes. The Castle
+  Age came at minute 17.6, 8 soldiers stood at minute 20, no castle was ever ordered, and no
+  villager was left at minute 36.
+minutes: 36
+mines:
+  - {kind: gold, distance: [0.05, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+  - {kind: stone, distance: [0.08, 0.12]}
+  - {kind: stone, distance: [0.12, 0.2]}
+enemies:
+  - &neighbour
+    color: cyan
+    soldiers: [10, 14]
+    soldiers_per_minute: [1.0, 1.4]
+    raids: {first: [22, 24], every: [6, 9], share: [0.5, 0.7], unit: knight}
+  - {<<: *neighbour, color: yellow, raids: {first: [23, 27], every: [6, 9], share: [0.5, 0.7], unit: knight}}
+  - {<<: *neighbour, color: green, raids: {first: [27, 33], every: [6, 9], share: [0.5, 0.7], unit: knight}}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 10}
+  - {measure: age_minute, of: Castle Age, at_most: 19}
+# It passes in 99 of 120 runs; 20 runs can be 2 or 3 off that by chance.
+pass_share: 0.7

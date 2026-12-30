@@ -7,25 +7,21 @@ the building on the cursor. Everything a key or a click does is what the game do
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING
 
 from ..hud_layout import REFERENCE_HEIGHT, REFERENCE_WIDTH, hud_layout_for
+from .blueprint import HOUSE, MENU_BY_KEY
 from .ground import Pixel, Place, on_ground, place_at
 from .sprites import sprites
 from .village import Stop, Thing, Village, Villager
 
 if TYPE_CHECKING:
+    from .blueprint import Blueprint, Menu, Stock
     from .sprites import Picture
 
 WIDTH, HEIGHT = REFERENCE_WIDTH, REFERENCE_HEIGHT
 _MIDDLE = Pixel(WIDTH / 2, HEIGHT / 2)
 
-Menu: TypeAlias = Literal["none", "economic"]
-
-_HOUSE_TILES = 2
-_HOUSE_WOOD = 25
-_HOUSE_KEY = "q"
-_ECONOMIC_KEY = "q"
 _TOWN_CENTER_KEY = "h"
 _IDLE_KEY = "."
 _TRAIN_KEY = "q"
@@ -36,25 +32,25 @@ _BUILDS_FOR = 1000.0
 _FRAMES_PER_SECOND = 12
 
 
+def _full_bank() -> dict[Stock, int]:
+    return {"wood": 2249, "stone": 910}
+
+
 @dataclass(slots=True)
 class Scene:
     """The village on the screen, and what the player did with it."""
 
     village: Village
+    ordered: Blueprint = HOUSE  # The building the menus lead to.
     camera: Place = (0.0, 0.0)  # The place in the middle of the screen.
     cursor: Pixel = _MIDDLE
     selected: Thing | Villager | None = None
     menu: Menu = "none"
     placing: bool = False
     clock: float = 0.0
-    wood: int = 2249  # As the resource bar's picture shows it.
+    bank: dict[Stock, int] = field(default_factory=_full_bank)
     foundations: list[Thing] = field(default_factory=list)
     villagers_queued: int = 0
-
-    @property
-    def population(self) -> str:
-        """Full, so the agent wants a house."""
-        return "35/35"
 
     @property
     def idle_count(self) -> int:
@@ -81,7 +77,7 @@ class Scene:
         if not hud_layout_for(WIDTH, HEIGHT).on_map(self.cursor):
             return
         if self.placing:
-            self._place_house()
+            self._place_building()
         else:
             self._select(self._under_cursor())
 
@@ -89,8 +85,8 @@ class Scene:
         ground, middle = on_ground(place), on_ground(self.camera)
         return Pixel(ground.x - middle.x + WIDTH / 2, ground.y - middle.y + HEIGHT / 2)
 
-    def house_place(self) -> Place:
-        """Where the house on the cursor would stand: the game keeps to whole tiles."""
+    def building_place(self) -> Place:
+        """Where the building on the cursor would stand: the game keeps to whole tiles."""
         middle = on_ground(self.camera)
         a, b = place_at(
             Pixel(
@@ -100,8 +96,8 @@ class Scene:
         )
         return (round(a), round(b))
 
-    def house_fits(self) -> bool:
-        return self.village.is_free(self.house_place(), _HOUSE_TILES)
+    def building_fits(self) -> bool:
+        return self.village.is_free(self.building_place(), self.ordered.tiles)
 
     def picture_of(self, each: Thing | Villager) -> Picture:
         """How `each` looks now."""
@@ -120,9 +116,9 @@ class Scene:
             self.camera = idle.place
 
     def _press_on_villager(self, key: str) -> None:
-        if self.menu == "none" and key == _ECONOMIC_KEY:
-            self.menu = "economic"
-        elif self.menu == "economic" and key == _HOUSE_KEY:
+        if self.menu == "none":
+            self.menu = MENU_BY_KEY.get(key, "none")
+        elif self.menu == self.ordered.menu and key == self.ordered.key:
             self.placing = True
 
     def _under_cursor(self) -> Thing | Villager | None:
@@ -148,16 +144,16 @@ class Scene:
         at = self.on_screen(place)
         return Pixel(self.cursor.x - at.x, self.cursor.y - at.y)
 
-    def _place_house(self) -> None:
+    def _place_building(self) -> None:
         """Lay the foundation and send the selected villager to it, unless the ground is taken."""
-        if not self.house_fits() or not isinstance(self.selected, Villager):
+        if not self.building_fits() or not isinstance(self.selected, Villager):
             return
-        place = self.house_place()
-        foundation = Thing("house_site_0", "House", place, _HOUSE_TILES)
+        place, tiles = self.building_place(), self.ordered.tiles
+        foundation = Thing("house_site_0", self.ordered.name, place, tiles)
         self.village.things.append(foundation)
         self.foundations.append(foundation)
-        self.wood -= _HOUSE_WOOD
-        beside = (place[0] + _HOUSE_TILES / 2 + 0.3, place[1])
+        self.bank[self.ordered.paid_with] -= self.ordered.price
+        beside = (place[0] + tiles / 2 + 0.3, place[1])
         self.selected.send_to(Stop(beside, _BUILDS_FOR, "build", 10), "build")
         self.placing, self.menu = False, "none"
 

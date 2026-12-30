@@ -54,7 +54,8 @@ still the right one; changing goals without a reason throws away work in progres
 - A castle costs $castle_cost. It shoots at enemies near it and is hard to destroy.
   Several castles hold more ground and train more units. A tower is the cheap way to
   shoot at attackers. The agent puts both on the side of the base the attacks come from,
-  and builds a tower by itself on an attacked side that has neither.
+  and builds a tower by itself on an attacked side that has neither. From the Castle Age
+  on it saves for a first castle without an alarm, so give stone a share until one stands.
 - An army is sent out only when it is strong enough for its target. An enemy that
   attacks took nothing from is left alone for some minutes; the situation says which.
   An army that is away comes home by itself for a large attack on the base, and when

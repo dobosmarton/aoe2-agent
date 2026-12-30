@@ -188,8 +188,23 @@ def _next_step(
             return replace(need, name="soldiers", ways=soldiers(state, aims))
         case "stock":
             return _stock_step(way, need, state)
+        case "held":
+            return _kept_for_next_try(way, need, state)
         case _:
             return None
+
+
+def _kept_for_next_try(way: ActionSpec, need: Need, state: PolicyState) -> Saving | None:
+    """The price of an urgent `way` that failed and waits for its next try.
+
+    The wait is short for these, but it was enough: in the first seconds of a simulated
+    game a mining camp and a mill took the wood of a house that found no ground at first,
+    and the town had no room for 17 minutes.
+    """
+    if need.rank > Rank.UNBLOCK:
+        return None
+    cost: dict[Resource, int] = dict(state.civilization.cost_of(way))
+    return _saving(way, need, cost) if cost else None
 
 
 def _building_step(building: str, need: Need, state: PolicyState) -> Need | None:
@@ -215,8 +230,7 @@ def _age_buildings(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     producers = {UNITS[unit].producer for unit in aims.units} | aims.buildings
 
     def order(building: str) -> tuple[bool, int, str]:
-        spec = BY_ID[f"build_{building}"]
-        price = sum(amount for _, amount in state.civilization.cost_of(spec))
+        price = state.civilization.total_cost_of(BY_ID[f"build_{building}"])
         return (building not in producers, price, building)
 
     return tuple(f"build_{building}" for building in sorted(missing, key=order))
@@ -230,12 +244,16 @@ def _stock_step(way: ActionSpec, need: Need, state: PolicyState) -> _NextStep:
     }
     slowest = max(waits, key=waits.__getitem__)
     if waits[slowest] <= need.patience:
-        return Saving(way.id, need.name, need.rank, need.weight, MappingProxyType(cost))
+        return _saving(way, need, cost)
     no_income = state.villager_jobs.get(slowest) == 0
     rank = Rank.UNBLOCK if no_income and need.rank is Rank.GOALS else need.rank
     buys = _market_completes(slowest, cost[slowest], state)
     ways = quick_income_ways(slowest, state) if buys else income_ways(slowest, state)
     return replace(need, name=f"{slowest} income", rank=rank, ways=ways)
+
+
+def _saving(way: ActionSpec, need: Need, cost: dict[Resource, int]) -> Saving:
+    return Saving(way.id, need.name, need.rank, need.weight, MappingProxyType(cost))
 
 
 def _market_completes(kind: Resource, price: int, state: PolicyState) -> bool:

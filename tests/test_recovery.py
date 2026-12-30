@@ -12,7 +12,7 @@ from gameplay_agent.policy.losses import VillagerWatch
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.plan import Rank
 
-from tests.needs_town import RAIDERS, choose, goal_of, town
+from tests.needs_town import GUARDED, RAIDERS, choose, goal_of, town
 
 if TYPE_CHECKING:
     from gameplay_agent.policy.state import PolicyState
@@ -99,7 +99,8 @@ _TARGETS = Allocation({"food": 30, "wood": 20, "gold": 20, "stone": 10})
 
 
 def _share(kind: str, **banked: int) -> float:
-    return for_state(town(**banked), _TARGETS).share(kind)
+    """The share while no large purchase lies ahead, which would pull villagers too."""
+    return for_state(town(age="Imperial Age", **GUARDED, **banked), _TARGETS).share(kind)
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.plan import Option, Rank
 from gameplay_agent.policy.sites import KnownMine
 
-from tests.needs_town import BASE, DARK, JOBS, RED, choose, goal_of, town
+from tests.needs_town import BASE, DARK, GUARDED, JOBS, RED, choose, goal_of, town
 
 if TYPE_CHECKING:
     from gameplay_agent.policy.state import PolicyState
@@ -26,7 +26,7 @@ _MINE = KnownMine("gold", (2700, 1700), (0.7, 0.4), 0.1, safe=True, has_camp=Fal
 def _dry(kind: str = "gold", **changes: object) -> PolicyState:
     """Almost nothing of `kind` and nobody who gathers it, beside a stock nobody uses."""
     bank = {**dict.fromkeys(("food", "wood", "gold", "stone"), 3000), kind: 20}
-    return town(**{**bank, "villager_jobs": {**JOBS, kind: 0}, **changes})
+    return town(**{**bank, "villager_jobs": {**JOBS, kind: 0}, **GUARDED, **changes})
 
 
 def _options(state: PolicyState, need: str) -> list[Option]:
@@ -47,11 +47,20 @@ def test_villagers_go_to_a_resource_that_is_almost_gone(kind: str) -> None:
     assert f"reassign_to_{kind}" in _ways(_dry(kind))
 
 
-@pytest.mark.parametrize(
-    ("kind", "trade"), [("gold", "sell_food"), ("stone", "buy_stone"), ("food", "buy_food")]
-)
+@pytest.mark.parametrize(("kind", "trade"), [("gold", "sell_food"), ("stone", "buy_stone")])
 def test_the_market_brings_what_no_known_source_gives(kind: str, trade: str) -> None:
     assert trade in _ways(_dry(kind, visible_classes=_NOTHING_IN_VIEW))
+
+
+def test_farm_or_market_food_comes_from_a_farm_while_there_is_wood_for_one() -> None:
+    assert _ways(_dry("food", visible_classes=_NOTHING_IN_VIEW)) == ["build_farm"]
+
+
+def test_farm_or_market_the_market_serves_while_farms_find_no_ground() -> None:
+    no_ground = _dry(
+        "food", visible_classes=_NOTHING_IN_VIEW, resting_actions=frozenset({"build_farm"})
+    )
+    assert _ways(no_ground)[0] == "buy_food"
 
 
 def test_it_goes_before_a_goal_that_does_not_ask_for_it() -> None:

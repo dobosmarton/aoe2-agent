@@ -14,9 +14,17 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from .camera_motion import MOBILE_CLASSES
+from .detector_scale import TC_CLASS
 from .entity_snapshot import snapshot_entities
-from .entity_utils import CLASSES_BY_KIND, GATHER_CLASSES_BY_KIND, ResourceKind, dist
+from .entity_utils import (
+    CLASSES_BY_KIND,
+    DROP_OFF_CLASSES_BY_KIND,
+    GATHER_CLASSES_BY_KIND,
+    ResourceKind,
+    dist,
+)
 from .hud_layout import Rect
+from .placement_rules import tiles_to_nearest
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -31,6 +39,9 @@ if TYPE_CHECKING:
 _GROUND_CLASSES: frozenset[str] = frozenset(
     {*CLASSES_BY_KIND["wood"], *CLASSES_BY_KIND["gold"], *CLASSES_BY_KIND["stone"]} | {"berry_bush"}
 )
+# An animal is eaten at the Town Center, inside the detected box but in front of the
+# building: seen there at all, it takes the click.
+_EATEN_AT_HOME: frozenset[str] = GATHER_CLASSES_BY_KIND["food"] & MOBILE_CLASSES
 _GATHER_CLASSES: frozenset[str] = frozenset().union(*GATHER_CLASSES_BY_KIND.values())
 # Where a click aims, as a share of the box height from the top: the box centre,
 # or for the classes listed, the body. An animal or carcass at a villager's feet
@@ -38,7 +49,7 @@ _GATHER_CLASSES: frozenset[str] = frozenset().union(*GATHER_CLASSES_BY_KIND.valu
 _CENTRE_AIM = 0.5
 _BODY_AIM: Mapping[str, float] = MappingProxyType({"villager": 0.35})
 # Detections less sure than this don't authorize a right-click order.
-_MIN_TARGET_CONFIDENCE = 0.45
+MIN_TARGET_CONFIDENCE = 0.45
 # Points tried across a box when its aim point is covered, per side, within the
 # inner half of the box: a box's corners are often bare ground.
 _SAMPLES_PER_SIDE = 5
@@ -78,7 +89,8 @@ def takes_click_from(target: str, other: str) -> bool:
     unit_over_ground = (
         target in MOBILE_CLASSES and target not in _GATHER_CLASSES and other in _GROUND_CLASSES
     )
-    return not same_kind and not unit_over_ground
+    animal_at_home = target in _EATEN_AT_HOME and other == TC_CLASS
+    return not (same_kind or unit_over_ground or animal_at_home)
 
 
 def _aim_point(class_name: str, box: Box) -> tuple[float, float]:
@@ -123,9 +135,28 @@ def gather_target(
     kind: ResourceKind,
     origin: tuple[float, float],
     layout: HudLayout,
+    tile_width: float,
 ) -> ClickTarget | None:
-    """The nearest thing to gather `kind` from that a right-click order reaches cleanly."""
-    return nearest_target(entities, GATHER_CLASSES_BY_KIND[kind], origin, layout)
+    """The thing to gather `kind` from with the shortest way to a building that takes it in,
+    of those a right-click order reaches cleanly; the nearest to `origin` with none in view.
+
+    A villager walks to its first tree once, but to the camp with each load: on 2026-12-29
+    most of them cut trees of a forest 13 tiles from the camp that stood between two others.
+    """
+    scene = snapshot_entities(list(entities))
+    sources = _sure(scene, GATHER_CLASSES_BY_KIND[kind])
+    drop_offs = [
+        entity.center for entity in scene if entity.class_name in DROP_OFF_CLASSES_BY_KIND[kind]
+    ]
+    if not drop_offs:
+        return _nearest_clear(sources, scene, origin, layout)
+
+    def way(source: EntitySnapshot) -> tuple[int, float]:
+        # In whole tiles: of two about as far from the camp the nearer to `origin` is better.
+        to_drop_off = round(tiles_to_nearest(source.center, drop_offs, tile_width))
+        return (to_drop_off, dist(source.center, origin))
+
+    return _first_clear(sorted(sources, key=way), scene, layout)
 
 
 def nearest_target(
@@ -140,14 +171,7 @@ def nearest_target(
     and a point another object overlaps could order the villager there instead.
     """
     scene = snapshot_entities(list(entities))
-    candidates = [
-        entity
-        for entity in scene
-        if entity.class_name in classes
-        and (entity.raw_class_name is None or entity.raw_class_name in classes)
-        and entity.confidence >= _MIN_TARGET_CONFIDENCE
-    ]
-    return _nearest_clear(candidates, scene, origin, layout)
+    return _nearest_clear(_sure(scene, classes), scene, origin, layout)
 
 
 def nearest_of(
@@ -161,13 +185,31 @@ def nearest_of(
     return _nearest_clear([entity for entity in scene if entity.id in ids], scene, origin, layout)
 
 
+def _sure(scene: Iterable[EntitySnapshot], classes: frozenset[str]) -> list[EntitySnapshot]:
+    """The objects of `classes` that are detected surely enough to order a villager to."""
+    return [
+        entity
+        for entity in scene
+        if entity.class_name in classes
+        and (entity.raw_class_name is None or entity.raw_class_name in classes)
+        and entity.confidence >= MIN_TARGET_CONFIDENCE
+    ]
+
+
 def _nearest_clear(
     candidates: Iterable[EntitySnapshot],
     scene: Sequence[EntitySnapshot],
     origin: tuple[float, float],
     layout: HudLayout,
 ) -> ClickTarget | None:
-    for candidate in sorted(candidates, key=lambda entity: dist(entity.center, origin)):
+    nearest_first = sorted(candidates, key=lambda entity: dist(entity.center, origin))
+    return _first_clear(nearest_first, scene, layout)
+
+
+def _first_clear(
+    candidates: Iterable[EntitySnapshot], scene: Sequence[EntitySnapshot], layout: HudLayout
+) -> ClickTarget | None:
+    for candidate in candidates:
         found = click_point(candidate, scene, layout)
         if found is not None and found.clear:
             return ClickTarget(candidate.id, candidate.class_name, candidate.center, found.point)

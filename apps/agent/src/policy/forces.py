@@ -181,7 +181,7 @@ def _price(spec: ActionSpec, state: PolicyState) -> float:
     """What a purchase costs in all; endless for one the player can't buy."""
     if not state.civilization.offers(spec):
         return math.inf
-    return sum(amount for _, amount in state.civilization.cost_of(spec)) or 1.0
+    return state.civilization.total_cost_of(spec) or 1.0
 
 
 def _army_with_goals(state: PolicyState, aims: Aims) -> Mapping[str, float]:
