@@ -7,7 +7,7 @@ import math
 from typing import TYPE_CHECKING
 
 from ..players import OWN_COLOR, DarkPlace, MineSquare, PlayerGroup, Surroundings
-from ..policy.state import UNIT_PIXELS
+from ..policy.state import CROWDING, UNIT_PIXELS
 from ..policy.traits import WORKER_HOME
 
 if TYPE_CHECKING:
@@ -18,9 +18,6 @@ if TYPE_CHECKING:
 
 # The minimap's pixels for one map width.
 _MAP_PIXELS = 1000
-# Units that stand together cover each other: in the recorded games 10 of them showed about
-# 80 minimap pixels, and 20 about 120.
-_CROWDING = 0.6
 # The minimap pixels of a building, and what a mine holds for each of its own.
 _BUILDING_PIXELS = 14
 _MINE_PIXELS_PER = 195.0
@@ -126,7 +123,7 @@ def entities_in_view(world: World) -> list[dict[str, object]]:
 
 def _pixels_of(units: float) -> int:
     """What units that stand together cover on the minimap."""
-    return round(UNIT_PIXELS * math.pow(units, _CROWDING))
+    return round(UNIT_PIXELS * math.pow(units, CROWDING))
 
 
 def _shown_of(raid: Squad, base: MapPlace) -> int:

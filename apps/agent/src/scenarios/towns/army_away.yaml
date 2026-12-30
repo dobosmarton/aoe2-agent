@@ -26,3 +26,5 @@ checks:
   - {measure: alive, at_least: 1}
   - {measure: minutes_to_order, of: defend_base, at_most: 5}
   - {measure: villagers, at_least: 60}
+# It passes in 185 of 200 runs; 20 runs can be 2 or 3 off that by chance.
+pass_share: 0.8

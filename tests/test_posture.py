@@ -166,3 +166,9 @@ def test_a_ship_is_met_only_where_nobody_came_by_land(
     tracker = PostureTracker()
     tracker.observe(_BASE, near, 0.0)
     assert tracker.intruder == met
+
+
+def test_enemies_in_the_base_are_met_before_a_larger_group_outside() -> None:
+    tracker = PostureTracker()
+    tracker.observe(_BASE, (_enemy(0.28, area=100), _enemy(0.1)), 0.0)
+    assert tracker.intruder == _enemy(0.1)

@@ -44,6 +44,7 @@ Measure: TypeAlias = Literal[
     "idle_villagers",
     "soldiers",
     "most_soldiers",
+    "soldiers_lost",
     # Of a unit: how many were trained.
     "trained",
     "minutes_without_room",
@@ -132,6 +133,16 @@ class Raid(_Part):
     color: EnemyColor
     soldiers: Drawn
     unit: RaiderKind = "soldier"
+    # Map widths from the base where the group stays. Without it, it comes into the base.
+    keeps_to: Drawn | None = None
+
+
+class Scouts(_Part):
+    """Single units that ride around in the base, harm nobody and are never caught."""
+
+    color: EnemyColor
+    count: Drawn = (1, 1)
+    minutes: Drawn = (6, 8)
 
 
 class Ships(_Part):
@@ -148,15 +159,18 @@ class Event(_Part):
     lose: str | None = None
     raid: Raid | None = None
     ships: Ships | None = None
+    scouts: Scouts | None = None
     villagers_die: Drawn | None = None
     # A mine kind near the base that is used up.
     mines_end: MineKind | None = None
 
     @model_validator(mode="after")
     def _one_thing(self) -> Self:
-        told = (self.lose, self.raid, self.ships, self.villagers_die, self.mines_end)
+        told = (self.lose, self.raid, self.ships, self.scouts, self.villagers_die, self.mines_end)
         if sum(each is not None for each in told) != 1:
-            raise ValueError("an event is one of lose, raid, ships, villagers_die and mines_end")
+            raise ValueError(
+                "an event is one of lose, raid, ships, scouts, villagers_die and mines_end"
+            )
         return self
 
 
@@ -230,6 +244,7 @@ __all__ = [
     "RaiderKind",
     "Raids",
     "Scenario",
+    "Scouts",
     "Ships",
     "Town",
     "load_scenario",

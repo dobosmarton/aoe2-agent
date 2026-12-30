@@ -6,6 +6,8 @@ from __future__ import annotations
 import time
 from collections import Counter
 from dataclasses import replace
+from functools import partial
+from operator import attrgetter
 from random import Random
 from typing import TYPE_CHECKING
 
@@ -15,7 +17,7 @@ from gameplay_agent import executor as ex
 from gameplay_agent.decision_log import DecisionLog, read_decisions
 from gameplay_agent.decision_replay import replay
 from gameplay_agent.memory import GameState
-from gameplay_agent.policy import allocation, candidates, needs, reading
+from gameplay_agent.policy import allocation, candidates, needs, posture, reading
 from gameplay_agent.policy.candidates import Block
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.town_sim.deciders import ByLadder, ByNeed
@@ -28,7 +30,7 @@ from gameplay_agent.town_sim.strategist import goals_for
 from gameplay_agent.town_sim.timeline import timeline
 from gameplay_agent.town_sim.town import MineState, OwnTown
 from gameplay_agent.town_sim.war import Squad, strength
-from gameplay_agent.town_sim.world import World, world_of
+from gameplay_agent.town_sim.world import Happening, World, world_of
 from gameplay_agent.window import use_backend
 
 from tests.window_fakes import FakeWindowBackend
@@ -144,8 +146,18 @@ def _never_recall(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(PolicyState, "recall_due", property(lambda _state: False))
 
 
-def _walk_into_the_water(patch: pytest.MonkeyPatch) -> None:
+def _keep_a_large_guard(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(PolicyState, "guard_needed", property(lambda _state: 18.0))
+
+
+def _walk_up_to_anyone(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(ex, "_defence_point", lambda intruder: intruder.point)
+
+
+def _go_to_the_largest_group(patch: pytest.MonkeyPatch) -> None:
+    largest = partial(max, key=attrgetter("area"))
+    patch.setattr(posture, "_main_group", lambda _base, raiders: largest(raiders))
+    _walk_up_to_anyone(patch)
 
 
 def _never_gather(patch: pytest.MonkeyPatch) -> None:
@@ -175,7 +187,9 @@ def _ignore_lost_workers(patch: pytest.MonkeyPatch) -> None:
     ("name", "break_rule"),
     [
         ("army_away", _never_recall),
-        ("ships_at_the_shore", _walk_into_the_water),
+        ("ships_at_the_shore", _walk_up_to_anyone),
+        ("group_outside_the_base", _go_to_the_largest_group),
+        ("scouts_in_the_base", _keep_a_large_guard),
         ("army_in_a_won_town", _never_gather),
         ("many_idle", _ignore_crowds),
         ("mine_without_room", _ignore_missing_room),
@@ -392,6 +406,46 @@ def test_a_town_is_short_of_what_a_large_stock_could_buy(
 def test_a_missing_building_counts_from_when_it_was_lost() -> None:
     played = play(_scenario("lost_building"), 1, ByNeed())
     assert 0 < measure(played, "minutes_missing", "stable") < 5
+
+
+def _after(world: World, seconds: int) -> World:
+    for _ in range(seconds):
+        world.pass_time(1.0)
+    return world
+
+
+def _scouted() -> World:
+    """A town in which 2 scouts look around for 2 minutes."""
+    world = world_of(_scenario("scouts_in_the_base", events=()), 1)
+    world.send_scouts("yellow", 2, minutes=2)
+    return world
+
+
+@pytest.mark.parametrize(("seconds", "scouts"), [(110, 2), (130, 0)], ids=["during", "after"])
+def test_scouts_leave_when_their_time_is_over(seconds: int, scouts: int) -> None:
+    assert len(_after(_scouted(), seconds).raiders) == scouts
+
+
+def test_scouts_harm_nobody() -> None:
+    world = _scouted()
+    villagers = world.town.villagers
+    assert _after(world, 110).town.villagers == villagers
+
+
+def test_the_soldiers_that_fell_are_those_bought_and_not_there_any_more() -> None:
+    played = play(_scenario("opening", minutes=1), 1, ByNeed())
+    first = replace(played.samples[0], soldiers=10)
+    last = replace(first, soldiers=6)
+    bought = (Happening(5.0, "trained", "militia"), Happening(6.0, "trained", "villager"))
+    played.world.happened[:] = bought
+    fought = replace(played, samples=(first, last))
+    assert measure(fought, "soldiers_lost") == 5
+
+
+def test_a_group_at_its_post_stays_outside_the_base() -> None:
+    world = world_of(_scenario("group_outside_the_base", events=()), 1)
+    world.post_group("red", 8, "knight", (0.27, 0.27))
+    assert not any(world.near_base(raid) for raid in _after(world, 120).raiders)
 
 
 @pytest.mark.parametrize(("villagers", "code"), [(60, 0), (40, 1)])

@@ -121,7 +121,7 @@ def _attacked(soldiers: int, **changes: object) -> PolicyState:
 
 @pytest.mark.parametrize(
     ("soldiers", "attacks"),
-    [(25, False), (60, False), (70, True)],
+    [(15, False), (55, False), (70, True)],
     ids=["few", "too few for both", "many"],
 )
 def test_a_large_army_attacks_while_a_few_enemies_are_at_the_base(
@@ -142,7 +142,7 @@ def test_a_large_army_sent_to_the_base_a_moment_ago_goes_elsewhere_next() -> Non
 
 
 def test_a_small_army_defends_again_at_once() -> None:
-    assert "defend_base" in _actions(_attacked(25, seconds_since_defence=5.0))
+    assert "defend_base" in _actions(_attacked(15, seconds_since_defence=5.0))
 
 
 def _defence(state: PolicyState) -> list[str]:
@@ -152,14 +152,14 @@ def _defence(state: PolicyState) -> list[str]:
 
 def test_no_siege_unit_is_trained_to_defend() -> None:
     built = town().buildings_seen | {"siege_workshop"}
-    trained = _defence(_attacked(25, buildings_seen=built, age="Imperial Age"))
+    trained = _defence(_attacked(15, buildings_seen=built, age="Imperial Age"))
     assert not {"train_battering_ram", "train_mangonel"} & set(trained)
 
 
 def test_units_with_a_range_come_first_against_ships() -> None:
     built = town().buildings_seen | {"archery_range"}
     ships = replace(RAIDERS, afloat=True)
-    ways = _defence(_attacked(25, buildings_seen=built, intruder=ships))
+    ways = _defence(_attacked(15, buildings_seen=built, intruder=ships))
     trained = [way for way in ways if way.startswith("train_")]
     assert trained[0] in ("train_archer", "train_skirmisher")
 
@@ -180,7 +180,7 @@ def test_a_look_at_a_building_waits_behind_the_goals() -> None:
 
 
 def test_repair_or_fight_nobody_repairs_while_the_base_is_in_danger() -> None:
-    assert "repair_building" not in _actions(_attacked(25, repair=RepairJob("castle", 0.4)))
+    assert "repair_building" not in _actions(_attacked(15, repair=RepairJob("castle", 0.4)))
 
 
 @pytest.mark.parametrize(

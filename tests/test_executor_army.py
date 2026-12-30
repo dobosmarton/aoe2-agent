@@ -104,15 +104,31 @@ def test_an_army_at_home_gets_only_its_idle_soldiers_ordered(
     assert game.keys == ["ctrl+,", "r", "ctrl+,"]
 
 
+def _comes_near(ledger: ex.ActionLedger, group: PlayerGroup) -> None:
+    """`group` is all that moves near the base."""
+    ledger.base_watch.posture = PostureTracker()
+    ledger.base_watch.posture.observe(_HOME.place, (group,), ex._now())
+
+
 def test_soldiers_meet_a_ship_on_land(
     monkeypatch: pytest.MonkeyPatch, raided: ex.ActionLedger
 ) -> None:
     """On 2026-12-29 about 50 soldiers stood in a river for 10 minutes to reach one."""
     ship = replace(_RAIDERS, point=(2700, 1700), place=(0.6, 0.4), afloat=True)
-    raided.base_watch.posture = PostureTracker()
-    raided.base_watch.posture.observe(_HOME.place, (ship,), ex._now())
+    _comes_near(raided, ship)
     _, game = _defend(monkeypatch, _FIGHTERS)
     assert game.clicks == [(2750, 1700)]
+
+
+def test_few_soldiers_do_not_walk_out_to_a_stronger_group(
+    monkeypatch: pytest.MonkeyPatch, raided: ex.ActionLedger
+) -> None:
+    """On 2026-12-30 12 of 16 soldiers fell across a ford, sent there a few at a time."""
+    ex.observe_hud(90, 200, {"wood": 900}, input_revision=0, villagers=80)
+    raided.travel = ex.ArmyTravel()
+    _comes_near(raided, replace(_RAIDERS, point=(2700, 1700), place=(0.55, 0.4)))
+    _, game = _defend(monkeypatch, _FIGHTERS)
+    assert game.clicks == [(2760, 1700)]
 
 
 @pytest.mark.usefixtures("raided")

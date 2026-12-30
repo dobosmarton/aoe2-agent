@@ -114,6 +114,11 @@ def _trained(played: Played, unit: str) -> float:
     return sum(unit in ("", each.subject) for each in _happened(played, "trained"))
 
 
+def _soldiers_lost(played: Played, _of: str) -> float:
+    trained = sum(each.subject != "villager" for each in _happened(played, "trained"))
+    return played.samples[0].soldiers + trained - played.samples[-1].soldiers
+
+
 def _gathered(played: Played, resource: str) -> float:
     return _income(played, resource, since=0.0)
 
@@ -193,6 +198,7 @@ _MEASURES: Mapping[Measure, Callable[[Played, str], float]] = MappingProxyType(
         "idle_villagers": lambda played, _: played.samples[-1].idle,
         "soldiers": lambda played, _: played.samples[-1].soldiers,
         "most_soldiers": lambda played, _: max(each.soldiers for each in played.samples),
+        "soldiers_lost": _soldiers_lost,
         "trained": _trained,
         "minutes_without_room": _minutes_without_room,
         "gathered": _gathered,

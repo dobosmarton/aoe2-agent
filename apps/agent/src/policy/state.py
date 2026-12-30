@@ -12,6 +12,7 @@ from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..players import enemy_sightings, largest_group, own_base
 from ..turn_timing import elapsed_ms
 from .civilization import BASE_GAME, Civilization
+from .posture import ATTACK_DISTANCE
 from .traits import WORKER_HOME
 
 if TYPE_CHECKING:
@@ -43,13 +44,16 @@ _NO_PEAKS: Mapping[EnemyColor, int] = MappingProxyType({})
 
 
 # What one unit alone covers on the minimap: a square of about 5 by 5 pixels, less where
-# another square lies on it. Units that stand together cover each other: 10 of them show
-# about 80 pixels, and 20 about 120.
+# another square lies on it.
 UNIT_PIXELS = 20
-# Soldiers that make the base safe from the enemies near it: some against anyone, and
-# some for each unit's square, as others can hide under it.
-_SMALLEST_GUARD = 15
-_GUARDS_PER_UNIT = 3
+# Units that stand together cover each other: their squares grow with this power of their
+# number. 10 of them show about 80 pixels, and 20 about 120.
+CROWDING = 0.6
+# Soldiers that make the base safe from the enemies near it: a few against anyone, and
+# more than one for each enemy. On 2026-12-30 the least was 15 against a single scout, and
+# two scouts held the next age back for 6 minutes.
+_SMALLEST_GUARD = 2
+_GUARDS_PER_UNIT = 1.5
 # Enemies near the base that cover this many minimap pixels, about 10 units, are worth the
 # army's way home. Fewer are left to new soldiers and to the buildings that shoot. On
 # 2026-12-29 one unit was taken for 5, and 3 raiders brought an army back that had just left.
@@ -60,6 +64,11 @@ SELECTION_LIMIT = 60
 _MOST_OF_THE_ARMY = 0.5
 # Two readings of one group on the minimap lie this close together, in map widths.
 _SAME_GROUP = 0.03
+
+
+def _units_shown_by(area: float) -> float:
+    """About how many units cover this many minimap pixels."""
+    return math.pow(area / UNIT_PIXELS, 1 / CROWDING)
 
 
 def _base_game() -> Civilization:
@@ -237,8 +246,12 @@ class PolicyState:
         A large army keeps the base safe while other work goes on: on 2026-12-27 the
         whole economy waited for a safe base for 126 of 184 minutes.
         """
-        guarded = self.outnumbers_intruders and not self.villagers_dying
-        return self.posture == "attack" and not guarded
+        return self.posture == "attack" and not self._guarded
+
+    @property
+    def _guarded(self) -> bool:
+        """Whether the soldiers at home are enough, and keep the villagers alive."""
+        return self.outnumbers_intruders and not self.villagers_dying
 
     @property
     def outnumbers_intruders(self) -> bool:
@@ -289,13 +302,20 @@ class PolicyState:
     def guard_needed(self) -> float:
         """How many soldiers make the base safe from what moves near it."""
         largest = 0 if self.intruder is None else self.intruder.area
-        squares = max(self.intruders_area, largest) / UNIT_PIXELS
-        return _SMALLEST_GUARD + squares * _GUARDS_PER_UNIT
+        units = _units_shown_by(max(self.intruders_area, largest))
+        return _SMALLEST_GUARD + units * _GUARDS_PER_UNIT
+
+    def meets_at_edge(self, base: PlayerGroup, raiders: PlayerGroup) -> bool:
+        """Whether the soldiers wait for `raiders` at the edge of `base`: no soldier reaches
+        a ship, and a group outside the base beats those that walk up to it a few at a time.
+        On 2026-12-30 12 of 16 fell that way within a minute."""
+        outside = base.distance_to(raiders) > ATTACK_DISTANCE
+        return raiders.afloat or (outside and not self.outnumbers_intruders)
 
     @property
     def calm(self) -> bool:
         """Whether nothing near the base calls for more soldiers."""
-        return self.posture == "peace" or self.outnumbers_intruders
+        return self.posture == "peace" or self._guarded
 
     @property
     def own_base(self) -> PlayerGroup | None:

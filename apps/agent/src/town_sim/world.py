@@ -16,6 +16,7 @@ from .town import Building, MineState, OwnTown
 from .war import (
     SECONDS_TO_KILL,
     SHOOTS,
+    Fight,
     Neighbour,
     Squad,
     hurt,
@@ -29,7 +30,7 @@ from .war import (
 
 if TYPE_CHECKING:
     from ..players import EnemyColor, MapPlace
-    from .scenario import Drawn, Enemy, Event, Mine, RaiderKind, Scenario
+    from .scenario import Drawn, Enemy, Event, Mine, Raid, RaiderKind, Scenario
 
 # The base lies off the middle, as in a game, so that there is room for far places.
 _BASE: MapPlace = (0.35, 0.5)
@@ -52,10 +53,15 @@ _JOIN_UNASKED = 0.35
 # Most soldiers an enemy keeps in its town.
 _MOST_SOLDIERS = 60.0
 _SHIP = "ship"
+_SCOUT = "scout_cavalry"
 # Soldiers in the base fight the raiders this close to them, and see no others.
 _FIGHT_REACH = 0.05
 # Raiders nobody fights stay in one part of the base for this long.
 _RAID_STAYS_SECONDS = 20.0
+# A group that keeps to a place outside the base moves about this far around it.
+_POST_REACH = 0.03
+# How far from the middle of the base scouts look around.
+_SCOUTED = (0.0, NEAR_BASE / 2)
 
 HappeningKind: TypeAlias = Literal[
     "built",
@@ -140,22 +146,27 @@ class World:
 
     def _fights(self, squad: Squad) -> bool:
         """Whether `squad` has an enemy at hand, or tries to reach a ship."""
-        if self.near_base(squad):
-            return squad.ordered and (self._raid_beside(squad) is not None or self._wades(squad))
+        if squad.ordered and (self._raid_beside(squad) is not None or self._wades(squad)):
+            return True
         return any(self._attacks(squad, each) for each in self.neighbours)
 
     def _wades(self, squad: Squad) -> bool:
         """Whether `squad` stands in the water beside the base, where it reaches no ship. On
         2026-12-29 about 50 soldiers did for 10 minutes."""
         ships_near = any(raid.afloat and self.near_base(raid) for raid in self.raiders)
-        return ships_near and not squad.is_at(self.town.place, _SHORE)
+        in_the_water = self.near_base(squad) and not squad.is_at(self.town.place, _SHORE)
+        return ships_near and in_the_water
 
-    def _raids_ashore(self) -> list[Squad]:
-        return [raid for raid in self.raiders if self.near_base(raid) and not raid.afloat]
+    def _raids_to_fight(self) -> list[Squad]:
+        """The raiders in the base, and the groups that keep to a place outside it."""
+        fighters = (raid for raid in self.raiders if not raid.afloat and raid.scouts_until is None)
+        return [raid for raid in fighters if self.near_base(raid) or _at_post(raid)]
 
     def _raid_beside(self, squad: Squad) -> Squad | None:
-        """The nearest raiders in the base that `squad` can fight from where it is."""
-        in_reach = [raid for raid in self._raids_ashore() if squad.is_at(raid.place, _FIGHT_REACH)]
+        """The nearest raiders that `squad` can fight from where it is."""
+        in_reach = [
+            raid for raid in self._raids_to_fight() if squad.is_at(raid.place, _FIGHT_REACH)
+        ]
         return min(in_reach, key=lambda raid: math.dist(raid.place, squad.place), default=None)
 
     def _attacks(self, squad: Squad, enemy: Neighbour) -> bool:
@@ -171,8 +182,10 @@ class World:
         for squad in (*self.army, *self.raiders):
             squad.move(seconds)
         self._sail(seconds)
+        self._scouts_ride()
+        self._posts_shift(seconds)
         self._look_around()
-        self._fight_at_base(seconds)
+        self._fight_raids(seconds)
         self._fight_at_towns(seconds)
         self.army = joined(self.army)
         self.raiders = [raid for raid in self.raiders if raid.size]
@@ -228,6 +241,20 @@ class World:
         raid.march(self.town.place)
         self.raiders.append(raid)
 
+    def post_group(self, color: EnemyColor, soldiers: int, unit: RaiderKind, away: Drawn) -> None:
+        """Soldiers take a place that far from the base, on the way from their town, and stay."""
+        self._note("raid", color, soldiers)
+        home = self.neighbour(color).place
+        post = _between(self.town.place, home, self.rng.uniform(*away))
+        self.raiders.append(Squad(color, Counter({unit: soldiers}), post, post=post))
+
+    def send_scouts(self, color: EnemyColor, count: int, minutes: float) -> None:
+        """Single units come into the base, look around and leave."""
+        for _ in range(count):
+            scout = Squad(color, Counter({_SCOUT: 1}), self._place_to_scout())
+            scout.scouts_until = self.second + 60 * minutes
+            self.raiders.append(scout)
+
     def send_ships(self, color: EnemyColor, ships: int) -> None:
         """Ships come to the water beside the base, and stay."""
         self._note("raid", color, ships)
@@ -239,6 +266,24 @@ class World:
             if raid.afloat:
                 raid.place = _turned(raid.place, self.town.place, _SAILING_SPEED * seconds)
 
+    def _scouts_ride(self) -> None:
+        """From one part of the base to the next, until it is time to leave."""
+        self.raiders = [raid for raid in self.raiders if not raid.is_done_scouting(self.second)]
+        for raid in self.raiders:
+            if raid.scouts_until is not None and raid.goal is None:
+                raid.march(self._place_to_scout())
+
+    def _place_to_scout(self) -> MapPlace:
+        return _around(self.town.place, _SCOUTED, self.rng)
+
+    def _posts_shift(self, seconds: float) -> None:
+        """A group at a post moves around it from time to time."""
+        for raid in self.raiders:
+            if raid.post is None or raid.goal is not None:
+                continue
+            if self.rng.random() < seconds / _RAID_STAYS_SECONDS:
+                raid.march(_around(raid.post, (0.0, _POST_REACH), self.rng))
+
     def _look_around(self) -> None:
         """What soldiers see is on the minimap from then on."""
         for squad in self.army:
@@ -249,33 +294,46 @@ class World:
 
     # ── Fights ────────────────────────────────────────────────────────────
 
-    def _fight_at_base(self, seconds: float) -> None:
-        raids = self._raids_ashore()
-        if not raids:
+    def _fight_raids(self, seconds: float) -> None:
+        raids = self._raids_to_fight()
+        if not any(self.near_base(raid) for raid in raids):
             self._stand_down()
-            return
-        shooting = sum(self.town.count(kind) * power for kind, power in SHOOTS.items())
-        beside = [(squad, self._raid_beside(squad)) for squad in self.army]
-        for raid in raids:
-            defenders = [squad for squad, enemy in beside if enemy is raid]
-            self._fight_raid(raid, defenders, shooting / len(raids), seconds)
+        fights = [self._fight_with(raid) for raid in raids]
+        in_base = [fight for fight in fights if self.near_base(fight.raid)]
+        outside = [fight for fight in fights if not self.near_base(fight.raid)]
+        for fight in in_base:
+            self._raid_the_town(fight, seconds)
+            self._trade_blows(fight, self._shooting() / len(in_base), seconds)
+        for fight in outside:
+            self._trade_blows(fight, 0.0, seconds)
 
-    def _fight_raid(
-        self, raid: Squad, defenders: list[Squad], shooting: float, seconds: float
-    ) -> None:
+    def _fight_with(self, raid: Squad) -> Fight:
+        """Who fights `raid`: soldiers that nobody sent there are worth less."""
         riders = share_of_riders([raid])
-        raid_power = strength(raid.units, ())
-        sent = sum(self._strength(squad, riders) for squad in defenders if squad.ordered)
-        unasked = sum(self._strength(squad, riders) for squad in defenders if not squad.ordered)
-        fighting = sent + unasked * _JOIN_UNASKED
-        hurt([raid], fighting + shooting, seconds, self.rng)
-        hurt(defenders, raid_power if fighting else 0.0, seconds, self.rng)
-        # Raiders that have to fight do less harm.
-        free = raid_power * raid_power / (raid_power + fighting) if raid_power else 0.0
-        self._kill_villagers(free * seconds / seconds_per_villager(riders))
-        self._burn(free, seconds)
-        if raid.goal is None and not fighting:
-            self._move_on(raid, seconds)
+        defenders = tuple(squad for squad in self.army if self._raid_beside(squad) is raid)
+        power = sum(
+            self._strength(squad, riders) * (1.0 if squad.ordered else _JOIN_UNASKED)
+            for squad in defenders
+        )
+        return Fight(raid, defenders, power)
+
+    def _shooting(self) -> float:
+        """The strength of the buildings that shoot."""
+        return sum(self.town.count(kind) * power for kind, power in SHOOTS.items())
+
+    def _trade_blows(self, fight: Fight, shooting: float, seconds: float) -> None:
+        """What the two sides, and the buildings that shoot, do to each other."""
+        raid_power = fight.raid_power
+        hurt([fight.raid], fight.power + shooting, seconds, self.rng)
+        hurt(fight.defenders, raid_power if fight.power else 0.0, seconds, self.rng)
+
+    def _raid_the_town(self, fight: Fight, seconds: float) -> None:
+        """What raiders do to villagers and buildings with the strength they have left."""
+        riders = share_of_riders([fight.raid])
+        self._kill_villagers(fight.power_left * seconds / seconds_per_villager(riders))
+        self._burn(fight.power_left, seconds)
+        if fight.raid.goal is None and not fight.power:
+            self._move_on(fight.raid, seconds)
 
     def _stand_down(self) -> None:
         for squad in self.army:
@@ -359,8 +417,10 @@ class World:
             for building in [each for each in self.town.buildings if each.kind == event.lose]:
                 self.lose(building)
         if event.raid is not None:
-            raiders = round(self.rng.uniform(*event.raid.soldiers))
-            self.start_raid(event.raid.color, raiders, event.raid.unit)
+            self._send_raid(event.raid)
+        if event.scouts is not None:
+            count = round(self.rng.uniform(*event.scouts.count))
+            self.send_scouts(event.scouts.color, count, self.rng.uniform(*event.scouts.minutes))
         if event.ships is not None:
             self.send_ships(event.ships.color, round(self.rng.uniform(*event.ships.count)))
         if event.villagers_die is not None:
@@ -369,6 +429,14 @@ class World:
         for mine in self.town.mines:
             if mine.kind == event.mines_end and mine.camp:
                 mine.amount = min(mine.amount, 1.0)
+
+    def _send_raid(self, raid: Raid) -> None:
+        """Soldiers come into the base, or to the place outside it that they keep to."""
+        soldiers = round(self.rng.uniform(*raid.soldiers))
+        if raid.keeps_to is None:
+            self.start_raid(raid.color, soldiers, raid.unit)
+        else:
+            self.post_group(raid.color, soldiers, raid.unit, raid.keeps_to)
 
 
 def world_of(scenario: Scenario, seed: int) -> World:
@@ -455,6 +523,16 @@ def _around(middle: MapPlace, distance: Drawn, rng: Random) -> MapPlace:
         place = (middle[0] + away * math.cos(angle), middle[1] + away * math.sin(angle))
         if all(0.02 <= axis <= 0.98 for axis in place):
             return place
+
+
+def _between(start: MapPlace, end: MapPlace, away: float) -> MapPlace:
+    """The place that far from `start` on the way to `end`."""
+    share = away / math.dist(start, end)
+    return (start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share)
+
+
+def _at_post(raid: Squad) -> bool:
+    return raid.post is not None and raid.is_at(raid.post, 2 * _POST_REACH)
 
 
 def _turned(place: MapPlace, middle: MapPlace, angle: float) -> MapPlace:

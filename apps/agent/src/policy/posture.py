@@ -23,7 +23,7 @@ Posture: TypeAlias = Literal["peace", "threat", "attack"]
 _SEVERITY: Mapping[Posture, int] = {"peace": 0, "threat": 1, "attack": 2}
 
 # Map widths from the centre of the base. A full base reaches about 0.15.
-_ATTACK_DISTANCE = 0.2
+ATTACK_DISTANCE = 0.2
 _THREAT_DISTANCE = 0.3
 # Minimap pixels of moving enemies that count: less than one unit's square, as the squares
 # of the own side can cover a part of it.
@@ -71,10 +71,8 @@ class _Near:
 
     at: float
     groups: tuple[PlayerGroup, ...]
-
-    @property
-    def main_group(self) -> PlayerGroup:
-        return max(self.groups, key=lambda group: (not group.afloat, group.area))
+    # The one the soldiers go to first.
+    main_group: PlayerGroup
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +108,9 @@ class PostureTracker:
 
     @property
     def intruder(self) -> PlayerGroup | None:
-        """The largest group of moving enemies near the base, as it was last seen: a ship
-        only where nobody came by land, as most soldiers can't reach it."""
+        """The moving enemies the soldiers go to first, as they were last seen: the largest
+        group in the base, or else the largest near it. A ship only where nobody came by
+        land, as most soldiers can't reach it."""
         return self._near[-1].main_group if self._near else None
 
     @property
@@ -131,7 +130,10 @@ class PostureTracker:
         moving = _moving(self._squares, enemies, at)
         near = _within(base, moving, _THREAT_DISTANCE)
         self.raiders = tuple(near)
-        self._near = _near_lately(self._near, self.raiders, at)
+        self._near = _near_lately(self._near, at)
+        if self.raiders:
+            newest = _Near(at, self.raiders, _main_group(base, self.raiders))
+            self._near = (*self._near, newest)
         self.buildings = tuple(group for group in enemies if group not in moving)
         harmed = at - self._harmed_at <= _HARM_SECONDS
         shown = _shown_with_harm(near) if harmed else _shown(base, moving)
@@ -152,12 +154,15 @@ class PostureTracker:
         return self._trend.joined_by(shown)
 
 
-def _near_lately(
-    readings: Sequence[_Near], raiders: tuple[PlayerGroup, ...], at: float
-) -> tuple[_Near, ...]:
-    """`readings` with this one, if it showed `raiders`, and without those too old to count."""
-    recent = [near for near in readings if at - near.at <= _NEAR_SECONDS]
-    return (*recent, _Near(at, raiders)) if raiders else tuple(recent)
+def _near_lately(readings: Sequence[_Near], at: float) -> tuple[_Near, ...]:
+    """`readings` without those too old to count."""
+    return tuple(near for near in readings if at - near.at <= _NEAR_SECONDS)
+
+
+def _main_group(base: MapPlace, raiders: Sequence[PlayerGroup]) -> PlayerGroup:
+    """Those by land before ships, those in the base before those outside, then by size."""
+    inside = _within(base, raiders, ATTACK_DISTANCE)
+    return max(raiders, key=lambda group: (not group.afloat, group in inside, group.area))
 
 
 def _tracked(
@@ -187,7 +192,7 @@ def _moving(
 
 def _shown(base: MapPlace, moving: Sequence[PlayerGroup]) -> Posture:
     """The posture one reading alone points to."""
-    if _total_area(_within(base, moving, _ATTACK_DISTANCE)) >= _MIN_MOVING_AREA:
+    if _total_area(_within(base, moving, ATTACK_DISTANCE)) >= _MIN_MOVING_AREA:
         return "attack"
     if _total_area(_within(base, moving, _THREAT_DISTANCE)) >= _MIN_MOVING_AREA:
         return "threat"
@@ -215,4 +220,4 @@ def _area_by_color(groups: Sequence[PlayerGroup]) -> Counter[PlayerColor]:
     return areas
 
 
-__all__ = ["Posture", "PostureChange", "PostureTracker"]
+__all__ = ["ATTACK_DISTANCE", "Posture", "PostureChange", "PostureTracker"]

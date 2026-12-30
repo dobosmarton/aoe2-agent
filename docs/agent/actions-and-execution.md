@@ -23,7 +23,7 @@ There are 26 action types.
 | `assign_idle` | `resource`, `villagers` (`one` or `all`) | Sends an idle villager to a resource, or all of them with one order |
 | `reassign` | `source`, `resource` | Moves a working villager from one resource to another |
 | `attack_army` | `color` | Sends the army to that enemy's town on the minimap: all of it, or the idle soldiers while the others are needed |
-| `defend_base` | none | Sends soldiers to the largest group of enemies that moves near the base: the idle ones, or all of them when the army is away |
+| `defend_base` | none | Sends soldiers to the enemies in the base, or to its edge against a stronger group outside: the idle ones, or all of them when the army is away |
 | `gather_army` | none | Sends idle soldiers to the meeting point beside the base |
 | `scout` | none | Sends one idle soldier to the nearest unseen part of the map near the base |
 | `search_enemy` | none | Sends one idle soldier to the largest unseen part of the whole map |
@@ -89,7 +89,7 @@ The builder is an idle villager (`.`), or a detected villager when none is idle 
 | Building | Candidate spots |
 |---|---|
 | Lumber camp, mining camp, and a mill when berries are in view | Rings 150, 210 and 270 px around the resource. A camp keeps 7 tiles from every other camp of its kind, and trees or mines within 7 tiles of one are left out |
-| Castle, tower | Free ground around the middle of the view, on the side of the base the attacks come from |
+| Castle, tower | Free ground in the view of the side the attacks come from. The spot with the most workplaces (farms, mills, camps, Town Centers) within 8 tiles comes first, because that is how far the building shoots. Of equal spots, the one nearest the middle of the view comes first |
 | Everything else | Free ground anywhere in view: explored, clear of detected objects and HUD panels, not refused lately. The spot nearest the Town Center comes first, then others at least one building width apart. Ground within 6.5 tiles of a mill or Town Center comes last, because farms belong there |
 | Farm | Free ground within 6.5 tiles of a mill or Town Center in view, and nowhere else. Farms are flat, so their slanted ground is compared, not the boxes around it |
 | Every mill after the first | Free ground 8 to 24 tiles from the nearest mill or Town Center in view. Mills placed earlier count too, because a mill between houses is often not detected. The same is true for camps |
@@ -135,7 +135,7 @@ Ground the game refused is remembered as an offset from the Town Center, and the
 
 The ledger records the attack as `confirmed` when the order is given; it does not track the outcome of the fight. Later minimap readings show how much of the enemy is left.
 
-`defend_base` and `gather_army` give their orders the same way, to another point. Against ships `defend_base` sends the soldiers to the edge of the base on the way to them: most soldiers can't reach a ship, and those that walk into the water stay there. `scout` and `search_enemy` select one soldier with `,` alone, which moves the camera to it, so they end with `h`. They look at up to 4 idle soldiers for one that is no siege unit.
+`defend_base` and `gather_army` give their orders the same way, to another point. Against ships, and against a stronger group outside the base, `defend_base` sends the soldiers to the edge of the base on the way to them: most soldiers can't reach a ship, and those that walk into the water stay there. `scout` and `search_enemy` select one soldier with `,` alone, which moves the camera to it, so they end with `h`. They look at up to 4 idle soldiers for one that is no siege unit.
 
 **An army that is away.** An attack order notes that the army left, and how many soldiers the selections held. Only those it left behind and those bought after that count as the guard of the base. When the base needs the army, `defend_base` selects all soldiers with Shift+`,`, also those that fight, and falls back to the idle ones. The army counts as home again 60 s after such an order, or after a `gather_army` order for an army that rests away.
 

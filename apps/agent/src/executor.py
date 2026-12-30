@@ -57,6 +57,7 @@ from .placement_rules import (
     builds_beside,
     farm_ground_last,
     keeps_apart,
+    most_protected_first,
     needs_neighbour,
     placement_rule,
     tiles_between,
@@ -4010,18 +4011,24 @@ def placement_ground(building_key: str, *, menu: str = ECON_MENU) -> _PlacementG
     anchor = _anchor_of(building)
     footprint = _footprint(building)
     rule = _rule_in_view(building)
-    suited = _suited(_free_ground(anchor, footprint), rule)
+    suited = _suited(building, _free_ground(anchor, footprint), rule)
     if suited or rule is not None:
         return _PlacementGround(suited, spacing=2 * footprint.half_width)
     return _PlacementGround(_open_ground_candidates(anchor, footprint=footprint))
 
 
-def _suited(free: Sequence[tuple[int, int]], rule: PlacementRule | None) -> list[tuple[int, int]]:
-    """The free ground a building may take, best first: where its rule allows it. Without
-    a rule it may stand anywhere, but on the ground for farms last."""
-    if rule is None:
-        return farm_ground_last(free, list(_detected_entities), _tile_width())
-    return [point for point in free if rule.allows(point)]
+def _suited(
+    building: str | None, free: Sequence[tuple[int, int]], rule: PlacementRule | None
+) -> list[tuple[int, int]]:
+    """The free ground `building` may take, best first: where its rule allows it. Without
+    a rule it may stand anywhere, but on the ground for farms last. One that shoots goes
+    where it protects the most villagers at work."""
+    if rule is not None:
+        return [point for point in free if rule.allows(point)]
+    entities: list[object] = list(_detected_entities)
+    shoots = building in DEFENSIVE_BUILDINGS
+    ranked = most_protected_first(free, entities, _tile_width()) if shoots else free
+    return farm_ground_last(ranked, entities, _tile_width())
 
 
 def _rule_in_view(building: str | None) -> PlacementRule | None:
@@ -5521,12 +5528,13 @@ def _settle_attack(color: EnemyColor, target: PlayerGroup, orders: _ArmyOrders) 
 
 
 async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> ActionResult:
-    """Attack-move the soldiers that fight units to the largest group of enemies near
-    the base: the idle ones, and all of an army away that has to come home.
+    """Attack-move the soldiers that fight units to the main group of enemies near the
+    base: the idle ones, and all of an army away that has to come home.
 
     Siege units stay where they are. They are slow, and good against buildings only.
-    Against ships the soldiers go to the edge of the base only: on 2026-12-29 about 50
-    walked into a river to reach one, and stood there for 10 minutes.
+    Against ships, and against a stronger group outside the base, the soldiers go to the
+    edge of the base only: on 2026-12-29 about 50 walked into a river to reach a ship, and
+    stood there for 10 minutes.
     """
     ledger = current_ledger()
     capture = _preview_capture_fn
@@ -5545,9 +5553,10 @@ async def _handle_defend_base(_action_dict: dict[str, object], _intent: str) -> 
 
 
 def _defence_point(intruder: PlayerGroup) -> tuple[int, int]:
-    """Where soldiers meet `intruder`: where it is, or on land before it for a ship."""
-    base = ledger_policy_state().own_base
-    if base is None or not intruder.afloat:
+    """Where soldiers meet `intruder`: where it is, or at the edge of the base before it."""
+    state = ledger_policy_state()
+    base = state.own_base
+    if base is None or not state.meets_at_edge(base, intruder):
         return intruder.point
     return edge_towards(base, intruder).point
 

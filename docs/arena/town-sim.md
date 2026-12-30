@@ -65,14 +65,14 @@ checks:
 | `enemies` | Neighbours with their size, their soldiers and when they raid. With `unit: knight` a raid is made of riders |
 | `dark_places` | How many other parts of the map nobody has seen |
 | `goals` | Goals of the strategist, each from the minute `since`. Left out, a scripted strategist sets them by age |
-| `events` | What happens at a minute: a lost building, a raid, ships beside the base, dead villagers, the end of a mine |
+| `events` | What happens at a minute: a lost building, a raid, ships beside the base, scouts that harm nobody, dead villagers, the end of a mine. A raid with `keeps_to` stays that far from the base |
 | `checks` | What must hold at the end. The measures are listed in `town_sim/scenario.py` |
 | `pass_share` | The share of the runs that must meet every check, 0.9 unless set |
 | `clumsiness` | How often orders fail, against how often they did in the recorded games |
 
 A range matters more than it looks. A rule that only fits one start passes a fixed scenario and fails in a game.
 
-To add a scenario, take a fault from a [game report](../agent/actions-and-execution.md#game-report), write the minutes before it as a `town`, and check the result a player would want, not the action you expect. Then switch the rule off and make sure the scenario fails. `tests/test_town_sim.py` does that for seven of them. Play new seeds as well before you trust a new rule: `--runs 40` adds 20 that you did not look at while you wrote it.
+To add a scenario, take a fault from a [game report](../agent/actions-and-execution.md#game-report), write the minutes before it as a `town`, and check the result a player would want, not the action you expect. Then switch the rule off and make sure the scenario fails. `tests/test_town_sim.py` does that for nine of them. Play new seeds as well before you trust a new rule: `--runs 40` adds 20 that you did not look at while you wrote it.
 
 ## What is real and what is not
 
@@ -104,17 +104,19 @@ A raid ended the recorded economy after minute 20. The simulated games were won 
 
 A simulator that passes everything proves nothing, so it was tried on code with known faults:
 
-- **The older decider** lost the first game against the Standard AI. It fails 13 of 19 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
-- **Single rules switched off**: without the rule, `army_away`, `army_in_a_won_town`, `many_idle`, `mine_without_room`, `ships_at_the_shore`, `strong_neighbours` and `villagers_killed` fail. `no_gold_left` and `riders_in_the_base` pass now even without the rules they led to, because newer rules reach the same end; the unit tests still guard those rules.
+- **The older decider** lost the first game against the Standard AI. It fails 14 of 21 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
+- **Single rules switched off**: without the rule, `army_away`, `army_in_a_won_town`, `group_outside_the_base`, `many_idle`, `mine_without_room`, `scouts_in_the_base`, `ships_at_the_shore`, `strong_neighbours` and `villagers_killed` fail. `no_gold_left` and `riders_in_the_base` pass now even without the rules they led to, because newer rules reach the same end; the unit tests still guard those rules.
 - **Faults nobody had named**: `no_gold_left` and `unseen_gold` failed when they were new. Trade for a missing resource had the lowest class, so it waited while other work went on, and thousands of wood lay unused beside almost no gold. An army that had won also stood in the empty town for about 3 minutes. Both are corrected.
-- **The weak spot**: `strong_neighbours`, the game lost on 2026-12-29 at minute 36, passes in 99 of 120 runs, and in 14 of the first 20, so its `pass_share` is 0.7. Before the rules this game led to, the base survived in 11 of 40 runs.
+- **The weak spot**: `strong_neighbours`, the game lost on 2026-12-29 at minute 36, passes in 178 of 200 runs, and in 15 of the first 20, so its `pass_share` is 0.7. Before the rules this game led to, the base survived in 11 of 40 runs.
 
-`last_villagers`, `many_idle`, `ships_at_the_shore` and `villagers_killed` pass with both deciders. For the last three a switched-off rule shows what they guard; `last_villagers` only guards against a step back.
+`group_outside_the_base`, `last_villagers`, `lost_building`, `lost_production`, `raid_with_full_bank`, `ships_at_the_shore` and `villagers_killed` pass with both deciders. For `group_outside_the_base`, `ships_at_the_shore` and `villagers_killed` a switched-off rule shows what they guard; the others only guard against a step back.
+
+`army_away` passes in 185 of 200 runs, and did in 186 of 200 before the rules of 2026-12-30. That is too close to 0.9 for 20 runs, so its `pass_share` is 0.8.
 
 ## Limits
 
 - The handlers that press keys and click are replaced, so an order that goes out against an old reading of the screen is not found here. In the game of 2026-12-29 one more key before each order made every order to train a unit fail. `tests/test_orders_reach_the_game.py` guards that: it runs each unit, research and trade through the real handlers, against a fake window (`tests/game_window.py`) that shows a change only once the screen is read again. Orders to build are not part of it; the [screen simulator](screen-sim.md) plays those.
 - Fights are sums of strength. Which unit beats which counts only against riders, and only roughly: for its price a spearman is worth 1.2 times as much there, and an archer 0.4 times.
 - Placement always finds ground or fails at random. Whether a farm lands beside a mill is not checked here.
-- An enemy grows and raids by its numbers. It doesn't scout, adapt or rebuild.
+- An enemy grows and raids by its numbers. It doesn't adapt or rebuild, and it scouts only where an event says so.
 - A limit in a check is a choice. Change it when a recorded game shows a better one, not to make a scenario pass.

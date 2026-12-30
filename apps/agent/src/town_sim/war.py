@@ -74,11 +74,19 @@ class Squad:
     ordered: bool = False
     # Whether they are ships: no soldier reaches those.
     afloat: bool = False
+    # The second until which they only look around: they harm nobody, and nobody catches
+    # them. None for those that came to fight.
+    scouts_until: float | None = None
+    # The place outside the base they keep to; None for those that come into it.
+    post: MapPlace | None = None
     wounds: float = 0.0
 
     @property
     def size(self) -> int:
         return self.units.total()
+
+    def is_done_scouting(self, second: float) -> bool:
+        return self.scouts_until is not None and self.scouts_until <= second
 
     def march(self, goal: MapPlace) -> None:
         """Go to `goal`, and fight what is near on the way."""
@@ -153,6 +161,26 @@ def razing(units: Counter[str], aimed_trebuchets: int) -> float:
     siege = sum(count * _SIEGE_RAZES.get(unit, 0.0) for unit, count in units.items())
     trebuchets = aimed_trebuchets * _AIMED_TREBUCHET_RAZES
     return (strength(units, ()) + siege + trebuchets) * _RAZED_PER_SECOND
+
+
+@dataclass(frozen=True, slots=True)
+class Fight:
+    """Raiders, and the soldiers that fight them."""
+
+    raid: Squad
+    defenders: tuple[Squad, ...]
+    # What the defenders are worth against these raiders.
+    power: float
+
+    @property
+    def raid_power(self) -> float:
+        return strength(self.raid.units, ())
+
+    @property
+    def power_left(self) -> float:
+        """The strength the raiders have for the town: less while they have to fight."""
+        raid_power = self.raid_power
+        return raid_power * raid_power / (raid_power + self.power) if raid_power else 0.0
 
 
 def hurt(squads: Iterable[Squad], power: float, seconds: float, rng: Random) -> int:

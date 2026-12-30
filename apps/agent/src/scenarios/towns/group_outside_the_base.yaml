@@ -1,0 +1,28 @@
+name: group_outside_the_base
+about: >-
+  2026-12-30, Moderate AI, minute 14: a few red soldiers stood across a ford, twice as far
+  from the Town Center as the last house. The agent sent each idle soldier there alone, and
+  12 of 16 fell within a minute.
+minutes: 8
+town:
+  age: Feudal Age
+  bank: {food: [80, 200], wood: [60, 160], gold: [120, 220], stone: [180, 200]}
+  workers: {food: 16, wood: 13, gold: 12}
+  idle: 1
+  soldiers: {militia: 14}
+  buildings: {town_center: 1, house: 12, mill: 2, lumber_camp: 2, mining_camp: 1, barracks: 1}
+  farms: 16
+  wild_food: 0
+  researched: [feudal_age, loom]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, distance: [0.07, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+enemies:
+  - {color: red, soldiers: [10, 20]}
+events:
+  - {minute: [0.2, 0.6], raid: {color: red, soldiers: [6, 9], unit: knight, keeps_to: [0.26, 0.29]}}
+  - {minute: [0.2, 0.6], scouts: {color: red, minutes: [6, 8]}}
+checks:
+  - {measure: soldiers_lost, at_most: 4}
+  - {measure: villagers, at_least: 50}

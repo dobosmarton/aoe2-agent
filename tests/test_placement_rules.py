@@ -1,9 +1,14 @@
-"""How near to a drop-off a farm goes, and how far from it the next mill."""
+"""How near to a drop-off a farm goes, how far from it the next mill, and what a castle
+protects."""
 
 from __future__ import annotations
 
 import pytest
-from gameplay_agent.placement_rules import farm_ground_last, placement_rule
+from gameplay_agent.placement_rules import (
+    farm_ground_last,
+    most_protected_first,
+    placement_rule,
+)
 
 _TILE = 50.0
 _TOWN_CENTER = {"id": "tc", "class": "town_center", "center": (1500, 900)}
@@ -59,3 +64,15 @@ def test_other_buildings_leave_the_farm_ground_for_the_last() -> None:
 def test_the_order_stays_where_no_farm_ground_is_in_view() -> None:
     points = [(1650, 900), (2000, 900)]
     assert farm_ground_last(points, [], _TILE) == points
+
+
+def test_a_castle_goes_where_it_protects_the_most_workplaces() -> None:
+    outside, between = (3000, 900), (1850, 900)
+    ranked = most_protected_first([outside, between], [_TOWN_CENTER, _MILL], _TILE)
+    assert ranked == [between, outside]
+
+
+def test_houses_are_no_workplaces() -> None:
+    house = {"id": "h", "class": "house", "center": (1500, 900)}
+    points = [(3000, 900), (1600, 900)]
+    assert most_protected_first(points, [house], _TILE) == points

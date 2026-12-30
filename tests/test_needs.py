@@ -168,7 +168,14 @@ def test_only_in_peace_does_the_next_age_keep_its_price_from_the_army(
     posture: str, blocked: bool
 ) -> None:
     built = town().buildings_seen | {"monastery", "castle"}
-    state = town(food=900, gold=700, population=85, buildings_seen=built, posture=posture)
+    state = town(
+        food=900,
+        gold=700,
+        population=85,
+        buildings_seen=built,
+        posture=posture,
+        intruder=RAIDERS,
+    )
     action = choose(state, goal_of("age", "Imperial Age", 10)).action
     assert action.startswith("train_") is not blocked
 
@@ -226,6 +233,7 @@ def test_next_age_or_army_depends_on_the_danger(posture: str, first: str) -> Non
         villagers=40,
         population=50,
         posture=posture,
+        intruder=RAIDERS,
     )
     goals = (goal_of("age", "Castle Age", 9), goal_of("unit", "40 spearmen", 8))
     assert choose(state, *goals).action == first

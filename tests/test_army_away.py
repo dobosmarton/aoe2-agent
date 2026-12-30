@@ -24,6 +24,7 @@ _BUSY = ArmyReading(idle=False, at=1000.0)
 _LARGE_RAID = 130
 # What 3 raiders showed on 2026-12-29, when the army was called home for them.
 _SMALL_RAID = 60
+_OUTSIDE = replace(RAIDERS, place=(BASE.place[0] - 0.27, BASE.place[1]))
 
 
 def _raid(area: int, **changes: object) -> PolicyState:
@@ -143,6 +144,43 @@ def test_raiders_are_not_taken_for_their_town() -> None:
 def test_the_buildings_of_an_enemy_without_a_large_group_are() -> None:
     hut = PlayerGroup("cyan", (2500, 1800), 6, (0.1, 0.7))
     assert _raid(_LARGE_RAID, enemy_buildings=(hut,)).town_of("cyan") == hut
+
+
+# ---------------------------------------------------------------------------
+# How many soldiers a raid calls for, and where they meet it
+# ---------------------------------------------------------------------------
+
+
+def _at_home(area: int, soldiers: int, **changes: object) -> PolicyState:
+    """A raid while the whole army of this many `soldiers` is at home."""
+    return _raid(area, population=80 + soldiers, soldiers_since_departure=None, **changes)
+
+
+@pytest.mark.parametrize(
+    ("area", "soldiers"), [(20, 4), (80, 18), (120, 32)], ids=["1 scout", "10 units", "20 units"]
+)
+def test_the_guard_grows_with_the_enemies(area: int, soldiers: int) -> None:
+    dangers = [_at_home(area, count).base_in_danger for count in (soldiers - 1, soldiers)]
+    assert dangers == [True, False]
+
+
+def test_a_scout_that_kills_villagers_is_a_danger_whatever_the_guard() -> None:
+    assert _at_home(20, 40, villagers_dying=True).base_in_danger
+
+
+def test_villagers_that_die_leave_nobody_calm() -> None:
+    assert not _at_home(20, 40, posture="threat", villagers_dying=True).calm
+
+
+@pytest.mark.parametrize(
+    ("raiders", "soldiers", "waits"),
+    [(_OUTSIDE, 10, True), (_OUTSIDE, 60, False), (RAIDERS, 10, False)],
+    ids=["outside and stronger", "outside and weaker", "in the base"],
+)
+def test_soldiers_wait_at_the_edge_for_a_stronger_group_outside(
+    raiders: PlayerGroup, soldiers: int, waits: bool
+) -> None:
+    assert _at_home(100, soldiers).meets_at_edge(BASE, raiders) is waits
 
 
 # ---------------------------------------------------------------------------

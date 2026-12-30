@@ -4,7 +4,8 @@ A farm away from every place that takes in food costs its farmer a long walk wit
 load: on 2026-12-27 farms went up where an enemy's base had been. A second place that
 takes in food is only worth its price away from the first, where new farms fit, and a
 second camp only at other trees or another mine. Other buildings leave the ground around
-a place for farms free: on 2026-12-28 houses filled it.
+a place for farms free: on 2026-12-28 houses filled it. A building that shoots stands where
+villagers work: on 2026-12-30 a castle went up outside the town, and protected nobody.
 """
 
 from __future__ import annotations
@@ -26,6 +27,9 @@ _TAKES_IN_FOOD = DROP_OFF_CLASSES_BY_KIND["food"]
 _FARM_GROUND_TILES = 6.5
 # Trees and mines this close to a camp are worked from it: another camp there adds nothing.
 CAMP_GROUND_TILES = 7.0
+# A castle and a tower shoot this far, in map tiles.
+_SHOT_TILES = 8.0
+_WORKPLACES = frozenset({"farm"}).union(*DROP_OFF_CLASSES_BY_KIND.values())
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +95,18 @@ def farm_ground_last(
     )
 
 
+def most_protected_first(
+    points: Sequence[Point], entities: list[object], tile_width: float
+) -> list[Point]:
+    """`points` in their order, but those with more workplaces within a shot before others."""
+    workplaces = _places_of(_WORKPLACES, entities)
+
+    def protected(point: Point) -> int:
+        return sum(tiles_between(point, place, tile_width) <= _SHOT_TILES for place in workplaces)
+
+    return sorted(points, key=protected, reverse=True)
+
+
 def _places_of(classes: frozenset[str], entities: list[object]) -> tuple[tuple[float, float], ...]:
     return tuple(seen.center for seen in iter_attrs(entities) if seen.class_name in classes)
 
@@ -137,6 +153,7 @@ __all__ = [
     "builds_beside",
     "farm_ground_last",
     "keeps_apart",
+    "most_protected_first",
     "needs_neighbour",
     "placement_rule",
     "tiles_between",
