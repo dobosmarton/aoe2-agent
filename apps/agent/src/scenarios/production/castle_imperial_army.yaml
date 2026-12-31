@@ -48,6 +48,7 @@ steps:
   - action: build_monastery
     after: {resources: {wood: 650}, building: monastery}
   - action: train_knight
-    after: {resources: {food: 2140, gold: 1225}}
+    # The Imperial Age waits for a castle or for this many soldiers at home.
+    after: {resources: {food: 2140, gold: 1225}, population: 22, population_cap: 30}
   - action: advance_to_imperial
     after: {resources: {food: 1140, gold: 425}, age: Imperial Age}

@@ -240,5 +240,12 @@ def test_the_system_prompt_states_the_guard_of_the_base(provider: StrategistProv
     assert guard in provider.get_system_prompt()
 
 
+def test_the_system_prompt_states_what_the_last_age_waits_for(
+    provider: StrategistProvider,
+) -> None:
+    waits = f"until a castle stands or {math.ceil(LARGE_RAID_GUARD)}"
+    assert waits in provider.get_system_prompt()
+
+
 def test_the_system_prompt_states_when_the_base_holds(provider: StrategistProvider) -> None:
     assert f"With {math.ceil(LARGE_RAID_GUARD)} soldiers at home" in provider.get_system_prompt()

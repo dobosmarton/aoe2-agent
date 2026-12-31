@@ -261,7 +261,7 @@ class Hands:
         self.ledger.note_view_key()
         if self._order_shut_in_villager(kind):
             return ActionResult(True, "sent")
-        if self._slips(action) or not self.world.town.send_idle(kind):
+        if self._slips(action) or not self._takes_order(kind):
             self._note_empty_mine(kind)
             return executor._nothing_to_gather(kind)
         if order.get("villagers") == "all":
@@ -270,6 +270,13 @@ class Hands:
         executor._note_gather_order("", kind, None)
         self.ledger.note_input()
         return ActionResult(True, "sent")
+
+    def _takes_order(self, kind: ResourceKind) -> bool:
+        """Send an idle villager to `kind`; whether the order works. What only looks like a
+        farm takes it too, but the villager stands idle there."""
+        town = self.world.town
+        at_false_farm = kind == "food" and town.free > 0 and town.false_farms > 0
+        return town.send_idle(kind) or at_false_farm
 
     def _order_shut_in_villager(self, work: Work) -> bool:
         """Give an order to a villager that is shut in, if the key for idle villagers

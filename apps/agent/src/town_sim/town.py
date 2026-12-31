@@ -125,6 +125,8 @@ class OwnTown:
     # Villagers that hide inside buildings.
     inside: int = 0
     farms: int = 0
+    # What looks like one more farm, and is none.
+    false_farms: int = 0
     buildings: list[Building] = field(default_factory=list)
     researched: set[str] = field(default_factory=set)
     gathered: dict[ResourceKind, float] = field(

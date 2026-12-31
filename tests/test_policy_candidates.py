@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 from gameplay_agent.entity_utils import RESOURCE_KINDS
-from gameplay_agent.policy.allocation import Allocation, move_source
+from gameplay_agent.policy.allocation import Allocation, move_source, short_resources
 from gameplay_agent.policy.candidates import feasible_candidates
 from gameplay_agent.policy.civilization import civilization_named
 from gameplay_agent.policy.controller import AgentController
@@ -174,6 +174,18 @@ def test_a_move_is_due_only_when_both_ends_are_a_villager_off_their_share(
     jobs: dict[str, int], source: str | None
 ) -> None:
     assert move_source(_CASTLE_MIX, jobs, "gold", RESOURCE_KINDS) == source
+
+
+@pytest.mark.parametrize(
+    ("allocation", "short"),
+    [(_CASTLE_MIX, {"food", "gold"}), (None, frozenset())],
+    ids=["shares", "no shares"],
+)
+def test_a_resource_is_short_when_villagers_should_move_to_it(
+    allocation: Allocation | None, short: frozenset[str]
+) -> None:
+    state = PolicyState(villager_jobs=_WOOD_HEAVY, allocation=allocation)
+    assert short_resources(state) == short
 
 
 def _castle_base(**facts: object) -> PolicyState:

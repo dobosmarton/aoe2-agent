@@ -11,6 +11,7 @@ import pytest
 from gameplay_agent import executor as ex
 from gameplay_agent.config import Config, config
 from gameplay_agent.loops import act
+from gameplay_agent.policy.allocation import Allocation
 from gameplay_agent.policy.plan import Option, Rank
 
 from tests.act_fakes import FixedAdvisor, SilentAdvisor, act_context, idle_frame
@@ -82,6 +83,16 @@ def test_an_action_held_after_the_frame_was_made_is_not_ordered(tmp_path: Path) 
 def test_only_the_way_to_an_urgent_need_is_tried_again_soon(rank: Rank, longest: float) -> None:
     option = Option("build_house", "room", rank, weight=1.0, place=0)
     assert act.longest_hold(option) == longest
+
+
+def test_the_executor_learns_what_too_few_villagers_gather(tmp_path: Path) -> None:
+    """On 2026-12-31 it never did, and farmers were taken to build."""
+    ledger = ex.current_ledger()
+    ctx = act_context(tmp_path, FakeActuator(), ledger)
+    ctx.goal_manager.set_allocation(Allocation({"food": 10, "wood": 10}))
+    frame = _with_world(_full_town(), villager_jobs={"food": 2, "wood": 18, "gold": 0, "stone": 0})
+    asyncio.run(act.act_once(ctx, FixedAdvisor(action="wait"), frame, tick=1))
+    assert ledger.short_resources == {"food"}
 
 
 def test_the_advisor_is_asked_only_about_ways_to_a_need(tmp_path: Path) -> None:

@@ -95,6 +95,11 @@ def surroundings(world: World) -> Surroundings:
     return Surroundings(tuple(_enemies(world)), tuple(mines), tuple(dark))
 
 
+def free_farms(world: World) -> int:
+    """How many farms look free: those nobody works on, and what only looks like one."""
+    return world.town.free_farms + world.town.false_farms
+
+
 def classes_in_view(world: World) -> frozenset[str]:
     """What the detector finds in the view of the base."""
     town = world.town
@@ -104,7 +109,7 @@ def classes_in_view(world: World) -> frozenset[str]:
         classes.add("villager")
     if town.wild_food > 0:
         classes.add("sheep")
-    if town.farms:
+    if town.farms or town.false_farms:
         classes.add("farm")
     classes.update(
         f"{mine.kind}_mine"

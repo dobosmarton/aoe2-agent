@@ -120,7 +120,7 @@ from .policy.upkeep import WORTH_REPAIR, RepairJob, UpkeepBook
 from .spend_evidence import ResourceReading, ResourceTrace
 from .targeting import ClickTarget, click_point, gather_target, nearest_of, nearest_target
 from .turn_timing import elapsed_ms
-from .villager_roles import workers_of
+from .villager_roles import infer_jobs, workers_of
 from .window import (
     Platform,
     ensure_game_focused,
@@ -712,6 +712,8 @@ class ActionLedger:
     targets: TargetBook = field(default_factory=TargetBook)
     # What the last choice left in the bank for a purchase that matters more.
     saved_resources: dict[str, int] = field(default_factory=dict)
+    # The resources too few villagers gathered at the last choice.
+    short_resources: frozenset[ResourceKind] = frozenset()
     # The most minimap pixels each enemy colour covered in one reading this game.
     enemy_peaks: dict[EnemyColor, int] = field(default_factory=dict)
     last_attack: AttackOrder | None = None
@@ -3039,14 +3041,15 @@ class _VillagerCandidate(NamedTuple):
     """A boxed villager a click can reach."""
 
     clear: bool  # No other object overlaps its click point.
+    spare: bool  # It gathers nothing that is short.
     still: bool  # It was not walking in the capture before.
     way: float  # How far it is from where it is needed; 0 where that doesn't matter.
     confidence: float
     identifier: str
     center: tuple[int, int]
 
-    def preference(self) -> tuple[bool, bool, float, float]:
-        return (self.clear, self.still, -self.way, self.confidence)
+    def preference(self) -> tuple[bool, bool, bool, float, float]:
+        return (self.clear, self.spare, self.still, -self.way, self.confidence)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3101,6 +3104,14 @@ def _villager_box(entity: Mapping[str, object]) -> _VillagerBox | None:
     )
 
 
+def _gatherers_of_what_is_short() -> frozenset[str]:
+    """The villagers in view that gather a resource more of them should gather. On 2026-12-31
+    each new farm was built by the farmer of another one, and the food workers stayed at 8."""
+    short = current_ledger().short_resources
+    jobs = infer_jobs(list(_detected_entities))
+    return frozenset(villager for villager, job in jobs.items() if job in short)
+
+
 def _verified_villager_target(
     job: ResourceKind | None = None,
     missed: Collection[str] = (),
@@ -3114,10 +3125,12 @@ def _verified_villager_target(
     One with a click point clear of other objects is preferred (`targeting.click_point`):
     live, clicks meant for villagers selected the Town Center, a cow and, 28 times
     in game 13, a spearman. A covered one is still used when it is the only choice,
-    and one under a HUD panel never. Among those, one standing still is preferred to
-    one walking out from under the click, and then the nearest one to the place it is
-    `needed_at`. One standing at the agent's unfinished foundation is building it, and is
-    left there. One that is shut in is no use anywhere.
+    and one under a HUD panel never. Among those, one that gathers nothing that is short
+    is preferred, then one standing still to one walking out from under the click, and
+    then the nearest one to the place it is `needed_at`.
+
+    One standing at the agent's unfinished foundation is building it, and is left there.
+    One that is shut in is no use anywhere.
     """
     if not _fresh_spatial_cache():
         return None
@@ -3126,6 +3139,7 @@ def _verified_villager_target(
     layout = _layout()
     builders_ground = _builders_ground()
     workers = None if job is None else workers_of(list(_detected_entities), job)
+    kept_at_work = _gatherers_of_what_is_short()
     at_foundations = 0
     candidates: list[_VillagerCandidate] = []
     for entity, snapshot in zip(_detected_entities, scene, strict=True):
@@ -3144,6 +3158,7 @@ def _verified_villager_target(
             candidates.append(
                 _VillagerCandidate(
                     clear=found.clear,
+                    spare=box.identifier not in kept_at_work,
                     still=box.identifier in still,
                     way=0.0 if needed_at is None else math.dist(box.feet, needed_at),
                     confidence=box.confidence,
@@ -3159,6 +3174,7 @@ def _verified_villager_target(
         job=job,
         target_id=chosen.identifier,
         clear=chosen.clear,
+        spare=chosen.spare,
         still=chosen.still,
         still_candidates=sum(candidate.still for candidate in candidates),
         candidates=len(candidates),

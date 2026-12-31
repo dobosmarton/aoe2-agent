@@ -77,8 +77,8 @@ The filter judges what the game allows. `blocked_by` in `policy/candidates.py` a
 | Kind | Eligible only when |
 |---|---|
 | Any but `wait` | Not pending or held back; offered by the player's civilization; age reached; required buildings confirmed; the stock minus reservations covers the price. An unread stock counts as not enough; an unread age blocks research and anything past the Dark Age |
-| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one is [free](actions-and-execution.md#gather-orders). Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs the Feudal Age, a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A building that trains soldiers needs a paid Castle Age, or an attack on the base. A tower needs an attacked side of the base without a castle or tower |
-| Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age; a castle alone is enough for the Imperial Age |
+| Build | View valid; a villager idle or in view; same class not pending; the same class not under way. Houses have no limit, and no farm is built while one is [free](actions-and-execution.md#gather-orders), unless the bank has 1,000 wood that nothing is saved from. Each mill after the first needs 8 farmers for every Town Center and mill that stands, or 3 where no farm finds room. A new mill gives farms a new try, so the next one waits until they fail again. Another building of a class that stands is possible when a goal asks for it. Without a goal there are at most 5 of a class, and the next one must defend the base (a castle), or the bank must pay for it and for 15 of its units. A house only when the room left is less than what the production buildings train while one is built. A lumber camp needs a tree in view, and each one after the first 12 more villagers on wood. A mining camp needs the Feudal Age, a mine in view or a safe free one on the minimap, and full camps at the other mines of its kind. A building that trains soldiers needs a paid Castle Age, or an attack on the base. A tower needs an attacked side of the base without a castle or tower |
+| Research | Not bought or pending; the upgrade before it in the line is finished. An age advance needs 2 buildings of the current age; a castle alone is enough for the Imperial Age. That age also waits until the [base defends itself](#needs-and-the-ways-to-serve-them) |
 | Train | Population read and below the cap, pending units included. At most 2 villagers pending for each Town Center, or 5 when no age advance has to wait behind them or many villagers were lost. No villager while 5 or more are idle. A soldier needs the Castle Age, or an attack on the base. A siege unit is an option only while an enemy's town shows |
 | Assign | An idle villager; no gather order pending; the resource in view, a free farm for food, or a safe mine with a camp; no gold or stone in the Dark Age |
 | Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; a villager and its resource in view, and a source of the target known |
@@ -124,7 +124,7 @@ A need lists several ways, the best first. If one is possible, it becomes an opt
 | Nothing: it failed and waits for the next try | In classes 1 and 2 its price is kept. A house that found no ground at first lost its wood to a mill, and the town had no room for 17 minutes |
 | A source of a resource | A camp at the nearest safe free mine, or a farm or drop-off |
 | Room, an age, an earlier upgrade | A house, that age, that upgrade |
-| Soldiers for an attack | Training them |
+| Soldiers for an attack, or for the age that waits for them | Training them |
 
 So one rule covers a building that never stood, a building that was lost and a mine that ran out. No rule in these modules names a building or a unit, and a test checks that. What is special about one is a trait in `policy/traits.py`.
 
@@ -173,6 +173,8 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 
 **A base that defends itself.** From the Castle Age on, a base without a castle needs one, without an alarm (`policy/strong_point.py`). A tower doesn't replace it: in the second game of 2026-12-30 a tower stood, so 3 villagers worked on stone, two more towers took 250 of it, and the castle was paid in the middle of the last raid. To gather 650 stone and to build it takes minutes, and a raid ends a base within one. A part of the villagers goes to stone as soon as the Castle Age is paid.
 
+The Imperial Age waits for that castle, or for enough soldiers at home against a large raid (18). Only from the Castle Age on, because there is no army earlier. Until then the need for the age asks for soldiers, and nothing is saved for its price. In the game lost on 2026-12-31 the age took 1,000 food and 800 gold while no soldier was at home and the castle was not complete. The raid came 2.4 minutes later, and 44 of 63 villagers died in 1.5 minutes.
+
 **Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 5 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends villagers to complete it. A site gets 3 looks that tell nothing, or 5 crews after which nothing grew. In danger only a castle or a tower is completed, and that goes before more soldiers.
 
 **Large buildings.** A castle, a Town Center or a tower gets more builders as soon as it is paid, with the same action ([how many](actions-and-execution.md#repair-and-siege-units)).
@@ -210,12 +212,13 @@ Which rule wins when two disagree:
 | New camp or other work of class 2 | The other work: nobody stands still without the camp |
 | Farm or free work | An idle villager goes to free work first, when a farm would cost what a more important purchase still lacks. When food is short the farm goes first |
 | Large purchase or the shares | In peace up to 30% of the villagers gather what the first castle, or else the next age and its buildings, still lack. In danger the shares of the strategist count alone |
-| First castle or next age | Villagers gather for the castle first, then for the age. Of what lies in the bank, the one that matters more in the score takes its price; the other can use what is left |
+| First castle or next age | The castle: villagers gather for it first, and the age waits until it stands or 18 soldiers are at home |
+| New farm or a free one | The free one, as long as the bank has less than 1,000 wood to spare |
 | First castle or a tower | The castle. A tower only in danger, while the price of the castle is still far |
 | First castle or more soldiers | In danger the castle, if the bank pays for it now. After that the soldiers go first |
 | Goal or work for the idle | The work, but every fourth turn is the goal's |
 | Repair or fight | Repair waits until the base is out of danger, and then goes before the goals |
-| Next age or army | In peace the age keeps its price; in danger the army goes first, until 18 soldiers are at home and enough for what is near. Then the age goes first again |
+| Next age or army | Without a castle, the first 18 soldiers. After that, in peace the age keeps its price; in danger the army goes first, until 18 soldiers are at home and enough for what is near. Then the age goes first again |
 | Lost villagers or defence | The defence. After 4 turns in a row it leaves one to another need, and lost villagers weigh the most there |
 | Villagers or army | Above the villager target every free place is the army's |
 | Replace or expand | Replace first, if a goal needs the lost building |

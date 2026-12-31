@@ -266,7 +266,7 @@ class _Game:
             executor.ledger_policy_state(self.ledger),
             idle_streak=self.memory.game_state.idle_streak,
             visible_classes=eyes.classes_in_view(self.world),
-            free_farms=self.world.town.free_farms,
+            free_farms=eyes.free_farms(self.world),
         )
         return replace(state, allocation=for_state(state, self.goals.allocation))
 

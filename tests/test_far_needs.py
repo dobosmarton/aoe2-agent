@@ -221,6 +221,12 @@ def test_no_farm_is_built_while_one_is_free(resting: tuple[str, ...], built: boo
     assert (blocked_by(BY_ID["build_farm"], state) is None) is built
 
 
+@pytest.mark.parametrize(("wood", "built"), [(999, False), (1000, True)])
+def test_with_wood_to_spare_a_farm_is_built_beside_a_free_one(wood: int, built: bool) -> None:
+    """On 2026-12-31 farms that only looked free kept new ones back beside 4,000 wood."""
+    assert (blocked_by(BY_ID["build_farm"], town(free_farms=1, wood=wood)) is None) is built
+
+
 # ---------------------------------------------------------------------------
 # One enemy at a time
 # ---------------------------------------------------------------------------

@@ -2,20 +2,45 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from gameplay_agent import executor as ex
 from gameplay_agent.policy.farm_watch import FarmLook, FarmWatch
+
+if TYPE_CHECKING:
+    from gameplay_agent.placement_rules import TownPlace
 
 _PLACE = (3.0, 1.0)
 _FREE, _WORKED = False, True
 
 
-def _watch(looks: list[bool], every: float = 6.0) -> tuple[FarmWatch, float]:
-    """A watch after `looks` at one farm, and the time of the last one."""
+def _look(
+    watch: FarmWatch,
+    looks: list[bool],
+    *,
+    place: TownPlace = _PLACE,
+    start: float = 0.0,
+    every: float = 6.0,
+) -> float:
+    """Take `looks` at the farm at `place`; the time of the last one."""
+    times = [start + number * every for number in range(len(looks))]
+    for at, worked in zip(times, looks, strict=True):
+        watch.observe([FarmLook(place, worked)], at)
+    return times[-1]
+
+
+def _worked_before() -> FarmWatch:
+    """A watch that saw a farmer on the farm, and then not the farm for two minutes."""
     watch = FarmWatch()
-    for number, worked in enumerate(looks):
-        watch.observe([FarmLook(_PLACE, worked)], number * every)
-    return watch, (len(looks) - 1) * every
+    _look(watch, [_WORKED] * 5, start=-150.0)
+    return watch
+
+
+def _watch(looks: list[bool], every: float = 6.0) -> tuple[FarmWatch, float]:
+    """A watch after `looks` at a farm that was worked before, and the time of the last one."""
+    watch = _worked_before()
+    return watch, _look(watch, looks, every=every)
 
 
 @pytest.mark.parametrize(
@@ -31,6 +56,23 @@ def _watch(looks: list[bool], every: float = 6.0) -> tuple[FarmWatch, float]:
 def test_one_look_does_not_make_a_farm_free(looks: list[bool], free: bool) -> None:
     watch, now = _watch(looks)
     assert watch.is_free(_PLACE, now) is free
+
+
+@pytest.mark.parametrize(
+    ("place", "free"),
+    [(_PLACE, True), ((_PLACE[0] + 2.0, _PLACE[1]), True), ((_PLACE[0] + 8.0, _PLACE[1]), False)],
+    ids=["a farm", "beside a farm", "trees far from the farms"],
+)
+def test_only_where_farmers_worked_is_a_farm_free(place: TownPlace, free: bool) -> None:
+    watch = _worked_before()
+    now = _look(watch, [_FREE] * 5, place=place)
+    assert watch.is_free(place, now) is free
+
+
+def test_a_villager_that_walks_past_makes_no_farm() -> None:
+    watch = FarmWatch()
+    now = _look(watch, [_WORKED, _FREE, _FREE, _FREE, _FREE])
+    assert watch.free_count(now) == 0
 
 
 def test_many_looks_in_a_few_seconds_say_little() -> None:
@@ -90,11 +132,19 @@ def _show(clock: list[float], *views: list[dict[str, object]]) -> None:
         ex.set_detected_entities(view)
 
 
-def test_a_farm_seen_without_a_farmer_for_a_while_is_free(
+def test_a_farm_whose_farmer_left_a_while_ago_is_free(
     ledger: ex.ActionLedger, clock: list[float]
 ) -> None:
-    _show(clock, *[[_HOME, _FARM]] * 5)
+    _show(clock, *[[_HOME, _FARM, _FARMER]] * 5, *[[_HOME, _FARM]] * 8)
     assert (ex.ledger_policy_state(ledger).free_farms, ex._free_farms()) == (1, {"farm_1900"})
+
+
+def test_what_only_looks_like_a_farm_is_not_free(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    """On 2026-12-31 bare trees in the snow kept every farm from being built for 5 minutes."""
+    _show(clock, *[[_HOME, _FARM]] * 8)
+    assert (ex.ledger_policy_state(ledger).free_farms, ex._free_farms()) == (0, frozenset())
 
 
 def test_a_farmer_on_the_way_to_the_mill_keeps_the_farm(

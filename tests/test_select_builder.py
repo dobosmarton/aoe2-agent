@@ -255,6 +255,20 @@ def test_the_nearest_villager_to_the_site_is_taken(
     assert field.orders == ["v3"]
 
 
+@pytest.mark.parametrize(("short", "taken"), [("food", "v2"), ("wood", "v1")])
+def test_who_gathers_what_is_short_is_not_taken_to_build(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, short: ResourceKind, taken: str
+) -> None:
+    """On 2026-12-31 farmers built each new farm, and there were never more of them."""
+    field = _Field(ledger, {"v1": "villager", "v2": "villager"})
+    _play(monkeypatch, field)
+    monkeypatch.setattr(ex, "infer_jobs", lambda _: {"v1": "food", "v2": "wood"})
+    ledger.short_resources = frozenset({short})
+
+    asyncio.run(ex._select_villager("farm", (600, 900)))
+    assert field.orders == [taken]
+
+
 _TOWN_CENTER_FROM_THE_GAP = (1400, 700)
 _SECONDS_TO_LEAVE = 4.0
 # What the panel calls the villager, the work that tells of, and the order it gets then.

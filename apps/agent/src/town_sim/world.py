@@ -489,6 +489,7 @@ def _town_of(scenario: Scenario, rng: Random) -> OwnTown:
         mines=[_mine(mine, rng) for mine in scenario.mines],
         wild_food=rng.uniform(*start.wild_food),
         farms=start.farms,
+        false_farms=start.false_farms,
         researched=set(start.researched),
     )
     for kind, count in start.buildings.items():

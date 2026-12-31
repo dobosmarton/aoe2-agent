@@ -3,6 +3,7 @@ agent is gone."""
 
 from __future__ import annotations
 
+import math
 import time
 from collections import Counter
 from dataclasses import replace
@@ -227,6 +228,14 @@ def _wait_beside_the_ships(patch: pytest.MonkeyPatch) -> None:
     _wait_for_an_empty_base(patch)
 
 
+def _pay_for_the_age_at_once(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(candidates, "defends_itself", lambda _state: True)
+
+
+def _wait_for_free_farms(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(candidates, "_WOOD_FOR_MORE_FARMS", math.inf)
+
+
 def _build_alone(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(ex, "crew_for", lambda *_: 1)
 
@@ -252,6 +261,8 @@ def _build_alone(patch: pytest.MonkeyPatch) -> None:
         ("shut_in_villager", _trust_every_idle_villager),
         ("castle_with_a_crew", _build_alone),
         ("few_raiders_stay", _wait_for_an_empty_base),
+        ("raid_before_the_army", _pay_for_the_age_at_once),
+        ("false_farms", _wait_for_free_farms),
     ],
 )
 def test_a_scenario_fails_without_the_rule_it_guards(
@@ -418,6 +429,13 @@ def test_hands_refuse_an_order_they_do_not_know() -> None:
     hands = Hands(_world(), ex.ActionLedger(), 1.0, time.monotonic)
     with pytest.raises(ValueError, match="no hands"):
         hands.carry_out({"type": "dance"}, PolicyState())
+
+
+def test_a_villager_sent_to_a_false_farm_stands_idle() -> None:
+    world = _world(idle=1, false_farms=1)
+    hands = Hands(world, ex.ActionLedger(), 0.0, time.monotonic)
+    result = hands.carry_out({"type": "assign_idle", "resource": "food"}, PolicyState())
+    assert (result.success, world.town.idle) == (True, 1)
 
 
 # ── The verdict ───────────────────────────────────────────────────────────

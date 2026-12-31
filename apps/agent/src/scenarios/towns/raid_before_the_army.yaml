@@ -1,0 +1,34 @@
+name: raid_before_the_army
+about: >-
+  2026-12-31, Moderate AI, minutes 23 to 28: the Imperial Age was paid with no soldier at home
+  and before the castle stood. Riders of three enemies came 2.4 minutes later, and 44 of 63
+  villagers died in 1.5 minutes. The town here has no stone yet, so the soldiers decide.
+minutes: 8
+town:
+  age: Castle Age
+  bank: {food: [1550, 1700], wood: [2200, 2600], gold: [830, 880], stone: [0, 40]}
+  workers: {food: 23, wood: 15, gold: 10, stone: 5}
+  idle: 1
+  soldiers: {}
+  buildings: {town_center: 1, house: 13, mill: 3, lumber_camp: 4, mining_camp: 2, blacksmith: 1,
+              market: 1, barracks: 1, siege_workshop: 1, monastery: 1}
+  farms: 23
+  wild_food: 0
+  researched: [feudal_age, castle_age, loom, wheelbarrow, double_bit_axe, horse_collar, gold_mining]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, camp: true, distance: [0.07, 0.12]}
+  - {kind: gold, distance: [0.1, 0.16]}
+enemies:
+  - {color: cyan, soldiers: [15, 25]}
+  - {color: green, soldiers: [15, 25]}
+  - {color: yellow, soldiers: [15, 25]}
+events:
+  - {minute: [1.3, 1.7], raid: {color: cyan, soldiers: [14, 18], unit: knight}}
+  - {minute: [1.3, 1.7], raid: {color: green, soldiers: [4, 7], unit: knight}}
+  - {minute: [1.3, 1.7], raid: {color: yellow, soldiers: [3, 6], unit: knight}}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 35}
+# It passes in 57 of 60 runs.
+pass_share: 0.8

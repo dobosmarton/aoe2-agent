@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent.policy.allocation import Allocation, for_state
-from gameplay_agent.policy.candidates import workers_without_camp
+from gameplay_agent.policy.candidates import Block, blocked_by, workers_without_camp
 from gameplay_agent.policy.catalog import BY_ID, next_age
 from gameplay_agent.policy.income import drop_offs_that_pay_back, new_sources
 from gameplay_agent.policy.needs import plan_for
@@ -22,6 +22,8 @@ from gameplay_agent.policy.strong_point import missing_strong_point
 from tests.needs_town import BASE, GUARDED, JOBS, RAIDERS, goal_of, town
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from gameplay_agent.policy.plan import Option
     from gameplay_agent.policy.state import PolicyState
 
@@ -129,6 +131,43 @@ def test_the_strong_point_a_base_lacks(
 
 def test_a_base_asks_for_a_strong_point_without_an_alarm() -> None:
     assert _ways(town(), "a base that defends itself") == ["build_castle"]
+
+
+_TO_THE_LAST_AGE = BY_ID["advance_to_imperial"]
+_READY_FOR_IT: Mapping[str, object] = {
+    "food": 1500,
+    "gold": 1500,
+    "buildings_seen": frozenset({"mill", "barracks", "monastery", "siege_workshop"}),
+}
+
+
+@pytest.mark.parametrize(
+    ("population", "counts", "block"),
+    [
+        (80, {}, Block("strength")),
+        (97, {}, Block("strength")),
+        (98, {}, None),
+        (80, {"castle": 1}, None),
+        (80, {"tower": 2}, Block("strength")),
+    ],
+    ids=["nothing", "17 soldiers", "18 soldiers", "a castle", "only towers"],
+)
+def test_the_last_age_waits_for_a_base_that_defends_itself(
+    population: int, counts: dict[str, int], block: Block | None
+) -> None:
+    """On 2026-12-31 it was paid with no soldier, 2.4 minutes before the raid that won."""
+    state = town(population=population, building_counts=counts, **_READY_FOR_IT)
+    assert blocked_by(_TO_THE_LAST_AGE, state) == block
+
+
+def test_an_age_before_the_army_waits_for_no_soldiers() -> None:
+    feudal = town(age="Feudal Age", population=80, food=1500, gold=1500)
+    assert blocked_by(BY_ID["advance_to_castle"], feudal) is None
+
+
+def test_the_last_age_asks_for_the_soldiers_it_waits_for() -> None:
+    state = town(population=80, **_READY_FOR_IT)
+    assert "train_militia" in _ways(state, "the next age")
 
 
 def _stone_share(state: PolicyState) -> float:

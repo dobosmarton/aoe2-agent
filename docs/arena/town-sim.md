@@ -60,7 +60,7 @@ checks:
 
 | Field | Meaning |
 |---|---|
-| `town` | What stands at the start, and how many idle villagers are `shut_in` between buildings. Left out, it is the start of a game |
+| `town` | What stands at the start, how many idle villagers are `shut_in` between buildings, and how many `false_farms` only look like a free farm. Left out, it is the start of a game |
 | `mines` | Gold and stone, with the distance from the base, the amount, whether anybody has seen them, and whether a camp finds room there |
 | `enemies` | Neighbours with their size, their soldiers and when they raid. With `unit: knight` a raid is made of riders. With `glimpsed` only so many pixels show on the minimap, until soldiers come near |
 | `dark_places` | How many other parts of the map nobody has seen |
@@ -72,7 +72,7 @@ checks:
 
 A range matters more than it looks. A rule that only fits one start passes a fixed scenario and fails in a game.
 
-To add a scenario, take a fault from a [game report](../agent/actions-and-execution.md#game-report), write the minutes before it as a `town`, and check the result a player would want, not the action you expect. Then switch the rule off and make sure the scenario fails. `tests/test_town_sim.py` does that for 18 of them. Play new seeds as well before you trust a new rule: `--runs 40` adds 20 that you did not look at while you wrote it.
+To add a scenario, take a fault from a [game report](../agent/actions-and-execution.md#game-report), write the minutes before it as a `town`, and check the result a player would want, not the action you expect. Then switch the rule off and make sure the scenario fails. `tests/test_town_sim.py` does that for 20 of them. Play new seeds as well before you trust a new rule: `--runs 40` adds 20 that you did not look at while you wrote it.
 
 ## What is real and what is not
 
@@ -104,8 +104,8 @@ A raid ended the recorded economy after minute 20. The simulated games were won 
 
 A simulator that passes everything proves nothing, so it was tried on code with known faults:
 
-- **The older decider** lost the first game against the Standard AI. It fails 23 of 31 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
-- **Single rules switched off**: without the rule, `age_in_a_long_alarm`, `army_away`, `army_in_a_won_town`, `army_in_the_fog`, `castle_with_a_crew`, `early_army_goals`, `far_unknown_town`, `few_raiders_stay`, `group_outside_the_base`, `many_idle`, `mine_without_room`, `near_enemy_first`, `scouts_in_the_base`, `ships_at_the_shore`, `shut_in_villager`, `strong_neighbours`, `tower_before_the_castle` and `villagers_killed` fail. `no_gold_left` and `riders_in_the_base` pass now even without the rules they led to, because newer rules reach the same end; the unit tests still guard those rules. `ships_at_the_shore` fails only without both of its rules: the one that keeps the army out of the water, and the one that lets it leave while a few enemies are near.
+- **The older decider** lost the first game against the Standard AI. It fails 25 of 33 scenarios, and `whole_game` in all 20 runs. In a few of them, such as `unseen_enemy`, it never had the action that is needed.
+- **Single rules switched off**: without the rule, `age_in_a_long_alarm`, `army_away`, `army_in_a_won_town`, `army_in_the_fog`, `castle_with_a_crew`, `early_army_goals`, `false_farms`, `far_unknown_town`, `few_raiders_stay`, `group_outside_the_base`, `many_idle`, `mine_without_room`, `near_enemy_first`, `raid_before_the_army`, `scouts_in_the_base`, `ships_at_the_shore`, `shut_in_villager`, `strong_neighbours`, `tower_before_the_castle` and `villagers_killed` fail. `no_gold_left` and `riders_in_the_base` pass now even without the rules they led to, because newer rules reach the same end; the unit tests still guard those rules. `ships_at_the_shore` fails only without both of its rules: the one that keeps the army out of the water, and the one that lets it leave while a few enemies are near.
 - **Faults nobody had named**: `no_gold_left` and `unseen_gold` failed when they were new. Trade for a missing resource had the lowest class, so it waited while other work went on, and thousands of wood lay unused beside almost no gold. An army that had won also stood in the empty town for about 3 minutes. Both are corrected.
 - **The weak spots**: `strong_neighbours`, the game lost on 2026-12-29 at minute 36, passes in 188 of 200 runs. Before the rules this game led to, the base survived in 11 of 40 runs. `far_unknown_town`, the game lost on 2026-12-30 at minute 28, passes in 172 of 200 runs. With the old size of an attack it passes in 11 of 100. The `pass_share` of both is 0.7.
 
@@ -139,6 +139,17 @@ Two come from the game lost in the evening of that day, at minute 67:
 | `army_in_the_fog` | After a raid about 30 soldiers stand outside the base, and the minimap shows one of them | 60 of 60 | 20 of 60 |
 
 In `age_in_a_long_alarm` the Imperial Age comes after 4 minutes. In `army_in_the_fog` 11 soldiers fall, all of them against the raid, and 39 without the rule.
+
+Two come from the game lost on 2026-12-31, at minute 28:
+
+| Scenario | What happens | With | Without |
+|---|---|---|---|
+| `false_farms` | Two things in view look like free farms, beside 7 real ones and 2,000 wood | 57 of 60 | 1 of 60 |
+| `raid_before_the_army` | The bank pays for the Imperial Age, no soldier and no castle stand, and about 26 riders come | 57 of 60 | 33 of 60 |
+
+In `false_farms` the town of the older rules reaches the Castle Age after 10 minutes or never, and after 8.5 with the rule. The simulator doesn't show whether the agent takes a false farm for a real one: `tests/test_farm_watch.py` guards that.
+
+Barracks that go up while the Castle Age is still researched were tried as well. They give more soldiers and a later castle, and the base survives the raid of that game no more often: 28 of 42 runs, against 32 without them and 39 with the rule above.
 
 `army_away` passes in 168 of 200 runs, and in 41 when nobody calls the army home, so its `pass_share` is 0.7. Since the rules of 2026-12-30 the base often survives without the recall, because its villagers gather for a castle. So the check asks for 68 of the 72 villagers, and not for 60.
 

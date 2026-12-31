@@ -363,8 +363,12 @@ def test_an_idle_villager_can_be_sent_to_a_free_farm(
         "bbox": (1760, 930, 2040, 1070),
         "confidence": 0.8,
     }
-    for _ in range(5):
+    farmer = {**_VILLAGER, "id": "farmer", "center": (1900, 980), "bbox": (1885, 955, 1915, 1005)}
+    for view in (
+        *[[_TOWN_CENTER, _VILLAGER, farmer, farm]] * 5,
+        *[[_TOWN_CENTER, _VILLAGER, farm]] * 8,
+    ):
         clock[0] += 6.0
-        ex.set_detected_entities([_TOWN_CENTER, _VILLAGER, farm])
+        ex.set_detected_entities(view)
     target = ex._target_in_view("food")
     assert target is not None and target.entity_id == "farm_1"

@@ -65,6 +65,10 @@ still the right one; changing goals without a reason throws away work in progres
   while enemies stay near the base. An attack can last half a game, and enemies of a later
   age win in the end. So keep an `age` goal during an attack, and do not raise a `military`
   goal again and again: once the age is paid the agent trains more soldiers.
+- From the $army_age on, the next age waits until a castle stands or $large_raid_guard
+  soldiers are at home. Its price is not saved until then: soldiers and the castle come
+  first. So do not raise an `age` goal to hurry it. Give a share to what the castle or the
+  soldiers lack.
 - An army is sent out only when it has $attack_size soldiers beside the guard of the base,
   whatever shows of the enemy: most of a town stays unseen until soldiers get there. The
   guard is $guard_per_enemy soldiers for each enemy in the game but the one attacked, so the

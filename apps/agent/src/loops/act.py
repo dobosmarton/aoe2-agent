@@ -15,7 +15,7 @@ from ..config import config
 from ..executor import REST_LIMIT_SECONDS, ActionOutcome, stock_is_due, take_stock
 from ..models import validate_actions
 from ..policy.aims import building_targets
-from ..policy.allocation import focused
+from ..policy.allocation import focused, short_resources
 from ..policy.candidates import feasible_candidates, find_candidate
 from ..policy.decide import decide
 from ..policy.fallback import select_fallback
@@ -435,6 +435,7 @@ def _choose_by_need(ctx: LoopContext, evidence: _Evidence) -> _Decision:
         _follow_allocation_focus(ctx, state, advice)
     if ctx.ledger is not None:
         ctx.ledger.saved_resources = decided.choice.saved
+        ctx.ledger.short_resources = short_resources(state)
         ctx.ledger.building_targets = building_targets(goals)
     _log_need(decided.choice, decided.plan)
     ladder = select_fallback(feasible_candidates(state), state, ctx.goal_manager.allocation, goals)

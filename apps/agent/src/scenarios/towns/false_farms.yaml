@@ -1,0 +1,21 @@
+name: false_farms
+about: >-
+  2026-12-31, Moderate AI, minutes 3 to 17: the detector took bare trees in the snow for farms,
+  and nobody was ever on them. So a farm counted as free, no other one was built beside up to
+  5,400 wood, and 7 to 10 villagers gathered food. The Feudal Age was paid at minute 14.4.
+minutes: 12
+town:
+  age: Dark Age
+  bank: {food: [200, 300], wood: [2000, 2400], gold: [100, 100], stone: [200, 200]}
+  workers: {food: 7, wood: 27}
+  idle: 0
+  buildings: {town_center: 1, house: 7, mill: 1, lumber_camp: 2}
+  farms: 7
+  false_farms: 2
+  wild_food: 0
+  researched: [loom]
+checks:
+  - {measure: age_minute, of: Feudal Age, at_most: 4}
+  - {measure: age_minute, of: Castle Age, at_most: 10}
+# It passes in 57 of 60 runs.
+pass_share: 0.8

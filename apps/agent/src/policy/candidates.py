@@ -30,7 +30,7 @@ from .home_guard import soldiers_to_keep
 from .prices import is_soon_affordable
 from .shelter import LONGEST_SHELTER_SECONDS, SECONDS_BETWEEN_BELLS
 from .sites import MINE_REACH
-from .strong_point import has_strong_point, missing_strong_point
+from .strong_point import defends_itself, has_strong_point, missing_strong_point
 from .targets import next_targets
 from .traits import (
     DEFENSIVE_BUILDINGS,
@@ -94,6 +94,8 @@ _LUMBER_CAMP = "lumber_camp"
 _MILL = "mill"
 _FARM = "build_farm"
 _FARM_WORK = "assign_food"
+# Beside this much wood that nobody uses, a farm too many is no loss.
+_WOOD_FOR_MORE_FARMS = 1000
 # Units that need a target of their own, bought before one is known to get it.
 _UNPROVEN_SIEGE = 2
 # How long the soldiers get at the enemies near the base before they are sent there
@@ -123,7 +125,7 @@ BlockKind: TypeAlias = Literal[
     "enough",  # no more are needed
     "not_due",
     "target",  # no army to send, or nobody to send it to
-    "strength",  # too few soldiers for this target
+    "strength",  # too few soldiers for this target, or for a base that defends itself
 ]
 
 
@@ -262,13 +264,21 @@ def _build_block(spec: ActionSpec, state: PolicyState) -> Block | None:
         return Block("enough")
     if spec.subject == _MINING_CAMP:
         return _mining_camp_block(state)
-    if spec.id == _FARM and state.free_farms and _FARM_WORK not in state.resting_actions:
+    if spec.id == _FARM and _farm_waits_for_farmer(state):
         return Block("enough")
     if spec.counted and state.count_of(spec.subject) >= wanted_count(spec, state):
         return Block("enough")
     if spec.subject == _LUMBER_CAMP and "tree" not in state.visible_classes:
         return Block("source", "wood")
     return None
+
+
+def _farm_waits_for_farmer(state: PolicyState) -> bool:
+    """Whether a farm that stands is to be worked before another one is built. With wood to
+    spare it isn't: whoever builds a farm works on it. On 2026-12-31 farms that only looked
+    free kept new ones back beside 4,000 wood."""
+    can_be_worked = state.free_farms > 0 and _FARM_WORK not in state.resting_actions
+    return can_be_worked and state.uncommitted("wood") < _WOOD_FOR_MORE_FARMS
 
 
 def _finish_block(state: PolicyState) -> Block | None:
@@ -439,11 +449,16 @@ def _research_block(spec: ActionSpec, state: PolicyState) -> Block | None:
 
 
 def _age_up_block(action_id: str, state: PolicyState) -> Block | None:
-    """What keeps an age-up back: another age, or its buildings."""
+    """What keeps an age-up back: another age, its buildings, or a base that can't defend
+    itself, once there is an army."""
     age_up = AGE_UPS.get(state.age)
     if age_up is None or age_up.action_id != action_id:
         return Block("unavailable")
-    return Block("age_buildings") if age_up.missing(state.buildings_seen) else None
+    if age_up.missing(state.buildings_seen):
+        return Block("age_buildings")
+    if age_reached(state.age, ARMY_AGE) and not defends_itself(state):
+        return Block("strength")
+    return None
 
 
 def _training_block(spec: ActionSpec, state: PolicyState) -> Block | None:

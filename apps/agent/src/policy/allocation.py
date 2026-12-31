@@ -266,6 +266,17 @@ def move_source(
     return max(over, key=lambda kind: (excess(kind), -RESOURCE_KINDS.index(kind)))
 
 
+def short_resources(state: PolicyState) -> frozenset[ResourceKind]:
+    """The resources that villagers should move to, so that theirs stay where they are."""
+    if state.allocation is None:
+        return frozenset()
+    return frozenset(
+        kind
+        for kind in RESOURCE_KINDS
+        if move_source(state.allocation, state.villager_jobs, kind, RESOURCE_KINDS) is not None
+    )
+
+
 def misplaced_share(allocation: Allocation, jobs: Mapping[str, int]) -> float:
     """The part of the working villagers that other resources should have."""
     staffed = sum(jobs.get(kind, 0) for kind in RESOURCE_KINDS)

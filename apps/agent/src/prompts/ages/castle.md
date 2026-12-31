@@ -4,7 +4,7 @@ Castle Age is the power spike. Keep the economy growing while you build a real a
 
 ## Check first, in this order
 
-1. Food is 1000 or more, gold is 800 or more and a castle, or two of monastery, university and siege workshop, are confirmed: `research` `tech="imperial_age"` now, before any unit.
+1. Food is 1000 or more, gold is 800 or more and a castle, or two of monastery, university and siege workshop, are confirmed, and a castle stands or 18 soldiers are at home: `research` `tech="imperial_age"` now, before any more units.
 2. Stone is 650 or more and no castle is confirmed: build it (`build` `menu="w"` `building_key="c"`). It costs only stone, and it alone opens the Imperial Age.
 3. No castle and fewer than two of the other three are confirmed: build the next one before you train. `imperial_age` is refused until a castle or two of them stand.
 

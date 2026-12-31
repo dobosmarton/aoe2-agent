@@ -24,6 +24,14 @@ def has_strong_point(state: PolicyState) -> bool:
     return state.count_of(_STRONG_POINT) > 0
 
 
+def defends_itself(state: PolicyState) -> bool:
+    """Whether the base survives a large raid: beside its strong point, or with enough soldiers.
+
+    On 2026-12-31 the last age was paid with neither, and a raid took the base 2.4 minutes later.
+    """
+    return has_strong_point(state) or state.base_holds
+
+
 def missing_strong_point(state: PolicyState) -> ActionSpec | None:
     """What to build for it, once the age allows it and while it doesn't stand.
 
@@ -36,4 +44,4 @@ def missing_strong_point(state: PolicyState) -> ActionSpec | None:
     return build if age_reached(state.age, build.age) else None
 
 
-__all__ = ["has_strong_point", "missing_strong_point"]
+__all__ = ["defends_itself", "has_strong_point", "missing_strong_point"]
