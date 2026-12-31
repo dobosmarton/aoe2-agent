@@ -204,7 +204,7 @@ def test_the_brief_leaves_out_what_the_civilization_lacks() -> None:
 
 
 def test_the_brief_shows_the_civilization_price() -> None:
-    magyars = PolicyState(age="Feudal Age", civilization=civilization_named("Magyars"))
+    magyars = PolicyState(age="Castle Age", civilization=civilization_named("Magyars"))
     assert "- train_scout_cavalry: 68 food; needs stable." in strategist_brief(magyars, ())
 
 

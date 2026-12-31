@@ -18,7 +18,7 @@ from typesafe_sdk import (
 from ..policy.advice import PolicyAdvice, readonly_probabilities
 from ..policy.allocation import ALLOCATION_FOCI, is_famine
 from ..policy.army import units_on_record
-from ..policy.catalog import POPULATION_LIMIT
+from ..policy.catalog import POPULATION_LIMIT, price_text
 from .policy import PolicyAdvisorError
 
 if TYPE_CHECKING:
@@ -291,8 +291,7 @@ def _last_attack(state: PolicyState) -> _AttackFacts | None:
 def _candidate_description(candidate: ActionCandidate) -> str:
     if not candidate.cost:
         return candidate.description
-    cost = ", ".join(f"{amount} {resource}" for resource, amount in candidate.cost.items())
-    return f"{candidate.description} Immediate cost: {cost}."
+    return f"{candidate.description} Immediate cost: {price_text(candidate.cost.items())}."
 
 
 def _action_answer(request: PolicyRequest, response: SystemOneResponse) -> ChoiceAnswer:

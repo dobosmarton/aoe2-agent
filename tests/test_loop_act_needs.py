@@ -95,6 +95,16 @@ def test_the_executor_learns_what_too_few_villagers_gather(tmp_path: Path) -> No
     assert ledger.short_resources == {"food"}
 
 
+def test_the_strategist_keeps_its_allocation(tmp_path: Path) -> None:
+    """A sure advisor would replace it with the default mix of the age."""
+    ctx = act_context(tmp_path, FakeActuator(), ex.current_ledger())
+    asked_for = Allocation({"food": 10, "wood": 10})
+    ctx.goal_manager.set_allocation(asked_for)
+    frame = _two_ways_for_an_idle_villager()
+    asyncio.run(act.act_once(ctx, FixedAdvisor(action="assign_food"), frame, tick=1))
+    assert ctx.goal_manager.allocation == asked_for
+
+
 def test_the_advisor_is_asked_only_about_ways_to_a_need(tmp_path: Path) -> None:
     advisor = FixedAdvisor(action="wait")
     _played(tmp_path, advisor, _two_ways_for_an_idle_villager())

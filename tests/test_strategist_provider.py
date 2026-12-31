@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import math
 import time
 
 import pytest
@@ -133,6 +132,26 @@ def test_the_brief_reaches_the_prompt(provider: StrategistProvider, api: _Record
     assert brief in _prompt_text(api)
 
 
+def test_the_prompt_names_the_age_only_in_the_brief(
+    provider: StrategistProvider, api: _RecordingApi
+) -> None:
+    """The HUD names the next age while it is researched, and the brief the present one."""
+    readings = {"age": "Castle Age"}
+    brief = "Current age: Feudal Age."
+    asyncio.run(
+        provider.generate_goals(GameState(), "", "", turn=1, readings=readings, brief=brief)
+    )
+    assert "Castle Age" not in _prompt_text(api)
+
+
+def test_an_alarm_asks_for_what_the_defence_lacks(
+    provider: StrategistProvider, api: _RecordingApi
+) -> None:
+    """The defence comes before the goals, so none of them has to ask for it."""
+    asyncio.run(provider.generate_goals(GameState(), "", "", turn=1, readings={}, alarm=True))
+    assert "The agent defends it before any goal." in _prompt_text(api)
+
+
 def test_a_goal_metric_the_agent_cannot_measure_is_refused() -> None:
     with pytest.raises(ValidationError):
         StrategistGoal(name="Farms", type="local", metric="farm", target="8", priority=9)
@@ -243,9 +262,9 @@ def test_the_system_prompt_states_the_guard_of_the_base(provider: StrategistProv
 def test_the_system_prompt_states_what_the_last_age_waits_for(
     provider: StrategistProvider,
 ) -> None:
-    waits = f"until a castle stands or {math.ceil(LARGE_RAID_GUARD)}"
+    waits = f"until a castle stands or {LARGE_RAID_GUARD}"
     assert waits in provider.get_system_prompt()
 
 
 def test_the_system_prompt_states_when_the_base_holds(provider: StrategistProvider) -> None:
-    assert f"With {math.ceil(LARGE_RAID_GUARD)} soldiers at home" in provider.get_system_prompt()
+    assert f"With {LARGE_RAID_GUARD} soldiers at home" in provider.get_system_prompt()

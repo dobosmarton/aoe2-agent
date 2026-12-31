@@ -15,7 +15,7 @@ Three roles decide what the agent does, and all of them read the same immutable 
 
 | Role | Runs | Produces |
 |---|---|---|
-| Policy | On each frame, at most one request per 0.5 s | A probability for each action offered, and an allocation focus |
+| Policy | On each frame, at most one request per 0.5 s | A probability for each action offered |
 | Strategist | In the background, [every 25 s or sooner](#when-the-strategist-runs) | Goals and a villager allocation |
 | Executor | On a recovery | Tool calls, each checked before the next |
 
@@ -37,7 +37,7 @@ sequenceDiagram
     A->>T: advise(request)
     P-->>A: frames n+1, n+2
     Note over A: give up on other input<br/>or after 2 s
-    T-->>A: action, allocation focus, confidences
+    T-->>A: action, confidences
     A->>A: take input lock, arbiter chooses
     A->>X: catalog commands
     X->>L: pending operation
@@ -254,7 +254,7 @@ The act loop takes the first match and logs `policy_advice_outcome` with the sta
 | Same, but the fallback would only `wait` | The policy's choice | `applied` | `fallback_had_nothing` |
 | Otherwise | The policy's choice | `applied` | `eligible_on_latest_frame` |
 
-The threshold is `AOE2_POLICY_MIN_CONFIDENCE`. The allocation focus is judged separately: with advice that is not stale and a focus confidence of 0.65 or more, it applies even when the action is rejected. The log event also carries the policy's own pick, its confidence and its top three actions, so a run review can compare them with what ran.
+The threshold is `AOE2_POLICY_MIN_CONFIDENCE`. The allocation focus, which only this decider uses, is judged separately: with advice that is not stale and a focus confidence of 0.65 or more, it applies even when the action is rejected. The log event also carries the policy's own pick, its confidence and its top three actions, so a run review can compare them with what ran.
 
 ### Obligations the policy cannot decline
 
@@ -304,7 +304,7 @@ An unread metric keeps its last progress.
 
 ## Villager allocation
 
-The allocation is a target villager count per resource. Three writers set it, and the latest wins: the strategist, a confident policy focus (the default mix plus one on that resource), and these defaults:
+The allocation is a target villager count per resource. The strategist sets it. Until it does, these defaults count:
 
 | Age | Food | Wood | Gold | Stone |
 |---|---|---|---|---|
@@ -385,7 +385,7 @@ Paths are under `apps/agent/src/`.
 |---|---|
 | `game_loop.py`, `loops/context.py` | Starting and ending the loops; what they share |
 | `loops/act.py`, `loops/deliberate.py` | The act loop and its choice; the deliberate loop and its triggers |
-| `policy/catalog.py`, `policy/candidates.py` | The actions; which are feasible |
+| `policy/catalog.py`, `policy/candidates.py`, `policy/block_reasons.py` | The actions; which are feasible; why one is refused, in words |
 | `policy/needs.py`, `policy/plan.py`, `policy/arbiter.py` | The needs; from a need to an action, and what is missing; the choice |
 | `policy/aims.py`, `policy/income.py`, `policy/forces.py`, `policy/traits.py` | What the goals ask for; the ways to a resource; soldiers, attacks and upgrades; what is special about a building or unit |
 | `policy/strong_point.py` | The strongest building that shoots, while the base has none |

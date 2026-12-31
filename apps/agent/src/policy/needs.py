@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from .state import PolicyState
 
 # Villagers that come before the goals of each age: until then no price is kept from them.
-_FIRST_WORKERS: Mapping[str, int] = MappingProxyType(
+FIRST_WORKERS: Mapping[str, int] = MappingProxyType(
     {"Dark Age": 26, "Feudal Age": 36, "Castle Age": 60, "Imperial Age": 60}
 )
 # Past this share of the villager target no other place for villagers is built.
@@ -268,7 +268,7 @@ def _worker_home_unused(state: PolicyState) -> bool:
 
 def _workers_come_first(state: PolicyState) -> bool:
     """Whether there are too few villagers for the age, or many were lost."""
-    first = _FIRST_WORKERS.get(state.age, 0)
+    first = FIRST_WORKERS.get(state.age, 0)
     return state.villagers is None or state.villagers < first or workers_lost(state)
 
 
@@ -489,4 +489,4 @@ def _paid_from(stock: int, state: PolicyState, aims: Aims) -> tuple[str, ...]:
     )
 
 
-__all__ = ["plan_for"]
+__all__ = ["FIRST_WORKERS", "plan_for"]

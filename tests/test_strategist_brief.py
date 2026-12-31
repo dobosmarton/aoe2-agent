@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from gameplay_agent.policy.candidates import ATTACK_SIZE
+from gameplay_agent.policy.home_guard import soldiers_to_keep
 from gameplay_agent.policy.sites import KnownMine
 from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.policy.upkeep import RepairJob
@@ -157,3 +159,79 @@ def test_buildings_that_stand_more_than_once_are_counted() -> None:
         _LATE_DARK_AGE, buildings_seen=frozenset({"castle", "mill"}), building_counts={"castle": 2}
     )
     assert "Buildings standing: castle x2, mill." in _brief(castles)
+
+
+# ---------------------------------------------------------------------------
+# The next age, and what is still open
+# ---------------------------------------------------------------------------
+
+_CASTLE_AGE = replace(
+    _LATE_DARK_AGE,
+    age="Castle Age",
+    population=72,
+    population_cap=90,
+    villagers=60,
+    pending_population=0,
+    buildings_seen=frozenset({"barracks", "monastery", "university"}),
+)
+
+
+_FEUDAL_AGE_PAID = replace(_LATE_DARK_AGE, age_up_paid=frozenset({"feudal_age"}))
+
+
+def test_the_present_age_is_named() -> None:
+    assert "Current age: Dark Age." in _brief()
+
+
+def test_an_age_that_is_paid_is_told() -> None:
+    assert "Feudal Age is paid for and under way" in _brief(_FEUDAL_AGE_PAID)
+
+
+def test_an_age_that_is_paid_shows_no_price() -> None:
+    assert "Feudal Age costs" not in _brief(_FEUDAL_AGE_PAID)
+
+
+@pytest.mark.parametrize(
+    ("changes", "verdict"),
+    [
+        ({}, "not met, so the age waits"),
+        ({"population": 78}, "requirement met"),
+        ({"buildings_seen": frozenset({"castle"})}, "requirement met"),
+    ],
+    ids=["12 soldiers", "18 soldiers", "a castle"],
+)
+def test_the_protection_the_last_age_waits_for_is_told(
+    changes: dict[str, object], verdict: str
+) -> None:
+    lines = _brief(replace(_CASTLE_AGE, **changes)).splitlines()
+    protection = next(line for line in lines if line.startswith("It also waits"))
+    assert protection.endswith(f": {verdict}.")
+
+
+def test_no_protection_is_asked_for_before_there_is_an_army() -> None:
+    assert "It also waits until" not in _brief(replace(_LATE_DARK_AGE, age="Feudal Age"))
+
+
+def test_the_soldiers_an_attack_needs_are_told() -> None:
+    needed = ATTACK_SIZE + soldiers_to_keep(_CASTLE_AGE)
+    assert f"the army needs {needed} soldiers now" in _brief(_CASTLE_AGE)
+
+
+@pytest.mark.parametrize("action", ["build_barracks", "train_militia"])
+@pytest.mark.parametrize(
+    ("state", "is_listed"), [(_LATE_DARK_AGE, False), (_CASTLE_AGE, True)], ids=["Dark", "Castle"]
+)
+def test_the_army_is_an_action_from_its_age_on(
+    state: PolicyState, is_listed: bool, action: str
+) -> None:
+    assert (f"- {action}:" in _brief(state)) is is_listed
+
+
+@pytest.mark.parametrize("action", ["advance_to_feudal", "advance_to_castle", "research_loom"])
+def test_what_was_bought_for_good_is_no_action(action: str) -> None:
+    assert f"- {action}:" not in _brief(replace(_CASTLE_AGE, researched=frozenset({"loom"})))
+
+
+def test_an_age_that_is_paid_is_no_action() -> None:
+    paid = replace(_CASTLE_AGE, age_up_paid=frozenset({"imperial_age"}))
+    assert "- advance_to_imperial:" not in _brief(paid)

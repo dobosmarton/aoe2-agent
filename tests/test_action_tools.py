@@ -178,3 +178,8 @@ def test_send_villager_has_target_class_for_resource_targeting():
     """send_villager's value comes from being able to right-click a resource by class."""
     tool = _by_name("send_villager")
     assert "target_class" in tool["input_schema"]["properties"]
+
+
+def test_the_build_tool_states_the_whole_price() -> None:
+    """A castle costs no wood, and the tool said "0 wood" for it."""
+    assert "(650 stone)" in _by_name("build")["description"]

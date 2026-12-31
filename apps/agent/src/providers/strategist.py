@@ -1,10 +1,8 @@
 """Strategist LLM provider for goal generation."""
 
 import contextlib
-import math
 import time
 from pathlib import Path
-from string import Template
 from typing import ClassVar, Literal, cast
 
 import numpy as np
@@ -16,19 +14,7 @@ from ..config import config
 from ..entity_utils import RESOURCE_KINDS, ResourceKind
 from ..goals import Goal
 from ..memory import GameState
-from ..policy.aims import MOST_WORKERS, WORKER_TARGET
 from ..policy.allocation import Allocation
-from ..policy.army_start import ARMY_AGE
-from ..policy.candidates import ATTACK_SIZE
-from ..policy.catalog import (
-    BY_ID,
-    LARGE_TRAINING_BATCH,
-    POPULATION_LIMIT,
-    TRAINING_BANK_SHARE,
-    TRAINING_BATCH_LIMIT,
-)
-from ..policy.home_guard import GUARD_PER_ENEMY, SOLDIERS_AT_ONCE
-from ..policy.state import LARGE_RAID_GUARD
 from ..resource_ocr import (
     Backend,
     Calibration,
@@ -42,6 +28,7 @@ from ..resource_ocr import (
 )
 from .base import ChatRequest, ChatWire, SystemBlock, UserTurn, text_of_blocks
 from .pricing import cost_usd
+from .prompt_facts import with_facts
 from .wire_factory import make_wire
 
 log = structlog.stdlib.get_logger()
@@ -50,6 +37,10 @@ log = structlog.stdlib.get_logger()
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 # An alarm replans at once, but a lasting alarm only this often.
 _ALARM_COOLDOWN_SECONDS = 10.0
+_ALARM_BANNER = (
+    "**ALARM: enemies attack the base. The agent defends it before any goal. "
+    "Set goals for what the defence lacks, and keep the others that are still right.**"
+)
 # How soon to plan again after a failed run, or once every goal is met.
 _RETRY_SECONDS = 5.0
 
@@ -350,25 +341,6 @@ def get_default_goals(turn: int = 0) -> list[Goal]:
     ]
 
 
-def _prompt_facts() -> dict[str, str]:
-    """Numbers the system prompt states, from the catalog that enforces them."""
-    castle = BY_ID["build_castle"]
-    return {
-        "population_limit": str(POPULATION_LIMIT),
-        "training_batch_limit": str(TRAINING_BATCH_LIMIT),
-        "large_training_batch": str(LARGE_TRAINING_BATCH),
-        "training_bank_share": f"{TRAINING_BANK_SHARE:.0%}",
-        "attack_size": str(ATTACK_SIZE),
-        "guard_per_enemy": str(GUARD_PER_ENEMY),
-        "large_raid_guard": str(math.ceil(LARGE_RAID_GUARD)),
-        "soldiers_at_once": str(SOLDIERS_AT_ONCE),
-        "army_age": ARMY_AGE,
-        "castle_cost": ", ".join(f"{amount} {kind}" for kind, amount in castle.cost),
-        "worker_target": str(WORKER_TARGET),
-        "most_workers": str(MOST_WORKERS),
-    }
-
-
 class StrategistProvider:
     """The LLM strategist that sets the agent's goals.
 
@@ -408,8 +380,7 @@ class StrategistProvider:
         if self._system_prompt is None:
             prompt_file = PROMPTS_DIR / "strategist.md"
             if prompt_file.exists():
-                prompt = Template(prompt_file.read_text(encoding="utf-8"))
-                self._system_prompt = prompt.substitute(_prompt_facts())
+                self._system_prompt = with_facts(prompt_file.read_text(encoding="utf-8"))
             else:
                 self._system_prompt = "You are a strategic advisor for an AoE2 AI. Create 3-5 prioritized goals as JSON."
         return self._system_prompt
@@ -514,7 +485,6 @@ class StrategistProvider:
         population = readings.get(
             "population", f"{game_state.population}/{game_state.population_cap}"
         )
-        age = readings.get("age", game_state.current_age)
         self._last_run_at = time.monotonic()
         self._last_run_succeeded = False
         if alarm:
@@ -524,16 +494,13 @@ class StrategistProvider:
 
         alarm_banner = ""
         if alarm:
-            alarm_banner = "\n**ALARM: Enemy military units detected! Prioritize defense and military goals.**\n"
+            alarm_banner = f"\n{_ALARM_BANNER}\n"
 
         prompt_text = f"""Turn: {turn}
 {alarm_banner}
 ## Current Game State (resources read from the HUD)
 - Resources: Food={food}, Wood={wood}, Gold={gold}, Stone={stone}
 - Population: {population}
-- Age: {age}
-- Under Attack: {game_state.under_attack}
-- Enemy Located: {game_state.enemy_located}
 
 ## Detected Entities on Screen
 {detected_entities_summary or "No entities detected"}

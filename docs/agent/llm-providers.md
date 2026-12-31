@@ -128,7 +128,7 @@ The loop ends when the model asks for no more tools, after 7 iterations, at the 
 
 ## Strategist provider
 
-`StrategistProvider` makes one `parse_structured` call per run. Its system prompt is `prompts/strategist.md`, with numbers such as the population limit and the castle's cost filled in from the action catalog. What it reads each run is in [prompts and context](prompts-and-context.md#strategist-input).
+`StrategistProvider` makes one `parse_structured` call per run. Its system prompt is `prompts/strategist.md`, with numbers such as the population limit and the castle's cost [filled in from the rules](prompts-and-context.md#prompt-files). What it reads each run is in [prompts and context](prompts-and-context.md#strategist-input).
 
 The answer has three fields:
 
@@ -146,7 +146,7 @@ A successful call logs `strategist_response`. A failed one logs `strategist_erro
 
 | Question | Asked when | Options |
 |---|---|---|
-| `allocation_focus` | Always | `balanced`, `food`, `wood`, `gold`, `stone` |
+| `allocation_focus` | Always, but only the [older decider](decision-loops.md#the-older-decider) uses the answer | `balanced`, `food`, `wood`, `gold`, `stone` |
 | `gameplay_action` | More than one action serves a need | The action ids, each described with its immediate cost |
 
 The answer comes back as a `PolicyAdvice` with a choice, a confidence and a probability map per question. A single candidate is returned at confidence 1.0 without asking.

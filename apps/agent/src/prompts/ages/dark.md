@@ -13,13 +13,13 @@ Grow the economy as fast as possible and reach the Feudal Age. No army and no fi
 - Gather in this order: sheep, then berries, then farms. Never right-click a boar: it fights back and kills villagers.
 - Plant farms before food runs short. A farm takes about a minute to pay off, and sheep run out early. With 100 wood and 4 or more villagers on food, build the mill (`build` `menu="q"` `building_key="w"`), next to berries if any are in view.
 - Then build farms (`build` `menu="q"` `building_key="a"`), one per food villager. A farm needs a finished mill.
-- One mill is enough, and `build` refuses a second one. When food stays low, the answer is more farms.
+- One mill is enough at first: `build` takes another one only once farmers fill the places beside it. When food stays low, the answer is more farms.
 - Judge what you own from the "Known buildings" line. A sighting marked unverified is not yours: detection sometimes labels a house as a mill.
 
 ## Wood and villagers
 
 - Aim for 6-8 villagers on food and 3-4 on wood. Never leave food without gatherers.
-- Keep the Town Center producing until about 30 villagers were ordered, then save food for the age-up.
+- Keep the Town Center producing until about $dark_workers villagers, then save food for the age-up.
 
 ## Feudal Age
 
@@ -27,4 +27,4 @@ Grow the economy as fast as possible and reach the Feudal Age. No army and no fi
 
 ## Under attack
 
-Keep building the economy, even with three or more enemies in view. The Town Center's arrows deal with raiders, and a stopped economy loses faster than a harassed one. Give idle villagers work with `assign_idle`. Do not ring the town bell, garrison or build military buildings.
+Keep building the economy, even with three or more enemies in view. The Town Center's arrows deal with raiders, and a stopped economy loses faster than a harassed one. Give idle villagers work with `assign_idle`. Do not ring the town bell and do not garrison. Do not build a barracks for it either: the agent does that by itself when an attack needs soldiers.

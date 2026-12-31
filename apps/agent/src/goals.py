@@ -307,7 +307,6 @@ class GoalManager:
             "age": game_state.current_age,
             "idle_tc": game_state.idle_tc,
             "under_attack": game_state.under_attack,
-            "enemy_located": game_state.enemy_located,
         }
 
     def get_goals_summary(self) -> str:

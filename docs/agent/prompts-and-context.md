@@ -21,9 +21,11 @@ The files are in `apps/agent/src/prompts/`. Autoresearch edits them between game
 | `ages/dark.md`, `feudal.md`, `castle.md`, `imperial.md` | Executor | The split between economy and military for that age: what to build, train and research, the next age's requirements and what to do under attack |
 | `strategist.md` | Strategist | The objective, how goals are used, game facts, the 16 goal metrics and the villager allocation |
 
-The strategist's objective is to win by defeating the enemies with an army. The economy and the ages are the means, and defending the economy comes first under attack. The file sets no build order.
+The strategist's objective is to win by defeating the enemies with an army. The economy and the ages are the means. From the Castle Age on, a base that can defend itself comes before the next age. The file sets no build order.
 
 `core.md` treats the context as the source of truth: the observed age is authoritative, and a successful keypress is not proof of a purchase. It tells the model to buy only through named tools, and the code refuses raw purchase keys.
+
+A limit that the agent's own rules set has a name in the prompts, as in `$large_raid_guard`. `providers/prompt_facts.py` fills in the number from the code that enforces it. A test makes sure that every name is known. Before that, `castle.md` said that there is no tower, and `dark.md` asked for 30 villagers where the agent saves from 26 on.
 
 The policy has no prompt file. Its input is [built in code](#routine-policy-input).
 
@@ -69,7 +71,7 @@ flowchart TB
 | Feudal-Age buildings | Feudal Age only: how many Castle Age prerequisites are confirmed |
 | Currently refused | What the executor will refuse this turn |
 | Active Goals | The top 5 by priority with progress, and the last 3 completed |
-| Current Game State | Resources, population, age, idle villagers, confirmed buildings, pending actions, reserved resources |
+| Current Game State | Resources, population, age, idle villagers, confirmed buildings, pending actions, reserved resources, what the bank keeps for a larger purchase, and which part of the economy stands still |
 | Recent Decisions | The last 3 turns: reasoning cut to 100 characters, up to 5 actions |
 
 The entity and building lines appear only when the frame has entities.
@@ -84,8 +86,8 @@ The strategist gets one system block, `strategist.md`, with no hotkeys, age file
 
 | Part | Content |
 |---|---|
-| Alarm banner | Only while the base is under attack |
-| Current game state | Resources, population, age, under-attack and enemy-located flags |
+| Alarm banner | Only while the base is under attack: the agent defends first, and the goals name what the defence lacks |
+| Current game state | Resources and population |
 | Entities and known buildings | The same lines the executor sees |
 | Strategist brief | The facts below |
 | Current goals | Each active goal with its progress, then the last 5 completed |
@@ -98,12 +100,14 @@ The brief reports facts and recommends nothing:
 | Danger and losses | Whether enemies move near or in the base, buildings lost or damaged, players that are out, enemies that attacks took nothing from, and needs that no action can serve, with the reason |
 | Mines and stock | Each mine on the minimap with its distance and state; resources banked and not used |
 | Buildings and research | Standing (with a count, as in "castle x2"), paid but unfinished, placed but unpaid, and what has been researched |
-| Army | Soldiers, free population slots, units bought this game, whether any soldier is idle |
+| Army | Soldiers, free population slots, how many soldiers an attack needs now, units bought this game, whether any soldier is idle |
 | Enemies | Each colour on the minimap: its distance, how much of its peak area is left, and the last attack |
 | Civilization | Its name, and its unique unit once read from the castle |
-| Next age | The cost against the bank, and how many required buildings stand |
-| Available actions | Every build, train and research action the civilization offers up to this age, with cost and prerequisites |
+| Next age | The present age. Then the cost of the next one against the bank, how many required buildings stand, and whether the base is safe enough for it; or that it is paid for |
+| Available actions | Every build, train and research action that is still open in this age, with cost and prerequisites. Not what was bought for good, and no army before the Castle Age |
 | Failures | Recent failed actions |
+
+The brief alone names the age. The game shows the next age as soon as it is paid, so the message once held two ages. In the game lost on 2026-12-31 the strategist also did not learn that the Imperial Age was paid: for 2.5 minutes it moved villagers to food for it.
 
 The shape of its answer is in [LLM providers](llm-providers.md#strategist-provider).
 

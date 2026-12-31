@@ -667,7 +667,7 @@ def _shelter_block(state: PolicyState) -> Block | None:
     if state.villagers_inside or state.seconds_since_bell < SECONDS_BETWEEN_BELLS:
         return Block("not_due")
     if state.military is None or state.villagers is None:
-        return Block("unread")
+        return Block("unread", "population")
     if state.military >= _SOLDIERS_THAT_DEFEND:
         return Block("enough")
     places = sum(state.count_of(name) * each for name, each in PLACES_INSIDE.items())

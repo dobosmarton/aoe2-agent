@@ -464,7 +464,7 @@ def test_the_camera_comes_back_from_a_look_that_found_nothing(
 
     monkeypatch.setattr(ex, "execute_action", press)
     monkeypatch.setattr(ex, "_look_at", look)
-    monkeypatch.setattr(ex, "eligible", lambda _spec, _state: True)
+    monkeypatch.setattr(ex, "block_reason", lambda _spec, _state: None)
     monkeypatch.setattr(ex, "_selection_rejection", lambda _unit: None)
     monkeypatch.setattr(ex, "_target_in_view", lambda _kind: None)
     monkeypatch.setattr(ex, "_mine_worked", lambda _kind: _MINE)

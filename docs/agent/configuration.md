@@ -36,7 +36,7 @@ If one is missing, the agent exits with `missing_api_key`.
 | `AOE2_DECIDER` | `needs` | `needs`, or `ladder` for the [older decider](./decision-loops.md#the-older-decider); any other value stops the start |
 | `AOE2_STRATEGIST_PERIOD` | `25` | Seconds between strategist runs |
 | `AOE2_POLICY_TIMEOUT` | `2.0` | Seconds the act loop waits for the policy |
-| `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Below this, the policy's allocation focus is not used. With `AOE2_DECIDER=ladder`, the [fallback](./decision-loops.md#the-deterministic-fallback) then chooses the action as well |
+| `AOE2_POLICY_MIN_CONFIDENCE` | `0.65` | Only with `AOE2_DECIDER=ladder`: below this, the [fallback](./decision-loops.md#the-deterministic-fallback) chooses the action, and the policy's allocation focus is not used |
 | `AOE2_EXECUTOR_EFFORT` | `low` | `low`, `medium` or `high`; see [LLM providers](./llm-providers.md) |
 | `AOE2_TEMPERATURE` | unset | Unset means the field is not sent |
 | `AOE2_SEED` | unset | Parsed, but no agent module reads it |

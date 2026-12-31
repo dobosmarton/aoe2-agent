@@ -77,7 +77,7 @@ def _guard_against(area: float) -> float:
 
 
 # The soldiers that make the base safe from a large raid.
-LARGE_RAID_GUARD = _guard_against(LARGE_RAID_PIXELS)
+LARGE_RAID_GUARD = math.ceil(_guard_against(LARGE_RAID_PIXELS))
 
 
 def _base_game() -> Civilization:

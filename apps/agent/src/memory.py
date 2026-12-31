@@ -91,8 +91,6 @@ class GameState:
     # (run 11, F-38).
     villagers_ordered: int = 0
     under_attack: bool = False
-    enemy_located: bool = False
-    enemy_location: str = ""
 
 
 AGE_SCORES = {
@@ -333,8 +331,16 @@ class AgentMemory:
                 f"- Confirmed Buildings: {', '.join(sorted(state.buildings_seen)) or 'none'}",
                 f"- Pending Actions: {', '.join(sorted(state.pending_actions)) or 'none'}",
                 f"- Reserved Resources: {dict(state.reserved_resources)}",
+                f"- Kept For A Larger Purchase: {dict(state.saved_resources)}",
+                f"- Standing Still: {AgentMemory._format_stalls(state)}",
             )
         )
+
+    @staticmethod
+    def _format_stalls(state: PolicyState) -> str:
+        """Which essential part of the economy makes no progress."""
+        stalls = {"villager production": state.tc_stalled, "food income": state.food_stalled}
+        return ", ".join(name for name, stalled in stalls.items() if stalled) or "nothing"
 
     def no_change_streak(self) -> int:
         """Trailing turns whose actions had no visible effect.
@@ -369,9 +375,6 @@ class AgentMemory:
             lines.append(f"- Idle Villagers: {state.idle_count}")
         elif state.idle_present is not None:
             lines.append(f"- Idle Villagers Present: {state.idle_present}")
-
-        if state.enemy_located:
-            lines.append(f"- Enemy Located: {state.enemy_location}")
 
         return "\n".join(lines)
 

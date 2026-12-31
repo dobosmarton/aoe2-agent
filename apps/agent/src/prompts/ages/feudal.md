@@ -30,12 +30,12 @@ Gold is what usually holds the Castle Age back.
 
 - Aim for 10-12 villagers on food, 6-8 on wood and 3-4 on gold.
 - Farms are now the main food source: one per food villager.
-- Keep producing villagers until about 35 were ordered, then save for the Castle Age.
+- Keep producing villagers until about $feudal_workers, then save for the Castle Age.
 - Research `loom` if it is missing, then `double_bit_axe`, `horse_collar`, `gold_mining` and `wheelbarrow` when they do not delay the Castle Age.
 
 ## Military
 
-Build no barracks and train no soldiers before the Castle Age is paid, unless three or more enemy soldiers are in the base. Then build one barracks (`build` `menu="w"` `building_key="q"`, 175 wood). The archery range (`building_key="w"`) and the stable (`building_key="e"`) need it, and both are in the `menu="w"` menu.
+Build no barracks and train no soldiers before the Castle Age is paid, unless enemy soldiers attack the base: `build` and `train_unit` refuse them until then. In an attack build one barracks (`build` `menu="w"` `building_key="q"`, 175 wood). The archery range (`building_key="w"`) and the stable (`building_key="e"`) need it, and both are in the `menu="w"` menu.
 
 Train against what you see:
 - Cavalry: `spearman`. This is also the safe choice when you are unsure.

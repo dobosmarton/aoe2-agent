@@ -6,15 +6,17 @@ market moved to the economic menu, and the age prompts kept teaching `v` + `d`.
 
 from __future__ import annotations
 
-import math
 import re
 from typing import TYPE_CHECKING
 
 import pytest
 from gameplay_agent.policy.catalog import AGE_UPS, BUILDINGS, BY_ID, RESEARCH, UNITS
+from gameplay_agent.policy.needs import FIRST_WORKERS
 from gameplay_agent.policy.state import LARGE_RAID_GUARD
+from gameplay_agent.policy.traits import DEFENSIVE_BUILDINGS
 from gameplay_agent.providers.action_tools import _ACTION_TOOLS
 from gameplay_agent.providers.executor_provider import PROMPTS_DIR
+from gameplay_agent.providers.prompt_facts import with_facts
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -105,6 +107,26 @@ def test_age_prompts_state_the_age_up_as_the_catalog_does(prompt: str, age: str)
     assert all(building.replace("_", " ") in text for building in age_up.buildings)
 
 
+def _told(prompt: str) -> str:
+    """An age prompt as the model reads it."""
+    return with_facts((PROMPTS_DIR / "ages" / f"{prompt}.md").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("prompt", sorted(PROMPTS_DIR.rglob("*.md")), ids=lambda path: path.stem)
+def test_every_fact_a_prompt_asks_for_is_known(prompt: Path) -> None:
+    assert "$" not in with_facts(prompt.read_text(encoding="utf-8"))
+
+
 def test_the_castle_prompt_states_the_soldiers_the_last_age_waits_for() -> None:
-    prompt = (PROMPTS_DIR / "ages" / "castle.md").read_text(encoding="utf-8")
-    assert f"a castle stands or {math.ceil(LARGE_RAID_GUARD)} soldiers are at home" in prompt
+    assert f"a castle stands or {LARGE_RAID_GUARD} soldiers are at home" in _told("castle")
+
+
+@pytest.mark.parametrize(("prompt", "age"), [("dark", "Dark Age"), ("feudal", "Feudal Age")])
+def test_age_prompts_save_for_the_next_age_when_the_needs_do(prompt: str, age: str) -> None:
+    assert f"until about {FIRST_WORKERS[age]}" in _told(prompt)
+
+
+def test_the_castle_prompt_knows_every_building_that_shoots() -> None:
+    text = _told("castle")
+    unnamed = [name for name in DEFENSIVE_BUILDINGS if name.replace("_", " ") not in text]
+    assert not unnamed

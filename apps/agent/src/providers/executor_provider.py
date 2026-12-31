@@ -45,6 +45,7 @@ from .base import (
     text_of_blocks,
 )
 from .pricing import cost_usd
+from .prompt_facts import with_facts
 from .wire_factory import make_wire
 
 _SAFE_RAW_KEYS = frozenset({"h", ".", ",", "space", "home", "g", "b", "t"})
@@ -167,7 +168,7 @@ class ExecutorProvider:
         for age_name in self._AGE_NAMES:
             age_file = ages_dir / f"{age_name}.md"
             if age_file.exists():
-                self._age_prompts[age_name] = age_file.read_text(encoding="utf-8")
+                self._age_prompts[age_name] = with_facts(age_file.read_text(encoding="utf-8"))
             else:
                 log.debug("age_prompt_missing", age=age_name)
 

@@ -27,6 +27,7 @@ from gameplay_agent.memory import (
     GameState,
     Turn,
 )
+from gameplay_agent.policy.state import PolicyState
 from gameplay_agent.turn_timing import ACT_LOOP, TURN_LOOP, LatencyRecorder
 
 # ---------------------------------------------------------------------------
@@ -226,6 +227,24 @@ def test_update_age_empty_string_noop() -> None:
 # ---------------------------------------------------------------------------
 # Layer 6 — get_context_for_llm
 # ---------------------------------------------------------------------------
+
+
+def _observed(state: PolicyState) -> str:
+    """The context of the recovery model, which reads the observed state."""
+    return AgentMemory().get_context_for_llm(state)
+
+
+def test_what_stands_still_is_named() -> None:
+    assert "- Standing Still: villager production" in _observed(PolicyState(tc_stalled=True))
+
+
+def test_nothing_stands_still_in_a_healthy_economy() -> None:
+    assert "- Standing Still: nothing" in _observed(PolicyState())
+
+
+def test_the_price_that_is_kept_is_told() -> None:
+    kept = PolicyState(saved_resources={"food": 800})
+    assert "- Kept For A Larger Purchase: {'food': 800}" in _observed(kept)
 
 
 def test_context_includes_game_state() -> None:

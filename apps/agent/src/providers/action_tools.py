@@ -20,10 +20,11 @@ from ..policy.catalog import (
     TRAINING_BANK_SHARE,
     TRAINING_BATCH_LIMIT,
     UNITS,
+    price_text,
 )
 
 _BUILDING_OPTIONS = "; ".join(
-    f"{menu}+{key}: {spec.description} ({spec.price('wood')} wood)"
+    f"{menu}+{key}: {spec.description} ({price_text(spec.cost)})"
     for (menu, key), spec in BUILDINGS.items()
 )
 _RESEARCH_OPTIONS = "; ".join(f"{name}: {spec.description}" for name, spec in RESEARCH.items())

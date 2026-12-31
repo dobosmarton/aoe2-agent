@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from .entity_utils import GATHER_CLASSES_BY_KIND, RESOURCE_KINDS
 from .policy.allocation import gatherable_kinds
 from .policy.army import unit_name, units_on_record
+from .policy.army_start import ARMY_AGE, waits_for_the_army_age
+from .policy.candidates import ATTACK_SIZE
 from .policy.catalog import (
     AGE_ORDER,
     AGE_UPS,
@@ -19,13 +21,17 @@ from .policy.catalog import (
     PURCHASE_KINDS,
     SPECS,
     age_reached,
+    price_text,
 )
+from .policy.home_guard import soldiers_to_keep
+from .policy.state import LARGE_RAID_GUARD
+from .policy.strong_point import defends_itself
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .players import EnemySighting
-    from .policy.catalog import ActionSpec, Cost, Resource
+    from .policy.catalog import ActionSpec, AgeUp, Cost, Resource
     from .policy.sites import KnownMine
     from .policy.state import PolicyState
 
@@ -33,6 +39,7 @@ _UNREAD = "not read"
 # A bank this large with no use for it is worth telling the strategist.
 _STOCK_WORTH_TELLING = 1000
 _MINES_LISTED = 8
+_AGE_UP_IDS = frozenset(age_up.action_id for age_up in AGE_UPS.values())
 
 
 def strategist_brief(
@@ -45,7 +52,7 @@ def strategist_brief(
         *_trouble_lines(state, stuck),
         "",
         "## Next age",
-        _age_gap_line(state),
+        *_age_lines(state),
         "",
         "## Actions the agent can take in this age",
         *_rule_lines(state),
@@ -165,10 +172,22 @@ def _army_line(state: PolicyState) -> str:
     texts = (
         f"Military units: {state.military} (population minus villagers).",
         f"{free} population slots are left before the limit.",
+        *_attack_size_texts(state),
         *_bought_texts(state),
         _idle_army_text(state),
     )
     return " ".join(texts)
+
+
+def _attack_size_texts(state: PolicyState) -> tuple[str, ...]:
+    """How many soldiers an attack takes now; nothing before there is an army."""
+    if not age_reached(state.age, ARMY_AGE):
+        return ()
+    guard = soldiers_to_keep(state)
+    return (
+        f"To attack a town the army needs {ATTACK_SIZE + guard} soldiers now: "
+        f"{ATTACK_SIZE} that go and {guard} that stay at home.",
+    )
 
 
 def _bought_texts(state: PolicyState) -> tuple[str, ...]:
@@ -212,10 +231,34 @@ def _sighting_text(enemy: EnemySighting) -> str:
     )
 
 
-def _age_gap_line(state: PolicyState) -> str:
+def _age_lines(state: PolicyState) -> list[str]:
+    """The age there is, and what the next one still takes. The HUD names the next age as
+    soon as it is paid: on 2026-12-31 the strategist read both ages, and it gathered for 2.5
+    minutes for an age that was paid."""
+    if not state.age_known:
+        return ["Current age not read."]
+    now = f"Current age: {state.age}."
     age_up = AGE_UPS.get(state.age)
-    if not state.age_known or age_up is None:
-        return "No further age to reach." if state.age_known else "Current age not read."
+    if age_up is None:
+        return [now, "No further age to reach."]
+    if state.age_up_paid:
+        return [now, f"{state.age_ahead} is paid for and under way: it needs nothing more."]
+    return [now, _age_gap_line(age_up, state), *_protection_lines(state)]
+
+
+def _protection_lines(state: PolicyState) -> list[str]:
+    """Whether the base is safe enough for the next age, once there is an army."""
+    if not age_reached(state.age, ARMY_AGE):
+        return []
+    at_home = _UNREAD if state.soldiers_at_home is None else state.soldiers_at_home
+    verdict = "requirement met" if defends_itself(state) else "not met, so the age waits"
+    return [
+        f"It also waits until a castle stands ({state.count_of('castle')} standing) or "
+        f"{LARGE_RAID_GUARD} soldiers are at home ({at_home} now): {verdict}."
+    ]
+
+
+def _age_gap_line(age_up: AgeUp, state: PolicyState) -> str:
     spec = BY_ID[age_up.action_id]
     costs = ", ".join(
         f"{price} {kind} (have {_banked(state, kind)})"
@@ -241,19 +284,42 @@ def _next_age(age: str) -> str:
 
 
 def _rule_lines(state: PolicyState) -> list[str]:
-    """Each purchase of this age and before that the civilization offers, with its
-    price. With the age unread, the Dark Age's."""
+    """Each purchase that is still open in this age, with its price. With the age unread,
+    the Dark Age's."""
     return [
         _rule_line(spec, state.civilization.cost_of(spec))
         for spec in SPECS
-        if spec.kind in PURCHASE_KINDS
-        and (spec.age == "Dark Age" or age_reached(state.age, spec.age))
-        and state.civilization.offers(spec)
+        if spec.kind in PURCHASE_KINDS and _still_open(spec, state)
     ]
 
 
+def _still_open(spec: ActionSpec, state: PolicyState) -> bool:
+    """Whether a goal can ask for `spec` now: the age and the civilization offer it, it
+    wasn't bought for good, and it doesn't wait for the age of the army."""
+    in_its_age = spec.age == "Dark Age" or age_reached(state.age, spec.age)
+    return (
+        in_its_age
+        and state.civilization.offers(spec)
+        and not _bought_for_good(spec, state)
+        and not waits_for_the_army_age(spec, state)
+    )
+
+
+def _bought_for_good(spec: ActionSpec, state: PolicyState) -> bool:
+    """Whether it is a research that was paid already: nobody buys one twice."""
+    if spec.id in _AGE_UP_IDS:
+        return spec.id != _open_age_up(state)
+    return spec.kind == "research" and spec.subject in state.researched | state.research_purchases
+
+
+def _open_age_up(state: PolicyState) -> str | None:
+    """The age-up that can be bought next, unless it is paid already."""
+    age_up = AGE_UPS.get(state.age)
+    return None if age_up is None or state.age_up_paid else age_up.action_id
+
+
 def _rule_line(spec: ActionSpec, cost: Cost) -> str:
-    price = ", ".join(f"{amount} {kind}" for kind, amount in cost) or "free"
+    price = price_text(cost) or "free"
     needs = f"; needs {_names(spec.requires)}" if spec.requires else ""
     return f"- {spec.id}: {price}{needs}."
 

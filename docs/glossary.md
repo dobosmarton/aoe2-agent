@@ -8,7 +8,7 @@ Terms used across the documentation, with the page that explains each one. Jump 
 |---|---|---|
 | ActionLedger | Per-game record of HUD baselines, pending commitments, reservations and settled outcomes, kept in `apps/agent/src/executor.py`. | [Actions and execution](agent/actions-and-execution.md) |
 | ActionOutcome | One ledger record, with status pending, purchased, confirmed, failed, uncertain or cancelled. | [Actions and execution](agent/actions-and-execution.md) |
-| Allocation focus | TypeSafe's `balanced`, `food`, `wood`, `gold` or `stone` choice. At confidence 0.65 or above it adds one villager slot to the per-age mix. | [Decision loops](agent/decision-loops.md) |
+| Allocation focus | TypeSafe's `balanced`, `food`, `wood`, `gold` or `stone` choice. With the older decider and a confidence of 0.65 or above it adds one villager slot to the per-age mix. | [Decision loops](agent/decision-loops.md) |
 | Arbiter | The code that picks one action from everything that serves a need (`apps/agent/src/policy/arbiter.py`). The class of the need decides first, then a score. | [Decision loops](agent/decision-loops.md#the-arbiter) |
 | Army attack | The `attack_<colour>` catalog actions, which send the army, or its idle soldiers, to an enemy's largest group on the minimap. Offered only when that enemy shows on the minimap and the army is free and large enough for it. | [Decision loops](agent/decision-loops.md) |
 | Belief | What the agent holds true about a building: `standing`, `doubtful` or `lost`. Each press of its "go to" key is evidence. | [Actions and execution](agent/actions-and-execution.md#what-the-agent-believes-stands) |

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal, TypeAlias
 from ..players import ENEMY_COLORS, EnemyColor
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from collections.abc import Set as AbstractSet
 
 Resource = Literal["food", "wood", "gold", "stone"]
@@ -231,6 +231,11 @@ def buildings_with_a_key() -> tuple[ProductionBuilding, ...]:
     return tuple(_GOTO_KEY_BY_BUILDING)
 
 
+def price_text(cost: Iterable[tuple[str, int]]) -> str:
+    """A price in words, as in "275 wood, 100 stone"."""
+    return ", ".join(f"{amount} {kind}" for kind, amount in cost)
+
+
 def attack_action(color: EnemyColor) -> str:
     """The id of the action that sends the army against `color`."""
     return f"attack_{color}"
@@ -259,7 +264,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         "advance_to_imperial",
-        "Research Imperial Age after two Castle buildings.",
+        "Research Imperial Age, once a castle or enough soldiers protect the base.",
         "research",
         (("food", 1000), ("gold", 800)),
         age="Castle Age",
@@ -279,7 +284,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         "build_mill",
-        "Build a mill to unlock farms and Feudal progress.",
+        "Build a mill: it unlocks farms, and a later one makes room for more of them.",
         "build",
         (("wood", 100),),
         subject="mill",
@@ -312,7 +317,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         "build_farm",
-        "Build one farm when the mill stands and food sources are scarce.",
+        "Build one farm beside a mill or a Town Center: its builder works there.",
         "build",
         (("wood", 60),),
         subject="farm",
@@ -323,7 +328,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ),
     ActionSpec(
         "build_barracks",
-        "Build a barracks for infantry and Feudal military access.",
+        "Build a barracks: it trains infantry and unlocks the archery range and the stable.",
         "build",
         (("wood", 175),),
         subject="barracks",
@@ -1186,8 +1191,8 @@ SPECS: tuple[ActionSpec, ...] = (
     *(
         ActionSpec(
             attack_action(color),
-            f"Send every idle soldier, 60 at a time, to attack-move to the {color} player's "
-            "largest group on the minimap. They fight what they meet on the way.",
+            f"Send the idle soldiers, 60 at a time, to attack-move to the {color} player's "
+            "largest group on the minimap. The guard of the base stays at home.",
             "attack",
             subject=color,
         )

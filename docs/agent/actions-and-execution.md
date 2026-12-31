@@ -63,7 +63,7 @@ A batch runs in order and stops at the first failure. Every action returns succe
 
 ## Checks before a spending key
 
-The handler asks the same question as the [catalog](decision-loops.md#the-feasible-action-catalog) again: is this action possible right now? It also refuses what is already pending, paid or held back after a failure. Two more rules protect the key itself:
+The handler asks the same question as the [catalog](decision-loops.md#the-feasible-action-catalog) again: is this action possible right now? It also refuses what is already pending, paid or held back after a failure. The refusal says what is missing (`policy/block_reasons.py`), as in "refused: no archery range stands", so that the model can serve that first. Two more rules protect the key itself:
 
 - **A baseline.** The cost can only be checked against a HUD reading taken after the last spending input. Without one the action fails with "no resource baseline".
 - **The right selection.** The selected unit must match, and must have been read after the go-to key. Otherwise a go-to key that selected nothing would send the next key into the wrong panel.

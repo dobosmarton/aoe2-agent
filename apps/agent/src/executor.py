@@ -84,6 +84,7 @@ from .players import (
 )
 from .policy.army import ArmyReading, ArmyTravel
 from .policy.beliefs import Belief, Beliefs
+from .policy.block_reasons import block_reason
 from .policy.candidates import eligible, mine_for_camp, mine_to_work, new_mine, training_batch
 from .policy.catalog import (
     BUILDINGS,
@@ -2910,9 +2911,7 @@ def _rejection_reason(building_key: str, menu: str) -> str | None:
             "away from its resource carries nothing; wait for the view to show one"
         )
     spec = BUILDINGS[(menu, building_key)]
-    if not eligible(spec, ledger_policy_state()):
-        return f"{cls} no longer eligible against the latest observation and reservations"
-    return None
+    return block_reason(spec, ledger_policy_state())
 
 
 # ---------------------------------------------------------------------------
@@ -4308,9 +4307,7 @@ def _research_rejection_reason(name: str) -> str | None:
         return f"{name} unavailable: no authoritative resource reading yet"
     if shortfall := _cost_shortfall(RESEARCH[name]):
         return shortfall
-    if not eligible(RESEARCH[name], ledger_policy_state()):
-        return f"{name} no longer eligible against the latest observation and reservations"
-    return None
+    return block_reason(RESEARCH[name], ledger_policy_state())
 
 
 async def _handle_click(action_dict: dict[str, object], intent: str) -> ActionResult:
@@ -4836,17 +4833,19 @@ async def _handle_research(action_dict: dict[str, object], intent: str) -> Actio
     )
 
 
+def _villager_rejection() -> str | None:
+    """Why no villager can be ordered now: a hard gate, or what the catalog asks for."""
+    return villager_queue_rejection() or block_reason(UNITS["villager"], ledger_policy_state())
+
+
 async def _handle_queue_villager(action_dict: dict[str, object], intent: str) -> ActionResult:
     """Queue villagers at the TC, through the order ledger (T-531).
 
     Every queue path funnels here so food, housing, and prior unobserved
     production commitments cannot be bypassed by raw h+q presses.
     """
-    rejection = villager_queue_rejection()
-    if rejection is not None:
+    if rejection := _villager_rejection():
         return ActionResult(False, rejection)
-    if not eligible(UNITS["villager"], ledger_policy_state()):
-        return ActionResult(False, "villager no longer eligible against observed state")
     result = await execute_action(
         {
             "type": "press",
@@ -4860,10 +4859,8 @@ async def _handle_queue_villager(action_dict: dict[str, object], intent: str) ->
         return ActionResult(False, f"queue_villager selection failed: {result.detail}")
     if selection_error := _check_building_selected("town_center"):
         return ActionResult(False, selection_error)
-    if rejection := villager_queue_rejection():
+    if rejection := _villager_rejection():
         return ActionResult(False, rejection)
-    if not eligible(UNITS["villager"], ledger_policy_state()):
-        return ActionResult(False, "villager no longer eligible after selecting Town Center")
     spec = UNITS["villager"]
     await _select_all_producers(spec)
     orders = _note_training_orders("villager", training_batch(spec, ledger_policy_state()))
@@ -4887,13 +4884,15 @@ async def _handle_train_unit(action_dict: dict[str, object], intent: str) -> Act
     spec = UNITS[unit]
     if unavailable := _unavailable_reason(spec):
         return ActionResult(False, unavailable)
-    if unit == "villager" or not eligible(spec, ledger_policy_state()):
-        return ActionResult(False, f"train_{unit} not eligible against observed state")
+    if unit == "villager":
+        return ActionResult(False, "villagers are ordered with queue_villager")
+    if rejection := block_reason(spec, ledger_policy_state()):
+        return ActionResult(False, rejection)
     if rejection := await _select_building(spec, f"Select production building for {unit}"):
         return ActionResult(False, rejection)
     state = ledger_policy_state()
-    if not eligible(spec, state):
-        return ActionResult(False, f"train_{unit} no longer eligible after navigation")
+    if rejection := block_reason(spec, state):
+        return ActionResult(False, rejection)
     await _select_all_producers(spec)
     orders = _note_training_orders(unit, training_batch(spec, state))
     if not orders:
@@ -5192,8 +5191,8 @@ async def _handle_assign_idle(action_dict: dict[str, object], intent: str) -> Ac
     resource = action_dict.get("resource")
     if resource not in RESOURCE_KINDS:
         return ActionResult(False, "unknown gathering resource")
-    if not eligible(BY_ID[f"assign_{resource}"], ledger_policy_state()):
-        return ActionResult(False, "idle assignment no longer eligible against observed state")
+    if rejection := block_reason(BY_ID[f"assign_{resource}"], ledger_policy_state()):
+        return ActionResult(False, rejection)
     kind = cast("ResourceKind", resource)
     if failure := await _select_idle_villager(kind):
         return ActionResult(False, failure)
@@ -5774,8 +5773,8 @@ async def _handle_trade(action_dict: dict[str, object], intent: str) -> ActionRe
     The price changes with every lot, so what the trade brought is only logged.
     """
     spec = BY_ID[str(action_dict["trade"])]
-    if not eligible(spec, ledger_policy_state()):
-        return ActionResult(False, f"{spec.id} not eligible against observed state")
+    if rejection := block_reason(spec, ledger_policy_state()):
+        return ActionResult(False, rejection)
     if rejection := await _select_building(spec, f"Go to the market ({intent})"):
         return ActionResult(False, rejection)
     before = dict(current_ledger().resources or {})

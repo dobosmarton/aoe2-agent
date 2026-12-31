@@ -422,7 +422,8 @@ def _choose_by_need(ctx: LoopContext, evidence: _Evidence) -> _Decision:
     """A due reading, then the arbiter's choice among the ways to every need.
 
     Jev's probabilities are a part of each score. They stay valid after another input:
-    the options are taken from the latest frame.
+    the options are taken from the latest frame. Its allocation focus is not used: the
+    strategist owns the allocation, and a focus would replace it.
     """
     state = evidence.state
     unusable = evidence.unusable_reason(ctx.goal_manager.revision)
@@ -431,8 +432,6 @@ def _choose_by_need(ctx: LoopContext, evidence: _Evidence) -> _Decision:
     decided = _decide_and_record(ctx, state, goals, _probabilities(advice))
     if decided.plan is None or decided.choice is None:
         return _Decision(decided.candidate, "reading", decided.need)
-    if advice is not None:
-        _follow_allocation_focus(ctx, state, advice)
     if ctx.ledger is not None:
         ctx.ledger.saved_resources = decided.choice.saved
         ctx.ledger.short_resources = short_resources(state)
