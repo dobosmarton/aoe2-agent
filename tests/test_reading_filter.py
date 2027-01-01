@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import pytest
 from gameplay_agent.reading_filter import ReadingFilter
 
 
-def _feed(*readings: dict[str, object], every: float = 1.0) -> list[frozenset[str]]:
+def _feed(
+    *readings: dict[str, object], every: float = 1.0, owed: dict[str, int] | None = None
+) -> list[frozenset[str]]:
     """What each reading held back, the readings taken `every` seconds apart."""
     reading_filter = ReadingFilter()
     held: list[frozenset[str]] = []
     for number, reading in enumerate(readings):
-        reading_filter, held_back = reading_filter.admit(reading, number * every)
+        reading_filter, held_back = reading_filter.admit(reading, number * every, owed or {})
         held.append(held_back)
     return held
 
@@ -58,3 +61,18 @@ def test_each_resource_is_judged_alone() -> None:
 
 def test_a_missing_resource_keeps_its_last_value() -> None:
     assert _feed({"food": 4383}, {}, {"food": 35})[-1] == {"food"}
+
+
+@pytest.mark.parametrize("now", [509, 548])
+def test_the_price_of_an_open_purchase_is_no_jump(now: int) -> None:
+    """On 2026-12-31 a castle took 650 of 1,159 stone, and the reading was held back."""
+    assert _feed({"stone": 1159}, {"stone": now}, owed={"stone": 650})[-1] == frozenset()
+
+
+@pytest.mark.parametrize("now", [15, 1809])
+def test_another_jump_is_held_while_a_purchase_is_open(now: int) -> None:
+    assert _feed({"stone": 1159}, {"stone": now}, owed={"stone": 650})[-1] == {"stone"}
+
+
+def test_a_purchase_explains_only_the_resource_it_costs() -> None:
+    assert _feed({"food": 1159}, {"food": 509}, owed={"stone": 650})[-1] == {"food"}

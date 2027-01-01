@@ -10,10 +10,11 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from ..policy.catalog import UNITS
+from ..policy.catalog import RESEARCH, UNITS, age_reached
 from ..policy.traits import ARMY_UPGRADES, SIEGE_UNITS
 
 if TYPE_CHECKING:
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
     from ..game_profile import PlayerColor
     from ..players import EnemyColor, MapPlace
-    from .scenario import RaiderKind
+    from .scenario import AgeName, RaiderKind
 
 # Map widths a soldier walks in a second, and a siege unit.
 _STEP = 0.0055
@@ -35,6 +36,11 @@ SECONDS_TO_KILL = 25.0
 _PRICE_OF_ONE = 100.0
 _SIEGE_IN_A_FIGHT = 0.2
 _UPGRADE_ADDS = 0.05
+# The minute of the game by which the enemies were in each age. On 2026-12-31 the score list
+# showed all 4 in the Castle Age at minute 15 and in the Imperial Age at minute 22.
+_ENEMY_AGE_MINUTES: Mapping[AgeName, float] = MappingProxyType(
+    {"Dark Age": 0.0, "Feudal Age": 8.0, "Castle Age": 15.0, "Imperial Age": 22.0}
+)
 # The minimap pixels of a town one unit of strength takes in a second, and siege units.
 _RAZED_PER_SECOND = 0.012
 _SIEGE_RAZES: Mapping[str, float] = MappingProxyType(
@@ -75,6 +81,9 @@ class Squad:
     goal: MapPlace | None = None
     # Whether they were told to fight what is near, or only shoot back.
     ordered: bool = False
+    # Whether they stand where they can't carry out their order to the end: until the next one
+    # the game doesn't call them idle.
+    stuck: bool = False
     # Whether they are ships: no soldier reaches those.
     afloat: bool = False
     # The second until which they only look around: they harm nobody, and nobody catches
@@ -95,7 +104,7 @@ class Squad:
 
     def march(self, goal: MapPlace) -> None:
         """Go to `goal`, and fight what is near on the way."""
-        self.goal, self.ordered = goal, True
+        self.goal, self.ordered, self.stuck = goal, True, False
 
     def is_at(self, place: MapPlace, reach: float = AT_PLACE) -> bool:
         return math.dist(self.place, place) <= reach
@@ -154,10 +163,44 @@ class Neighbour:
 def strength(units: Counter[str], researched: Collection[str], *, riders: float = 0.0) -> float:
     """What soldiers are worth in a fight with units, of which `riders` is the share that
     rides."""
-    upgrades = sum(f"research_{name}" in _ARMY_UPGRADES for name in researched)
-    return (1 + _UPGRADE_ADDS * upgrades) * sum(
+    return upgrade_factor(researched) * sum(
         count * _worth(unit) * (1 - riders + riders * _AGAINST_RIDERS.get(unit, 1.0))
         for unit, count in units.items()
+    )
+
+
+def upgrade_factor(researched: Collection[str]) -> float:
+    """What a soldier is worth with these upgrades, against one without any."""
+    upgrades = sum(f"research_{name}" in _ARMY_UPGRADES for name in researched)
+    return 1 + _UPGRADE_ADDS * upgrades
+
+
+def minute_of_age(age: AgeName) -> float:
+    """The minute of the game by which the enemies are in `age`."""
+    return _ENEMY_AGE_MINUTES[age]
+
+
+def enemy_upgrades(minute: float) -> frozenset[str]:
+    """What the enemies researched for their soldiers by that minute of the game."""
+    return _upgrades_before(_enemy_age(minute))
+
+
+def _enemy_age(minute: float) -> AgeName:
+    reached: list[AgeName] = [age for age, since in _ENEMY_AGE_MINUTES.items() if since <= minute]
+    return max(reached, key=minute_of_age)
+
+
+@cache
+def _upgrades_before(age: AgeName) -> frozenset[str]:
+    """Every army upgrade that the ages before `age` offer.
+
+    Without them a raid like that of 2026-12-31 killed 18 of 86 villagers in 3 minutes. With
+    them it kills 46, and in the game it killed 31 of 89.
+    """
+    return frozenset(
+        name
+        for name, spec in RESEARCH.items()
+        if spec.id in _ARMY_UPGRADES and spec.age != age and age_reached(age, spec.age)
     )
 
 
@@ -185,18 +228,16 @@ class Fight:
 
     raid: Squad
     defenders: tuple[Squad, ...]
-    # What the defenders are worth against these raiders.
+    # What the defenders are worth against these raiders, and what the raiders are.
     power: float
-
-    @property
-    def raid_power(self) -> float:
-        return strength(self.raid.units, ())
+    raid_power: float
 
     @property
     def power_left(self) -> float:
         """The strength the raiders have for the town: less while they have to fight."""
-        raid_power = self.raid_power
-        return raid_power * raid_power / (raid_power + self.power) if raid_power else 0.0
+        if not self.raid_power:
+            return 0.0
+        return self.raid_power * self.raid_power / (self.raid_power + self.power)
 
 
 def hurt(squads: Iterable[Squad], power: float, seconds: float, rng: Random) -> int:
@@ -261,6 +302,7 @@ def _together(one: Squad, other: Squad) -> bool:
         one.goal is None
         and other.goal is None
         and one.ordered == other.ordered
+        and one.stuck == other.stuck
         and one.is_at(other.place)
     )
 
@@ -282,13 +324,16 @@ __all__ = [
     "SHOOTS",
     "Neighbour",
     "Squad",
+    "enemy_upgrades",
     "hurt",
     "joined",
+    "minute_of_age",
     "razing",
     "seconds_per_villager",
     "share_of_riders",
     "split_guard",
     "strength",
     "toughness",
+    "upgrade_factor",
     "without_siege",
 ]

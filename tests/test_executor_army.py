@@ -86,6 +86,31 @@ def test_an_army_at_home_gets_only_its_idle_soldiers_ordered(
     assert game.keys == ["ctrl+,", "r", "ctrl+,"]
 
 
+@pytest.fixture
+def few_at_home(raided: ex.ActionLedger) -> ex.ActionLedger:
+    """The same raid on a base with 10 soldiers, none of them away."""
+    ex.observe_hud(90, 200, {"wood": 900}, input_revision=0, villagers=80)
+    raided.travel = ex.ArmyTravel()
+    return raided
+
+
+@pytest.mark.usefixtures("few_at_home")
+def test_a_base_in_danger_gets_its_busy_soldiers_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On 2026-12-31 about 30 soldiers stood outside the town, not idle, while 33 villagers
+    died."""
+    _, game = _defend(monkeypatch, _FIGHTERS)
+    assert game.keys == ["shift+,", "r", "ctrl+,"]
+
+
+@pytest.mark.usefixtures("few_at_home")
+def test_soldiers_on_their_way_to_the_raiders_are_not_called_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _defend(monkeypatch, _FIGHTERS)
+    _, game = _defend(monkeypatch, _FIGHTERS)
+    assert "shift+," not in game.keys
+
+
 def _comes_near(ledger: ex.ActionLedger, group: PlayerGroup) -> None:
     """`group` is all that moves near the base."""
     ledger.base_watch.posture = PostureTracker()

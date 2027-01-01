@@ -250,6 +250,79 @@ def _found_twice(ledger: ex.ActionLedger) -> object:
     return select
 
 
+def test_a_castle_that_no_click_selects_gets_its_builders(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """On 2026-12-31 the first castle was given up after 3 clicks that selected something else."""
+    _buy_castle(ledger)
+    _, base = _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    assert base.orders.count(("right_click", _PLACE)) == 4
+
+
+def test_nobody_goes_to_a_castle_that_was_seen_before_and_is_gone(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """On 2026-12-31 two crews went to a tower that the enemy had destroyed."""
+    _buy_castle(ledger)
+    site = ledger.worksites.next_due(ex._now())
+    assert site is not None
+    ledger.worksites.note_crew(site, life=0.4, now=ex._now(), next_look=ex._now())
+    result, base = _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    assert (result.success, base.orders[-1]) == (False, ("click", _PLACE))
+
+
+def test_somebody_looks_again_once_those_builders_are_there(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    _buy_castle(ledger)
+    _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    before = ex.ledger_policy_state().unfinished
+    clock[0] += ex._NEXT_LOOK_SECONDS
+    assert (before, ex.ledger_policy_state().unfinished) == ("", "castle")
+
+
+def test_nobody_goes_to_a_castle_that_nobody_saw_paid(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    ledger.worksites.add_last_look(Worksite(7, "castle", (800, 100), look_at=0.0))
+    result, base = _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    assert (result.success, base.orders[-1]) == (False, ("click", _PLACE))
+
+
+def test_an_unseen_castle_without_a_free_villager_tells_both_reasons(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    _buy_castle(ledger)
+    ex.set_detected_entities([_TOWN_CENTER])
+    result, _ = _finish(monkeypatch, ledger, life=1.0, shown="town_center")
+    assert "castle selection unverified" in result.detail and "no villager" in result.detail
+
+
+def _sees_a_castle(clock: list[float]) -> int:
+    """How many castles count, once one is in view after the time it takes to build."""
+    clock[0] += ex._construction_seconds("castle")
+    ex.record_observed_buildings([("castle_1", "castle")])
+    return ex.ledger_policy_state().count_of("castle")
+
+
+def test_a_castle_in_view_does_not_count_before_the_look_at_its_place(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    """On 2026-12-31 another building was taken for the castle that nobody had built."""
+    _buy_castle(ledger)
+    assert _sees_a_castle(clock) == 0
+
+
+def test_a_castle_in_view_counts_once_nobody_looks_at_its_place_any_more(
+    ledger: ex.ActionLedger, clock: list[float]
+) -> None:
+    _buy_castle(ledger)
+    site = ledger.worksites.next_due(clock[0])
+    assert site is not None
+    ledger.worksites.finish(site.operation_id)
+    assert _sees_a_castle(clock) == 1
+
+
 def test_a_small_building_gets_no_help(ledger: ex.ActionLedger) -> None:
     ledger.villagers = 60
     _buy(ex.MILITARY_MENU, _BARRACKS_KEY)

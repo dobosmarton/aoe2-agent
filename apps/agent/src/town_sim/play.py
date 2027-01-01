@@ -141,7 +141,13 @@ class _Game:
     _sampled_at: float = -_SAMPLE_SECONDS
 
     def __post_init__(self) -> None:
-        self._hands = Hands(self.world, self.ledger, self.scenario.clumsiness, self.now)
+        self._hands = Hands(
+            self.world,
+            self.ledger,
+            clumsiness=self.scenario.clumsiness,
+            lost_builders=self.scenario.lost_builders,
+            now=self.now,
+        )
 
     def now(self) -> float:
         return _CLOCK_START + self.world.second

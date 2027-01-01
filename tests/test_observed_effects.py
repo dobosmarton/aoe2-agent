@@ -257,6 +257,46 @@ def test_interrupted_uncertain_assignment_releases_dispatch_slot_at_deadline(
 
 
 @pytest.mark.parametrize(
+    ("food_workers", "idle", "held_back"),
+    [(0, 2, True), (1, 2, False), (0, 1, False)],
+    ids=["nothing changed", "a worker more, another one idle", "one idle less, no worker more"],
+)
+def test_half_of_the_evidence_holds_no_resource_back(
+    ledger: ex.ActionLedger,
+    monkeypatch: pytest.MonkeyPatch,
+    food_workers: int,
+    idle: int,
+    held_back: bool,
+) -> None:
+    """71 of the 123 orders that were never confirmed looked like this in 5 games."""
+    instant = 1000.0
+    monkeypatch.setattr(ex, "_now", lambda: instant)
+    ex.observe_hud(4, 5, {"food": 200}, idle_present=True, idle_count=2, worker_counts={"food": 0})
+    ledger.note_input()
+    ledger.pending_assignment = ex._PendingAssignment(
+        operation_id=ledger.new_operation_id(),
+        resource="food",
+        target_id="sheep",
+        idle_count_before=2,
+        workers_before=0,
+        noted_at_snapshot=ledger.snapshot_count,
+        command_revision=ledger.input_revision,
+        settle_deadline=instant + ex._ASSIGNMENT_SETTLE_SECONDS,
+    )
+    instant += ex._ASSIGNMENT_SETTLE_SECONDS + 1
+    ex.observe_hud(
+        4,
+        5,
+        {"food": 200},
+        idle_present=True,
+        idle_count=idle,
+        worker_counts={"food": food_workers},
+        input_revision=ledger.input_revision,
+    )
+    assert ("assign_food" in ex.ledger_policy_state().suppressed_actions) is held_back
+
+
+@pytest.mark.parametrize(
     ("wood_after", "confirmed"), [(4, True), (5, False)], ids=["left_wood", "wood_unchanged"]
 )
 def test_a_moved_worker_is_confirmed_once_it_leaves_its_old_resource(

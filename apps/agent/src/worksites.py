@@ -71,6 +71,10 @@ class Worksites:
         """Forget a building that stands."""
         self._sites = [site for site in self._sites if site.operation_id != operation_id]
 
+    def is_open(self, operation_id: int) -> bool:
+        """Whether somebody still looks at that building."""
+        return any(site.operation_id == operation_id for site in self._sites)
+
     def next_due(self, now: float) -> Worksite | None:
         """The first building somebody should look at now."""
         return next((site for site in self._sites if now >= site.look_at), None)

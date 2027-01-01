@@ -528,6 +528,71 @@ def test_no_worker_is_clicked_when_the_hud_shows_none_on_its_resource(
     assert "click" not in fake_pyautogui.names()
 
 
+class _Camps:
+    """The base, with nobody on wood, and the views that the key of the lumber camp shows."""
+
+    def __init__(self, *camps: list[dict[str, object]]) -> None:
+        self.camps = iter(camps)
+
+    async def select(self) -> bool:
+        ledger = ex.current_ledger()
+        if not any(entity["id"] == _WOOD_WORKER["id"] for entity in ex._detected_entities):
+            ex.set_detected_entities(next(self.camps))
+        ledger.selected_unit, ledger.selected_job = "villager", "wood"
+        ledger.selected_at_revision = ledger.input_revision
+        return True
+
+    async def look(self) -> bool:
+        ledger = ex.current_ledger()
+        ledger.selected_unit, ledger.spatial_valid = None, True
+        return True
+
+
+def _move_a_worker_from_a_camp(
+    monkeypatch: pytest.MonkeyPatch, *camps: list[dict[str, object]]
+) -> ex.ActionResult:
+    ex.observe_hud(
+        10,
+        15,
+        {"food": 200},
+        idle_present=False,
+        worker_counts={"food": 3, "wood": 5, "gold": 0, "stone": 0},
+    )
+    ex.record_confirmed_buildings(["lumber_camp"])
+    ex.current_ledger().building_counts["lumber_camp"] = len(camps)
+    ex._detected_entities = [_SHEPHERD, _SHEEP, _TREE_BY_HIM]
+    views = _Camps(*camps)
+    ex.set_placement_refresh_fn(_publishing_refresh(views.look))
+    ex.set_selection_refresh_fn(views.select)
+    monkeypatch.setattr(ex, "RESCAN_SETTLE_DELAY", 0.0)
+    return _run(ex.execute_action({"type": "reassign", "source": "wood", "resource": "gold"}))
+
+
+def test_a_worker_is_looked_for_at_each_camp(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 2026-12-31 food ran out beside 29 wood workers, because none stood in this view."""
+    _move_a_worker_from_a_camp(monkeypatch, [_TREE_BY_HIM], [_WOOD_WORKER, _TREE_BY_HIM, _GOLD])
+    assert ("rightClick", (1700, 900)) in [call[:2] for call in fake_pyautogui.calls]
+
+
+def test_only_a_few_camps_are_looked_at(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each look takes the view away from the base for about a second."""
+    _move_a_worker_from_a_camp(monkeypatch, *[[_TREE_BY_HIM]] * (ex._CAMPS_LOOKED_AT + 1))
+    looks = [call for call in fake_pyautogui.calls if call[:2] == ("hotkey", ("ctrl", "z"))]
+    assert len(looks) == ex._CAMPS_LOOKED_AT
+
+
+def test_the_base_is_in_view_again_after_a_look_at_the_camps(
+    fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _move_a_worker_from_a_camp(monkeypatch, [_TREE_BY_HIM])
+    keys = [call[1] for call in fake_pyautogui.calls if call[0] == "press"]
+    assert (result.success, keys[-1:]) == (False, [("h",)])
+
+
 def test_idle_assignment_fails_when_the_worker_remains_idle(
     fake_pyautogui: _FakePyautogui, monkeypatch: pytest.MonkeyPatch, clock: _Clock
 ) -> None:

@@ -88,7 +88,7 @@ The older decider's alarm counts only units marked `enemy`, so it needs a verifi
 
 The result is a `ResourceReadings` dict with only the keys that were read: `food`, `wood`, `gold`, `stone`, `population`, `age`, `villagers`, four `*_workers` counts, `idle_present` and `idle_count`. Idle villagers are read from the colour of the idle badge, and counted only when it is lit.
 
-**Held readings.** Before a resource value enters the game state, `reading_filter.py` compares it with the last accepted one. A change of more than 50% and more than 200 is held back until readings that agree with it have lasted 1.5 s (`hud_reading_held`). In one game 4,383 food read as 35. The cost is that a real jump, such as paying for an age, arrives 1.5 s late.
+**Held readings.** Before a resource value enters the game state, `reading_filter.py` compares it with the last accepted one. A change of more than 50% and more than 200 is held back until readings that agree with it have lasted 1.5 s (`hud_reading_held`). In one game 4,383 food read as 35. The cost is that a real jump, such as a sale at the market, arrives 1.5 s late. A fall by the price of the purchases that are still open is no jump, and enters at once: on 2026-12-31 the payments of 2 castles and of the Imperial Age were held back.
 
 **Selected unit.** A refresh can also read the name in the selection panel. `selection_name` matches it to the closest known unit, building or villager role. A name that matches nothing passes through unchanged, so it can never authorize an action. A role also gives the villager's job: "lumberjack" means wood.
 

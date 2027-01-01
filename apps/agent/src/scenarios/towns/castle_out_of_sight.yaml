@@ -1,0 +1,31 @@
+name: castle_out_of_sight
+about: >-
+  2026-12-31, Moderate AI, minute 16.9: the first castle was paid, and its builder never got
+  there. A click at its place selected nothing 3 times, so the agent forgot it. The next one
+  stood 6.5 minutes after the first payment. In 3 of 5 games the first castle never stood.
+  The stone comes in slowly here: only a castle on the side of a known enemy is that far out.
+minutes: 7
+town:
+  age: Castle Age
+  bank: {food: [500, 900], wood: [500, 900], gold: [300, 600], stone: [200, 260]}
+  workers: {food: 22, wood: 16, gold: 8, stone: 5}
+  idle: 0
+  soldiers: {knight: 10}
+  buildings: {town_center: 1, house: 14, mill: 2, lumber_camp: 2, mining_camp: 2, barracks: 1,
+              stable: 1, blacksmith: 1, market: 1}
+  farms: 22
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, camp: true, distance: [0.08, 0.12]}
+enemies:
+  - {color: cyan, soldiers: [15, 25]}
+  - {color: yellow, soldiers: [15, 25]}
+goals:
+  - {metric: building, target: castle, priority: 9}
+checks:
+  - {measure: minutes_to_stand, of: castle, at_most: 6}
+# Every order works but this one: no builder gets there alone, so the rule decides the result.
+clumsiness: 0
+lost_builders: 1

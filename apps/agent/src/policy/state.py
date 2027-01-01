@@ -58,6 +58,8 @@ _GUARDS_PER_UNIT = 1.5
 # A large raid comes in waves. In the games of 2026-12-30 the next one followed within 33 to
 # 87 seconds, and after a longer pause only a few enemies stayed.
 _WAVES_OVER_SECONDS = 90.0
+# All soldiers get their order to defend again after this long, as the enemies move on.
+_FULL_DEFENCE_SECONDS = 30.0
 # The game selects at most this many units at once.
 SELECTION_LIMIT = 60
 # This share of the soldiers away stands idle when their fight is over.
@@ -155,8 +157,9 @@ class PolicyState:
     enemy_buildings: tuple[PlayerGroup, ...] = ()
     # Where the next building that shoots belongs, if a side of the base needs one.
     guard_post: GuardPost | None = None
-    # How long ago the idle soldiers were last sent to defend the base.
+    # How long ago soldiers were last sent to defend the base, and how long ago all of them.
     seconds_since_defence: float = math.inf
+    seconds_since_full_defence: float = math.inf
     # Whether several villagers died within the last minute.
     villagers_dying: bool = False
     # Whether villagers hide inside buildings, and how long ago the bell last rang.
@@ -296,6 +299,16 @@ class PolicyState:
         """Whether the army away has to come home: a raid worth its way, and too few
         soldiers there."""
         return self.army_away and self.army_needed_at_home
+
+    @property
+    def full_defence_due(self) -> bool:
+        """Whether every soldier goes to the enemies near the base, whatever it does now.
+
+        The game doesn't call all those idle that only stand around: on 2026-12-31 about 25
+        stood behind a forest for 3 minutes, no order reached them, and 33 villagers died.
+        """
+        needed = self.recall_due if self.army_away else self.base_in_danger
+        return needed and self.seconds_since_full_defence >= _FULL_DEFENCE_SECONDS
 
     @property
     def army_needed_at_home(self) -> bool:

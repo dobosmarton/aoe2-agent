@@ -28,6 +28,7 @@ from gameplay_agent.players import (
 )
 from gameplay_agent.policy.catalog import BUILDINGS
 from gameplay_agent.policy.sites import KnownMine
+from gameplay_agent.targeting import ClickTarget
 
 from tests.army_frames import ArmyGame, minimap, play
 
@@ -108,9 +109,39 @@ def base(ledger: ex.ActionLedger, monkeypatch: pytest.MonkeyPatch) -> tuple[int,
     return own.point
 
 
+_TOWN_CENTER = {"id": "t", "class": "town_center", "center": (1500, 900)}
+
+
 @pytest.mark.usefixtures("base")
 def test_the_first_tries_stay_in_view() -> None:
+    ex.set_detected_entities([_TOWN_CENTER])
     assert ex._place_to_build("c", "w", None, "build_castle") is None
+
+
+def test_a_castle_goes_to_the_base_when_nobody_could_find_it_again(
+    base: tuple[int, int],
+) -> None:
+    """On 2026-12-31 the third castle stayed a scaffold for 9 minutes: it was placed right
+    after the Town Center fell, in a view whose place on the map was not known."""
+    assert ex._place_to_build("c", "w", None, "build_castle") == base
+
+
+@pytest.mark.usefixtures("base")
+def test_a_castle_stays_in_a_view_that_the_minimap_showed(ledger: ex.ActionLedger) -> None:
+    ledger.view_point = (2700, 1700)
+    assert ex._place_to_build("c", "w", None, "build_castle") is None
+
+
+def test_a_building_at_the_edge_of_an_unknown_view_goes_to_the_base(base: tuple[int, int]) -> None:
+    """On 2026-12-31 nobody found the market again: it was out of sight from the Town Center."""
+    ex.set_detected_entities([{**_TOWN_CENTER, "center": (2600, 900)}])
+    assert ex._place_to_build("d", "q", None, "build_market") == base
+
+
+@pytest.mark.usefixtures("base")
+def test_a_house_stays_in_any_view() -> None:
+    """The population limit tells that it stands, so nobody has to find it."""
+    assert ex._place_to_build("q", "q", None, "build_house") is None
 
 
 def test_failed_placements_try_each_side_of_the_base(
@@ -460,6 +491,7 @@ def test_the_camera_comes_back_from_a_look_that_found_nothing(
         return ex.ActionResult(True, "")
 
     async def look(_point: tuple[int, int]) -> str | None:
+        ex.current_ledger().note_view_key()
         return look_failure
 
     monkeypatch.setattr(ex, "execute_action", press)
@@ -470,6 +502,46 @@ def test_the_camera_comes_back_from_a_look_that_found_nothing(
     monkeypatch.setattr(ex, "_mine_worked", lambda _kind: _MINE)
     asyncio.run(ex._handle_assign_idle({"resource": "gold"}, "assign"))
     assert pressed == [".", "h"]
+
+
+def test_a_crowd_goes_to_a_mine_that_is_not_in_view(
+    monkeypatch: pytest.MonkeyPatch, ledger: ex.ActionLedger
+) -> None:
+    """The panel shows several villagers as pictures, and the text reader makes `emmmm` of
+    them. In 16 games each of the 9 orders to a crowd that had to look elsewhere was refused."""
+    gold = ClickTarget("g", "gold_mine", (1500.0, 900.0), (1500, 900))
+    in_each_view = iter([None, gold])
+    ordered: list[ClickTarget] = []
+
+    def shows(name: str) -> None:
+        ledger.selected_unit = name
+        ledger.selected_at_revision = ledger.input_revision
+
+    async def press(action: dict[str, object]) -> ex.ActionResult:
+        shows("emmmm" if "modifiers" in action else "villager")
+        return ex.ActionResult(True, "")
+
+    async def click(_x: int, _y: int, _button: str) -> None:
+        ledger.note_input()
+
+    async def rescan() -> bool:
+        shows("emmmm")
+        return True
+
+    async def order(target: ClickTarget, *_: object) -> ex.ActionResult:
+        ordered.append(target)
+        return ex.ActionResult(True, "")
+
+    monkeypatch.setattr(ex, "execute_action", press)
+    monkeypatch.setattr(ex, "_mouse_click", click)
+    monkeypatch.setattr(ex, "_rescan_fn", rescan)
+    monkeypatch.setattr(ex, "RESCAN_SETTLE_DELAY", 0.0)
+    monkeypatch.setattr(ex, "block_reason", lambda _spec, _state: None)
+    monkeypatch.setattr(ex, "_target_in_view", lambda _kind: next(in_each_view))
+    monkeypatch.setattr(ex, "_mine_worked", lambda _kind: _MINE)
+    monkeypatch.setattr(ex, "_order_to_gather", order)
+    asyncio.run(ex._handle_assign_idle({"resource": "gold", "villagers": "all"}, "assign"))
+    assert ordered == [gold]
 
 
 # ---------------------------------------------------------------------------

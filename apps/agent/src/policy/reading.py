@@ -85,10 +85,10 @@ def _enough_for_any_order(state: PolicyState) -> int:
 
 def _has_order_for_army(state: PolicyState) -> bool:
     """Whether idle soldiers would be sent somewhere: to defend, to attack, home from a
-    town they won, or out to look for an enemy. An attack of the whole army takes the
-    others too, so it needs no look."""
+    town they won, or out to look for an enemy. An order for all soldiers takes the others
+    too, so it needs no look."""
     if state.base_in_danger:
-        return state.intruder is not None
+        return state.intruder is not None and not state.full_defence_due
     if state.army_away or (search_due(state) and state.search_places):
         return True
     if state.whole_army_free or not strong_enough(state):

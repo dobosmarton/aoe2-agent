@@ -24,7 +24,7 @@ from ..policy.catalog import BUILDINGS, BY_ID, RESEARCH, TRADE_LOT, UNITS
 from ..policy.civilization import UniqueUnit
 from ..policy.home_guard import soldiers_to_keep
 from ..policy.shut_in import IdleVillager
-from ..policy.traits import NEEDS_TARGET, PLACES_INSIDE, WORKER_HOME
+from ..policy.traits import DEFENSIVE_BUILDINGS, NEEDS_TARGET, PLACES_INSIDE, WORKER_HOME
 from ..policy.upkeep import WORTH_REPAIR
 from ..worksites import Worksite
 from .eyes import place_at
@@ -116,6 +116,7 @@ class Hands:
     world: World
     ledger: ActionLedger
     clumsiness: float
+    lost_builders: float
     now: Callable[[], float]
     # How dear each resource is at the market, against the start of the game.
     prices: dict[str, float] = field(default_factory=dict)
@@ -155,6 +156,7 @@ class Hands:
             return ActionResult(True, "clicked")
         founded = self._found(building, spec.seconds)
         if founded is not None:
+            self._lose_the_builder(founded)
             founded.operation = pending.operation_id
             founded.mine = self._mine_near(self.ledger.building_at)
         return ActionResult(True, "clicked")
@@ -164,6 +166,15 @@ class Hands:
         if self._order_shut_in_villager("building"):
             return self.world.town.found_unmanned(building, seconds)
         return self.world.town.found(building, seconds)
+
+    def _lose_the_builder(self, founded: Building) -> None:
+        """Leave some of the buildings at the edge of the base without their builder."""
+        at_the_edge = founded.kind in DEFENSIVE_BUILDINGS and self.ledger.building_at is not None
+        if not at_the_edge or self.world.rng.random() >= self.lost_builders:
+            return
+        self.world.town.idle += founded.builders
+        founded.builders = 0
+        founded.out_of_sight = True
 
     def _map_place(self, order: _Order, building: str, state: PolicyState) -> MapPlace | None:
         """The mine a camp is for, or the side of the base a building that shoots guards."""
@@ -362,12 +373,23 @@ class Hands:
         if building.stands:
             executor._note_site_finished(site)
             return ActionResult(True, "it stands")
+        if building.out_of_sight:
+            return self._send_crew_unseen(site, building)
         sent = self.world.town.call_villagers(executor._crew_missing(site, building.built))
         if not sent:
             return _failed("no villager a click can reach")
         building.builders += sent
         executor._note_crew_sent(site, sent, building.built)
         return ActionResult(True, f"{sent} more villagers complete it")
+
+    def _send_crew_unseen(self, site: Worksite, building: Building) -> ActionResult:
+        """Send villagers to a place where a click selects nothing: they see it once there."""
+        if not executor._stands_unseen(site):
+            return _failed(f"a click selects no {site.building}")
+        sent = self.world.town.call_villagers(executor._crew_missing(site, building.built))
+        building.builders += sent
+        building.out_of_sight = sent == 0
+        return ActionResult(sent > 0, f"{sent} villagers go to the {site.building}")
 
     def _placed_by(self, operation: int) -> Building | None:
         return next((b for b in self.world.town.buildings if b.operation == operation), None)
@@ -408,10 +430,11 @@ class Hands:
             return _failed("the soldiers did not take the order")
         self._leave_siege_behind()
         point = executor._defence_point(target)
-        away = [squad for squad in self.world.army if not self.world.near_base(squad)]
-        called = self._send(_fighters(away), place_at(point)) if state.recall_due else 0
+        if state.full_defence_due:
+            everyone = self._send(_fighters(self.world.army), place_at(point))
+            return executor._settle_defence(point, _orders(everyone), _orders(0))
         idle = self._send(_fighters(self.world.idle_squads()), place_at(point))
-        return executor._settle_defence(point, _orders(called), _orders(idle))
+        return executor._settle_defence(point, _orders(0), _orders(idle))
 
     def _leave_siege_behind(self) -> None:
         self.world.army = [part for squad in self.world.army for part in without_siege(squad)]

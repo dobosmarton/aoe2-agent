@@ -19,18 +19,21 @@ from .war import (
     Fight,
     Neighbour,
     Squad,
+    enemy_upgrades,
     hurt,
     joined,
+    minute_of_age,
     razing,
     seconds_per_villager,
     share_of_riders,
     strength,
     toughness,
+    upgrade_factor,
 )
 
 if TYPE_CHECKING:
     from ..players import EnemyColor, MapPlace
-    from .scenario import Drawn, Enemy, Event, Mine, Raid, RaiderKind, Scenario
+    from .scenario import Drawn, Enemy, Event, Mine, Raid, RaiderKind, Scenario, Town
 
 # The base lies off the middle, as in a game, so that there is room for far places.
 _BASE: MapPlace = (0.35, 0.5)
@@ -60,6 +63,8 @@ _FIGHT_REACH = 0.05
 _RAID_STAYS_SECONDS = 20.0
 # A group that keeps to a place outside the base moves about this far around it.
 _POST_REACH = 0.03
+# How far from the middle of the base the army gathers.
+_GATHERED = (0.12, 0.12)
 # How far from the middle of the base scouts look around.
 _SCOUTED = (0.0, NEAR_BASE / 2)
 
@@ -97,6 +102,8 @@ class World:
     # Events still to come, each with its second.
     schedule: list[tuple[float, Event]] = field(default_factory=list)
     second: float = 0.0
+    # The minute of the game at second 0: the enemies are as far as they were by then.
+    started_at_minute: float = 0.0
     # Whether a siege unit that stands packed was told what to attack.
     siege_aimed: bool = False
     happened: list[Happening] = field(default_factory=list)
@@ -133,8 +140,9 @@ class World:
         return next(each for each in self.neighbours if each.color == color)
 
     def idle_squads(self) -> list[Squad]:
-        """The squads that neither march nor fight."""
-        return [squad for squad in self.army if squad.goal is None and not self._fights(squad)]
+        """The squads that the game calls idle: they neither march nor fight."""
+        waiting = (squad for squad in self.army if squad.goal is None and not squad.stuck)
+        return [squad for squad in waiting if not self._fights(squad)]
 
     @property
     def resting_away(self) -> int:
@@ -341,7 +349,7 @@ class World:
             self._strength(squad, riders) * (1.0 if squad.ordered else _JOIN_UNASKED)
             for squad in defenders
         )
-        return Fight(raid, defenders, power)
+        return Fight(raid, defenders, power, strength(raid.units, self._enemy_upgrades))
 
     def _shooting(self) -> float:
         """The strength of the buildings that shoot."""
@@ -349,9 +357,8 @@ class World:
 
     def _trade_blows(self, fight: Fight, shooting: float, seconds: float) -> None:
         """What the two sides, and the buildings that shoot, do to each other."""
-        raid_power = fight.raid_power
         hurt([fight.raid], fight.power + shooting, seconds, self.rng)
-        hurt(fight.defenders, raid_power if fight.power else 0.0, seconds, self.rng)
+        hurt(fight.defenders, fight.raid_power if fight.power else 0.0, seconds, self.rng)
 
     def _raid_the_town(self, fight: Fight, seconds: float) -> None:
         """What raiders do to villagers and buildings with the strength they have left."""
@@ -370,6 +377,10 @@ class World:
 
     def _strength(self, squad: Squad, riders: float = 0.0) -> float:
         return strength(squad.units, self.town.researched, riders=riders)
+
+    @property
+    def _enemy_upgrades(self) -> frozenset[str]:
+        return enemy_upgrades(self.started_at_minute + self.second / 60)
 
     def _kill_villagers(self, deaths: float) -> None:
         """Take `deaths` villagers; a part of one counts towards the next."""
@@ -417,9 +428,9 @@ class World:
             if not attackers:
                 continue
             power = sum(self._strength(squad) for squad in attackers)
-            before = enemy.soldiers
-            enemy.soldiers = max(before - power * seconds / SECONDS_TO_KILL, 0.0)
-            hurt(attackers, before + SHOOTS[WORKER_HOME], seconds, self.rng)
+            defence = enemy.soldiers * upgrade_factor(self._enemy_upgrades) + SHOOTS[WORKER_HOME]
+            enemy.soldiers = max(enemy.soldiers - power * seconds / SECONDS_TO_KILL, 0.0)
+            hurt(attackers, defence, seconds, self.rng)
             if enemy.soldiers <= 0:
                 razed = sum(
                     razing(squad.units, self._aimed_trebuchets(squad)) for squad in attackers
@@ -467,16 +478,31 @@ def world_of(scenario: Scenario, seed: int) -> World:
         town=town,
         neighbours=[_neighbour(enemy, rng) for enemy in scenario.enemies],
         rng=rng,
+        started_at_minute=_game_minute(scenario),
         schedule=[(60 * rng.uniform(*event.minute), event) for event in scenario.events],
     )
     hidden = [each.place for each in (*world.neighbours, *town.mines) if each.hidden]
     world.dark = [*hidden, *(_anywhere(rng) for _ in range(scenario.dark_places))]
-    start = scenario.town
-    if start.soldiers:
-        away = start.soldiers_at
-        place = town.place if away is None else world.neighbour(away).place
-        world.army.append(Squad(OWN_COLOR, Counter(start.soldiers), place))
+    if scenario.town.soldiers:
+        world.army.append(_soldiers_of(scenario.town, world))
     return world
+
+
+def _game_minute(scenario: Scenario) -> float:
+    if scenario.game_minute is not None:
+        return scenario.game_minute
+    return minute_of_age(scenario.town.age)
+
+
+def _soldiers_of(start: Town, world: World) -> Squad:
+    """The soldiers at the start: in the base, beside it, or in an enemy's town."""
+    units = Counter(start.soldiers)
+    if start.soldiers_stuck:
+        beside = _around(world.town.place, _GATHERED, world.rng)
+        return Squad(OWN_COLOR, units, beside, stuck=True)
+    away = start.soldiers_at
+    place = world.town.place if away is None else world.neighbour(away).place
+    return Squad(OWN_COLOR, units, place)
 
 
 def _town_of(scenario: Scenario, rng: Random) -> OwnTown:

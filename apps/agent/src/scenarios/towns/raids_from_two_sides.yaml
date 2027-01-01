@@ -1,0 +1,43 @@
+name: raids_from_two_sides
+about: >-
+  2026-12-31, Moderate AI, minutes 14 to 31: riders of two enemies came from two sides at
+  minute 25.5. 38 soldiers stood at home, the bank was empty, and the first castle never stood.
+  57 of 102 units died in 1.7 minutes.
+minutes: 18
+town:
+  age: Castle Age
+  bank: {food: [600, 1000], wood: [400, 560], gold: [230, 1000], stone: [210, 390]}
+  workers: {food: 18, wood: 13, gold: 6, stone: 4}
+  idle: 1
+  soldiers: {}
+  buildings: {town_center: 1, house: 8, mill: 2, lumber_camp: 2, mining_camp: 2, blacksmith: 1,
+              market: 1}
+  farms: 18
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, camp: true, distance: [0.06, 0.1]}
+  - {kind: gold, distance: [0.08, 0.12]}
+  - {kind: gold, distance: [0.1, 0.17]}
+  - {kind: stone, distance: [0.08, 0.16]}
+enemies:
+  # The first raid can come at any minute of this range, so its time decides nothing.
+  - &neighbour
+    color: cyan
+    soldiers: [27, 33]
+    soldiers_per_minute: [1.0, 1.3]
+    raids: {first: [8, 14], every: [2, 4], share: [0.5, 0.7], unit: knight}
+  - {<<: *neighbour, color: yellow}
+goals:
+  - {metric: building, target: castle, priority: 8}
+  - {metric: military, target: "58", priority: 7}
+  - {metric: wood_workers, target: "14", priority: 6}
+  - {metric: food_workers, target: "22", priority: 5}
+  - {metric: age, target: Imperial Age, priority: 4}
+checks:
+  - {measure: minutes_to_stand, of: castle, at_most: 8}
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 35}
+# It passes in 51 of 60 runs, and in 35 when nobody goes to a castle no click selects.
+pass_share: 0.75

@@ -128,6 +128,8 @@ class Town(_Part):
     soldiers: Mapping[str, int] = Field(default={"scout_cavalry": 1})
     # The enemy in whose town these soldiers stand, when they are away.
     soldiers_at: EnemyColor | None = None
+    # Whether they stand beside the base, and the game never calls them idle there.
+    soldiers_stuck: bool = False
     buildings: Mapping[str, int] = Field(default={"town_center": 1})
     farms: int = 0
     # What looks like a farm nobody works on, and is none: no villager finds work there.
@@ -219,6 +221,9 @@ class Scenario(_Part):
     # The fault it guards against, and the game it was seen in.
     about: str
     minutes: float
+    # The minute of the game it begins at, where the enemies are in a later age than the town.
+    # Without it, they are as far as the town.
+    game_minute: float | None = Field(default=None, ge=0)
     town: Town = Town()
     mines: tuple[Mine, ...] = (
         Mine(kind="gold"),
@@ -236,6 +241,9 @@ class Scenario(_Part):
     pass_share: float = Field(default=0.9, gt=0, le=1)
     # How often orders fail, against how often they did in the recorded games.
     clumsiness: float = Field(default=1.0, ge=0)
+    # How often the villager sent to build at the edge of the base never gets there. In the 6
+    # games against the Moderate AI up to 2026-12-31, nobody saw 8 of 25 castles and towers stand.
+    lost_builders: float = Field(default=0.32, ge=0, le=1)
 
 
 def load_scenario(path: Path) -> Scenario:

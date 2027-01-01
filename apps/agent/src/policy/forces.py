@@ -9,6 +9,7 @@ from ..players import ENEMY_COLORS
 from .army_start import army_buildings_may_rise
 from .candidates import blocked_by, strong_enough
 from .catalog import BY_ID, POPULATION_LIMIT, UNITS, ActionSpec, age_reached, attack_action
+from .state import LARGE_RAID_GUARD
 from .traits import (
     ARMY_UPGRADES,
     ECONOMY_UPGRADES,
@@ -51,14 +52,13 @@ def soldiers(state: PolicyState, aims: Aims) -> tuple[str, ...]:
 
     A unit a goal asks for, then one whose building stands and that can be paid, then
     the more expensive of two: a price is the game's own measure of a unit's strength.
-    Siege units are for an enemy's town, so there are none without one.
     """
     offered = [
         UNITS[unit]
         for unit in SOLDIERS
         if state.civilization.offers(UNITS[unit])
         and age_reached(state.age, UNITS[unit].age)
-        and (unit not in SIEGE_UNITS or _town_to_break(state))
+        and (unit not in SIEGE_UNITS or _siege_has_work(state))
     ]
     siege_full = _siege_share(state) >= _SIEGE_SHARE
 
@@ -74,8 +74,15 @@ def soldiers(state: PolicyState, aims: Aims) -> tuple[str, ...]:
     return tuple(spec.id for spec in sorted(offered, key=order))
 
 
-def _town_to_break(state: PolicyState) -> bool:
-    """Whether an enemy's town shows for siege units to go to: nothing else is work for them."""
+def _siege_has_work(state: PolicyState) -> bool:
+    """Whether siege units can go to an enemy's town: one shows, no raid is on, and enough
+    soldiers are there to go with them.
+
+    On 2026-12-31 the first soldiers against a raid were 5 petards. They break buildings, and
+    riders killed 33 villagers beside them.
+    """
+    if state.base_in_danger or (state.military or 0) < LARGE_RAID_GUARD:
+        return False
     return any(state.town_of(enemy.color) is not None for enemy in state.enemies)
 
 

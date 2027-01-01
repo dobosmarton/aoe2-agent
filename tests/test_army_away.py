@@ -15,7 +15,7 @@ from gameplay_agent.policy.frontline import GuardPost
 from gameplay_agent.policy.needs import plan_for
 from gameplay_agent.policy.reading import army_reading_due
 
-from tests.needs_town import BASE, GUARDED, JOBS, RAIDERS, RED, choose, town
+from tests.needs_town import BASE, GUARDED, JOBS, RAIDERS, RED, choose, goal_of, town
 
 if TYPE_CHECKING:
     from gameplay_agent.policy.state import PolicyState
@@ -104,8 +104,31 @@ def test_a_large_raid_calls_a_busy_army_home() -> None:
 
 
 def test_the_call_is_not_repeated_at_once() -> None:
-    state = _raid(_LARGE_RAID, seconds_since_defence=10.0)
+    state = _raid(_LARGE_RAID, seconds_since_full_defence=10.0)
     assert blocked_by(BY_ID["defend_base"], state) is not None
+
+
+def _raid_at_home(**changes: object) -> PolicyState:
+    """A large raid on a base with 10 soldiers, all of them busy."""
+    known: dict[str, object] = {"population": 90, "soldiers_since_departure": None}
+    return _raid(_LARGE_RAID, **{**known, **changes})
+
+
+def test_a_base_in_danger_calls_soldiers_who_are_not_idle() -> None:
+    assert blocked_by(BY_ID["defend_base"], _raid_at_home()) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"seconds_since_full_defence": 10.0}, {"population": 130}],
+    ids=["they were called a moment ago", "enough soldiers are at home"],
+)
+def test_busy_soldiers_at_home_are_left_alone_when(changes: dict[str, object]) -> None:
+    assert blocked_by(BY_ID["defend_base"], _raid_at_home(**changes)) is not None
+
+
+def test_the_army_is_not_read_before_an_order_for_all_of_it() -> None:
+    assert not army_reading_due(_raid_at_home(army=ArmyReading(idle=False, at=0.0)))
 
 
 def test_a_small_raid_does_not() -> None:
@@ -260,6 +283,25 @@ def test_siege_units_are_not_trained_without_a_town_to_break() -> None:
     workshop = town().buildings_seen | {"siege_workshop"}
     rich = _hidden(buildings_seen=workshop, wood=9000, gold=9000)
     assert not {"train_battering_ram", "train_mangonel", "train_scorpion"} & _actions(rich)
+
+
+@pytest.mark.parametrize(
+    ("changes", "trained"),
+    [
+        ({"population": 120}, True),
+        ({"population": 90}, False),
+        ({"population": 90, "intruder": RAIDERS, "posture": "attack"}, False),
+    ],
+    ids=["soldiers go with them", "too few soldiers", "a raid is on"],
+)
+def test_petards_are_trained_for_an_army_only_when(
+    changes: dict[str, object], trained: bool
+) -> None:
+    """On 2026-12-31 the first soldiers against a raid were 5 petards."""
+    castle = town().buildings_seen | {"castle"}
+    known: dict[str, object] = {"buildings_seen": castle, "minimap_groups": (BASE, RED)}
+    plan = plan_for(town(**{**known, **changes}), (goal_of("military", "60"),))
+    assert ("train_petard" in {option.action for option in plan.options}) is trained
 
 
 @pytest.mark.parametrize(

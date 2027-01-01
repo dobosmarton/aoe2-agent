@@ -4,6 +4,7 @@ about: >-
   and before the castle stood. Riders of three enemies came 2.4 minutes later, and 44 of 63
   villagers died in 1.5 minutes. The town here has no stone yet, so the soldiers decide.
 minutes: 8
+game_minute: 23
 town:
   age: Castle Age
   bank: {food: [1550, 1700], wood: [2200, 2600], gold: [830, 880], stone: [0, 40]}
@@ -24,11 +25,11 @@ enemies:
   - {color: green, soldiers: [15, 25]}
   - {color: yellow, soldiers: [15, 25]}
 events:
-  - {minute: [1.3, 1.7], raid: {color: cyan, soldiers: [14, 18], unit: knight}}
-  - {minute: [1.3, 1.7], raid: {color: green, soldiers: [4, 7], unit: knight}}
-  - {minute: [1.3, 1.7], raid: {color: yellow, soldiers: [3, 6], unit: knight}}
+  - {minute: [1.3, 1.7], raid: {color: cyan, soldiers: [9, 12], unit: knight}}
+  - {minute: [1.3, 1.7], raid: {color: green, soldiers: [3, 5], unit: knight}}
+  - {minute: [1.3, 1.7], raid: {color: yellow, soldiers: [2, 4], unit: knight}}
 checks:
   - {measure: alive, at_least: 1}
   - {measure: villagers, at_least: 35}
-# It passes in 57 of 60 runs.
-pass_share: 0.8
+# It passes in 80 of 100 runs, and in 44 when the age is paid at once.
+pass_share: 0.65

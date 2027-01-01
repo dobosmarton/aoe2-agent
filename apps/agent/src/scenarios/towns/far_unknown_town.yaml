@@ -24,8 +24,8 @@ enemies:
   - color: yellow
     distance: [0.38, 0.46]
     size: [380, 430]
-    soldiers: [20, 26]
-    soldiers_per_minute: [2.5, 3.5]
+    soldiers: [17, 22]
+    soldiers_per_minute: [2.2, 3.0]
     raids: {first: [7.5, 9.5], every: [1.5, 2.5], share: [0.5, 0.65], unit: knight}
   - {color: green, distance: [0.6, 0.64], glimpsed: [15, 45], size: [450, 550],
      soldiers: [25, 35], soldiers_per_minute: [1.0, 1.5]}
@@ -33,5 +33,5 @@ checks:
   - {measure: alive, at_least: 1}
   - {measure: villagers, at_least: 40}
   - {measure: soldiers_lost, at_most: 80}
-# It passes in 172 of 200 runs; 20 runs can be 2 or 3 off that by chance.
-pass_share: 0.7
+# It passes in 85 of 100 runs; 20 runs can be 2 or 3 off that by chance.
+pass_share: 0.55

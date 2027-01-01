@@ -93,6 +93,8 @@ class Building:
     builders: int = 0
     life: float = 1.0
     has_repairer: bool = False
+    # Whether nobody of the own side is near its place: a click there selects nothing.
+    out_of_sight: bool = False
     # The ledger's number of the order that placed it.
     operation: int = 0
     # The mine a mining camp serves.

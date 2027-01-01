@@ -1221,7 +1221,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec(
         DEFEND_BASE,
         "Send the soldiers that fight units to the enemies moving near the base: the idle "
-        "ones, or the whole army when a large raid comes while it is away.",
+        "ones, or the whole army while the base needs all of it.",
         "defend",
     ),
     ActionSpec(

@@ -20,6 +20,7 @@ from ..entity_utils import extract_attrs
 from ..executor import (
     confirmed_building_counts,
     confirmed_buildings,
+    current_ledger,
     get_detected_entities,
     hud_reading_superseded,
     ledger_policy_state,
@@ -500,7 +501,9 @@ def sync_world_state(
     if hud_reading_superseded(input_revision):
         log.info("hud_reading_superseded", input_revision=input_revision)
         return False
-    memory.resource_filter, held_back = memory.resource_filter.admit(hud_readings, captured_at)
+    memory.resource_filter, held_back = memory.resource_filter.admit(
+        hud_readings, captured_at, current_ledger().reservations()
+    )
     readings = {name: value for name, value in hud_readings.items() if name not in held_back}
     if held_back:
         log.info(

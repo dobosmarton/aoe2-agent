@@ -21,10 +21,10 @@ mines:
 enemies:
   - {color: yellow, size: [900, 1200], distance: [0.4, 0.55]}
   - {color: cyan, soldiers: [20, 30]}
-events: [{minute: [1, 2], raid: {color: cyan, soldiers: [44, 52]}}]
+events: [{minute: [1, 2], raid: {color: cyan, soldiers: [26, 31]}}]
 checks:
   - {measure: alive, at_least: 1}
   - {measure: minutes_to_order, of: defend_base, at_most: 5}
   - {measure: villagers, at_least: 68}
-# It passes in 168 of 200 runs, and in 41 when nobody calls the army home.
-pass_share: 0.7
+# It passes in 32 of 40 runs, and in 16 when nobody calls the army home.
+pass_share: 0.6

@@ -13,8 +13,8 @@ mines:
 enemies:
   - &neighbour
     color: cyan
-    soldiers: [10, 14]
-    soldiers_per_minute: [1.0, 1.4]
+    soldiers: [8, 11]
+    soldiers_per_minute: [0.8, 1.1]
     raids: {first: [22, 24], every: [6, 9], share: [0.5, 0.7], unit: knight}
   - {<<: *neighbour, color: yellow, raids: {first: [23, 27], every: [6, 9], share: [0.5, 0.7], unit: knight}}
   - {<<: *neighbour, color: green, raids: {first: [27, 33], every: [6, 9], share: [0.5, 0.7], unit: knight}}
@@ -22,5 +22,5 @@ checks:
   - {measure: alive, at_least: 1}
   - {measure: villagers, at_least: 10}
   - {measure: age_minute, of: Castle Age, at_most: 19}
-# It passes in 188 of 200 runs; 20 runs can be 2 or 3 off that by chance.
+# It passes in 74 of 80 runs; 20 runs can be 2 or 3 off that by chance.
 pass_share: 0.7

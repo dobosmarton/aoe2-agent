@@ -33,14 +33,14 @@ from gameplay_agent.town_sim.scenario import Check, Raid, Scenario, load_scenari
 from gameplay_agent.town_sim.strategist import goals_for
 from gameplay_agent.town_sim.timeline import timeline
 from gameplay_agent.town_sim.town import MineState, OwnTown
-from gameplay_agent.town_sim.war import Squad, split_guard, strength
+from gameplay_agent.town_sim.war import Squad, enemy_upgrades, split_guard, strength
 from gameplay_agent.town_sim.world import Happening, World, world_of
 from gameplay_agent.window import use_backend
 
 from tests.window_fakes import FakeWindowBackend
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
 
@@ -49,6 +49,8 @@ _SEEDS = (1, 2, 3)
 # A run without a rule can still end well by chance, so a rule is judged by more of them.
 _SEEDS_OF_A_RULE = range(1, 7)
 _GOOD_RUNS_WITH_A_RULE = 5
+# As many as `just town-sim` plays, for a rule that only makes a good end more likely.
+_SEEDS_OF_A_LIKELIHOOD = range(1, 21)
 _BASE = (0.35, 0.5)
 
 
@@ -82,8 +84,18 @@ def _world(**changes: object) -> World:
     return World(town=_town(**changes), neighbours=[], rng=Random(1))
 
 
-def _good_runs(scenario: Scenario) -> int:
-    runs = (judge(play(scenario, seed, ByNeed())) for seed in _SEEDS_OF_A_RULE)
+def _hands(world: World, *, clumsiness: float = 0.0, lost_builders: float = 0.0) -> Hands:
+    return Hands(
+        world,
+        ex.ActionLedger(),
+        clumsiness=clumsiness,
+        lost_builders=lost_builders,
+        now=time.monotonic,
+    )
+
+
+def _good_runs(scenario: Scenario, seeds: Sequence[int] = _SEEDS_OF_A_RULE) -> int:
+    runs = (judge(play(scenario, seed, ByNeed())) for seed in seeds)
     return sum(all(each.holds for each in judged) for judged in runs)
 
 
@@ -232,12 +244,22 @@ def _pay_for_the_age_at_once(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(candidates, "defends_itself", lambda _state: True)
 
 
+def _call_everyone_only_from_afar(patch: pytest.MonkeyPatch) -> None:
+    """The rule until 2026-12-31: at home only the idle soldiers got the order."""
+    away = property(lambda state: state.recall_due and state.seconds_since_full_defence >= 30)
+    patch.setattr(PolicyState, "full_defence_due", away)
+
+
 def _wait_for_free_farms(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(candidates, "_WOOD_FOR_MORE_FARMS", math.inf)
 
 
 def _build_alone(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(ex, "crew_for", lambda *_: 1)
+
+
+def _give_up_what_no_click_selects(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(ex, "_stands_unseen", lambda _site: False)
 
 
 @pytest.mark.parametrize(
@@ -261,8 +283,8 @@ def _build_alone(patch: pytest.MonkeyPatch) -> None:
         ("shut_in_villager", _trust_every_idle_villager),
         ("castle_with_a_crew", _build_alone),
         ("few_raiders_stay", _wait_for_an_empty_base),
-        ("raid_before_the_army", _pay_for_the_age_at_once),
         ("false_farms", _wait_for_free_farms),
+        ("castle_out_of_sight", _give_up_what_no_click_selects),
     ],
 )
 def test_a_scenario_fails_without_the_rule_it_guards(
@@ -272,6 +294,24 @@ def test_a_scenario_fails_without_the_rule_it_guards(
     with_rule = _good_runs(scenario)
     break_rule(monkeypatch)
     assert with_rule >= _GOOD_RUNS_WITH_A_RULE > _good_runs(scenario)
+
+
+@pytest.mark.parametrize(
+    ("name", "break_rule"),
+    [
+        ("raid_before_the_army", _pay_for_the_age_at_once),
+        ("army_stands_outside", _call_everyone_only_from_afar),
+    ],
+)
+def test_more_bases_survive_a_raid_with_the_rule(
+    monkeypatch: pytest.MonkeyPatch, name: str, break_rule: Callable[[pytest.MonkeyPatch], None]
+) -> None:
+    """A third to a half of the bases survive without it, too many to tell by a few runs."""
+    scenario = _scenario(name)
+    enough = scenario.pass_share * len(_SEEDS_OF_A_LIKELIHOOD)
+    with_rule = _good_runs(scenario, _SEEDS_OF_A_LIKELIHOOD)
+    break_rule(monkeypatch)
+    assert with_rule >= enough > _good_runs(scenario, _SEEDS_OF_A_LIKELIHOOD)
 
 
 @pytest.mark.parametrize("name", ["army_away", "no_gold_left", "two_castles", "unseen_enemy"])
@@ -388,12 +428,37 @@ def test_raiders_nobody_fights_move_on_in_the_base() -> None:
     assert raid.place != _BASE and world.near_base(raid)
 
 
+def test_soldiers_that_stand_somewhere_stuck_are_idle_only_after_the_next_order() -> None:
+    world = _world()
+    squad = Squad("blue", Counter({"militia": 10}), _BASE, stuck=True)
+    world.army.append(squad)
+    before = world.idle_squads()
+    squad.march(_BASE)
+    world.pass_time(1)
+    assert (before, [each.size for each in world.idle_squads()]) == ([], [10])
+
+
 @pytest.mark.parametrize(("riders", "better"), [(0.0, "militia"), (1.0, "spearman")])
 def test_what_a_soldier_is_worth_depends_on_the_enemy(riders: float, better: str) -> None:
     worth = {
         unit: strength(Counter({unit: 10}), (), riders=riders) for unit in ("militia", "spearman")
     }
     assert max(worth, key=worth.__getitem__) == better
+
+
+@pytest.mark.parametrize(("minute", "worth"), [(14, 1.0), (15, 1.35), (22, 2.05)])
+def test_an_enemy_soldier_is_worth_more_in_each_age(minute: float, worth: float) -> None:
+    """In the games of 2026-12-31 every raider had the upgrades of the earlier ages."""
+    raiders = strength(Counter({"soldier": 1}), enemy_upgrades(minute))
+    assert raiders == pytest.approx(worth)
+
+
+@pytest.mark.parametrize(("changes", "minute"), [({}, 15.0), ({"game_minute": 23.0}, 23.0)])
+def test_the_enemies_are_as_far_as_the_town_or_as_the_scenario_says(
+    changes: dict[str, object], minute: float
+) -> None:
+    world = world_of(_scenario("raid_with_full_bank", **changes), 1)
+    assert world.started_at_minute == minute
 
 
 def test_a_goal_counts_from_its_minute() -> None:
@@ -426,16 +491,32 @@ def test_an_enemy_that_was_out_at_the_start_is_no_target() -> None:
 
 
 def test_hands_refuse_an_order_they_do_not_know() -> None:
-    hands = Hands(_world(), ex.ActionLedger(), 1.0, time.monotonic)
+    hands = _hands(_world(), clumsiness=1.0)
     with pytest.raises(ValueError, match="no hands"):
         hands.carry_out({"type": "dance"}, PolicyState())
 
 
 def test_a_villager_sent_to_a_false_farm_stands_idle() -> None:
     world = _world(idle=1, false_farms=1)
-    hands = Hands(world, ex.ActionLedger(), 0.0, time.monotonic)
+    hands = _hands(world)
     result = hands.carry_out({"type": "assign_idle", "resource": "food"}, PolicyState())
     assert (result.success, world.town.idle) == (True, 1)
+
+
+@pytest.mark.parametrize(
+    ("building", "place", "lost"),
+    [("castle", (0.2, 0.5), True), ("castle", None, False), ("house", (0.2, 0.5), False)],
+    ids=["at the edge", "inside the base", "no building that shoots"],
+)
+def test_only_a_building_that_guards_a_side_loses_its_builder(
+    building: str, place: tuple[float, float] | None, lost: bool
+) -> None:
+    hands = _hands(_world(idle=1), lost_builders=1.0)
+    hands.ledger.building_at = place
+    founded = hands.world.town.found(building, seconds=100)
+    assert founded is not None
+    hands._lose_the_builder(founded)
+    assert (founded.out_of_sight, founded.builders == 0) == (lost, lost)
 
 
 # ── The verdict ───────────────────────────────────────────────────────────

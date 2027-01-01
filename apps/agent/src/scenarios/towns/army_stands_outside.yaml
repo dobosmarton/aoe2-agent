@@ -1,0 +1,36 @@
+name: army_stands_outside
+about: >-
+  2026-12-31, Moderate AI, minutes 20.7 to 25.3: the army stood behind a forest beside the
+  town, and the game did not call it idle. Every order to defend goes to idle soldiers, so
+  riders killed 33 of 60 villagers in 3 minutes, and nobody of about 25 soldiers came.
+minutes: 7
+game_minute: 21
+town:
+  age: Castle Age
+  bank: {food: [20, 220], wood: [280, 430], gold: [30, 110], stone: [200, 290]}
+  workers: {food: 25, wood: 15, gold: 11, stone: 8}
+  idle: 1
+  soldiers: {militia: 14, unique_unit: 6, spearman: 4}
+  soldiers_stuck: true
+  buildings: {town_center: 1, house: 20, mill: 3, lumber_camp: 3, mining_camp: 2, barracks: 3,
+              stable: 1, castle: 1, blacksmith: 1, market: 1}
+  farms: 25
+  wild_food: 0
+  researched: [feudal_age, castle_age, wheelbarrow, double_bit_axe, horse_collar]
+mines:
+  - {kind: gold, camp: true, distance: [0.05, 0.1]}
+  - {kind: stone, camp: true, distance: [0.05, 0.1]}
+  - {kind: gold, distance: [0.1, 0.16]}
+enemies:
+  - {color: red, soldiers: [20, 30]}
+  - {color: yellow, soldiers: [15, 25]}
+events:
+  - {minute: [0.8, 1.2], raid: {color: red, soldiers: [30, 36], unit: knight}}
+goals:
+  - {metric: military, target: "40", priority: 8}
+  - {metric: food_workers, target: "26", priority: 6}
+checks:
+  - {measure: alive, at_least: 1}
+  - {measure: villagers, at_least: 20}
+# It passes in 72 of 100 runs, and in 44 when only idle soldiers defend the base.
+pass_share: 0.55

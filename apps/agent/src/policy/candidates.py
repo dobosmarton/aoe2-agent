@@ -101,8 +101,6 @@ _UNPROVEN_SIEGE = 2
 # How long the soldiers get at the enemies near the base before they are sent there
 # again. In no danger, the army has other work meanwhile.
 _DEFENCE_SECONDS = 90.0
-# An army on its way home gets its order again after this long, as the enemies move on.
-_RECALL_SECONDS = 30.0
 # With this many villagers without work no new one is trained: on 2026-12-28 the agent
 # trained villagers while up to 46 stood idle.
 _IDLE_BEFORE_TRAINING = 5
@@ -628,13 +626,12 @@ def _joins_an_attack(color: EnemyColor, state: PolicyState) -> bool:
 
 def _defence_block(state: PolicyState) -> Block | None:
     """What keeps the army from the enemies near the base: none move there, no soldier may
-    be free, or a large army was sent there a moment ago. An army that has to come home
-    is called whatever it does."""
+    be free, or a large army was sent there a moment ago. While the base needs all of them,
+    they go whatever they do."""
     if not state.military or state.intruder is None:
         return Block("target")
-    if state.recall_due:
-        called_lately = state.seconds_since_defence < _RECALL_SECONDS
-        return Block("not_due") if called_lately else None
+    if state.full_defence_due:
+        return None
     if state.army is not None and not state.army.idle:
         return Block("target")
     sent_lately = state.seconds_since_defence < _DEFENCE_SECONDS

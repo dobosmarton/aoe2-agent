@@ -5,8 +5,10 @@ A misread digit makes a resource jump: in game 13, 4,383 food read as 35 and
 and the purchase settlement, which saw a payment that never happened. Of 96 such
 episodes, 56 lasted one or two readings, half under 0.65 s. A large jump is held
 back as unknown until readings agreeing with it have lasted `_STEADY_SECONDS`, so
-a real one (an age-up spends most of the food) arrives that much late, and a
-passing misread never arrives.
+a real one arrives that much late, and a passing misread never arrives.
+
+A fall by the price of a purchase that is still open is that purchase, and enters at
+once. In 9 games of 2026-12-30 and 31, 80 of the 90 falls held back were such payments.
 """
 
 from __future__ import annotations
@@ -34,9 +36,12 @@ class ReadingGate(Protocol):
     """Decides which resource readings enter the game state."""
 
     def admit(
-        self, readings: Mapping[str, object], at: float
+        self, readings: Mapping[str, object], at: float, owed: Mapping[str, int]
     ) -> tuple[ReadingGate, frozenset[str]]:
-        """This gate after `readings` taken at `at`, and the resources held back."""
+        """This gate after `readings` taken at `at`, and the resources held back.
+
+        `owed` is what the open purchases cost of each resource.
+        """
         ...
 
 
@@ -45,7 +50,7 @@ class ExactReadings:
     """Admits every reading: for a scripted world, whose readings are exact."""
 
     def admit(
-        self, readings: Mapping[str, object], at: float
+        self, readings: Mapping[str, object], at: float, owed: Mapping[str, int]
     ) -> tuple[ExactReadings, frozenset[str]]:
         return self, frozenset()
 
@@ -73,7 +78,7 @@ class ReadingFilter:
     held: Mapping[str, Jump] = field(default_factory=_no_jumps)
 
     def admit(
-        self, readings: Mapping[str, object], at: float
+        self, readings: Mapping[str, object], at: float, owed: Mapping[str, int]
     ) -> tuple[ReadingFilter, frozenset[str]]:
         """This filter after `readings` taken at `at`, and the resources held back."""
         accepted = dict(self.accepted)
@@ -92,7 +97,7 @@ class ReadingFilter:
             )
             steady = last is None or _near(value, last, _JUMP_SHARE, _JUMP_FLOOR)
             settled = at - continued.since >= _STEADY_SECONDS
-            if steady or settled:
+            if steady or settled or _pays(value, last, owed.get(kind, 0)):
                 accepted[kind] = value
             else:
                 held[kind] = continued
@@ -101,6 +106,13 @@ class ReadingFilter:
             ReadingFilter(MappingProxyType(accepted), MappingProxyType(held)),
             frozenset(held_back),
         )
+
+
+def _pays(value: int, last: int | None, owed: int) -> bool:
+    """Whether a fall from `last` to `value` is about what is `owed`."""
+    if last is None or not owed:
+        return False
+    return _near(last - value, owed, _AGREEMENT_SHARE, _AGREEMENT_FLOOR)
 
 
 def _near(value: int, reference: int, share: float, floor: int) -> bool:

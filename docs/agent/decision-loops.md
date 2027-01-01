@@ -83,7 +83,7 @@ The filter judges what the game allows. `blocked_by` in `policy/candidates.py` a
 | Assign | An idle villager; no gather order pending; the resource in view, a free farm for food, or a safe mine with a camp; no gold or stone in the Dark Age |
 | Reassign | No gather order pending; all worker counts read; the target resource at least one villager short of its share and another at least one over; a villager and its resource in view, and a source of the target known |
 | Attack | The Castle Age or later; at least 40 soldiers besides the [guard of the base](#needs-and-the-ways-to-serve-them), whatever shows of the target. A full population always attacks. The target is the enemy attacked last while its town still shows, or else the nearest one, or one at most 0.1 map widths further away. That colour's town shows on the minimap: a large group that is no raid on the base, or a small building. The army is at home with no enemy near the base, and then all of it goes but the guard. Otherwise only the idle soldiers go, and they must be enough alone, or at least 5 where the army already fights that enemy. An enemy that 2 attacks in a row left as it was gets a rest of 5 minutes, and up to 20 |
-| Defend | An enemy moves near the base; soldiers exist and are not known to be busy. A large army goes at most once every 90 s. An army that is away and has to come home is called whatever it does, at most once every 30 s |
+| Defend | An enemy moves near the base; soldiers exist and are not known to be busy. A large army goes at most once every 90 s. While the base is in danger, or needs back an army that is away, all soldiers go whatever they do, at most once every 30 s |
 | Repair | The base is not in danger; a building with a "go to" key was last seen below 90% of its life, or was not looked at since the last danger |
 | Finish | The base is not in danger; a paid building should stand by now and nobody saw it finished |
 | Aim siege | The base is not in danger; a unit that needs a target was bought; the last attack order is 75 to 360 s old, and that enemy's town shows |
@@ -151,11 +151,13 @@ One unit alone covers about 20 minimap pixels, and units that stand together cov
 
 The soldiers go to the enemies in the base first, also when a larger group stands outside it. For a group outside, more than 0.2 map widths from the middle of the base, they wait at the edge of the base on that side, where castles and towers help them. This holds for an army of any size, because nobody sees how many enemies stand out there. In the same game each idle soldier walked alone to a group across a ford, and 12 of 16 fell within a minute. In a later game that day the minimap showed one unit of an army, and the 21 soldiers sent there fell within 50 seconds. The 19 recorded orders to such a group cost a third of the soldiers at home on average. An attack on an enemy's town is another order, with its own size.
 
+While the base is in danger, every soldier gets the order, whatever it does now, and again after 30 s ([how it is given](actions-and-execution.md)). In no danger only the idle ones go, so that an attack or a scout is not called back for a few enemies.
+
 **The next age in a long alarm.** The base holds when the soldiers at home are enough for a large raid (18), and for what is near now. From then on the price of the next age goes before more soldiers, also while the posture is `attack` or villagers die: more soldiers would change little, and the age makes each of them stronger. If soldiers fall and the rest is too few, the army goes first again. Once the age is paid, the army takes its usual place. In the game lost on 2026-12-30 at minute 67 some enemy was near the base for 28 minutes. Soldiers took 11,730 gold, the Imperial Age costs 800, and it never came.
 
 An army that is away comes home for a large raid (80 or more pixels), or for a smaller one that kills villagers while too few soldiers are at home. Otherwise new soldiers meet it. In one game a unit was taken for 5, and 3 raiders brought an army back that had just left. The army also comes home when its fight is over, so that it can go to the next enemy. That is a goal, not growth: an army that rests away attacks the next enemy it is strong enough for, and otherwise comes home at once.
 
-Most soldiers serve every purpose. Siege units are only for an enemy's town: they are not trained without one, and they are not sent to defend. Units with a range come first against ships, and soldiers of any kind meet other enemies first.
+Most soldiers serve every purpose. Siege units are only for an enemy's town. They are not trained without one, in danger, or before 18 soldiers can go with them, and they are not sent to defend. In one game the first soldiers against a raid were 5 petards. Units with a range come first against ships, and soldiers of any kind meet other enemies first.
 
 **Hidden enemies.** An enemy whose town the minimap does not show cannot be attacked. Once no enemy in view is left to attack and the army is strong enough for an attack, single soldiers go to the largest unseen parts of the map until a town shows. Earlier scouts do harm: in the second game of 2026-12-30 8 of them left in the Feudal Age, and what they found drew the army away. When every known enemy is out and the game goes on, another one must hide.
 
@@ -175,7 +177,7 @@ Most soldiers serve every purpose. Siege units are only for an enemy's town: the
 
 The Imperial Age waits for that castle, or for enough soldiers at home against a large raid (18). Only from the Castle Age on, because there is no army earlier. Until then the need for the age asks for soldiers, and nothing is saved for its price. In the game lost on 2026-12-31 the age took 1,000 food and 800 gold while no soldier was at home and the castle was not complete. The raid came 2.4 minutes later, and 44 of 63 villagers died in 1.5 minutes.
 
-**Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 5 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends villagers to complete it. A site gets 3 looks that tell nothing, or 5 crews after which nothing grew. In danger only a castle or a tower is completed, and that goes before more soldiers.
+**Unfinished buildings.** A builder can die or be called away, and a finished building can hide behind others. 5 s after a paid building should stand, the agent clicks its place. The panel names the building and shows its life: a full life counts it, and less sends villagers to complete it. A site gets 3 looks that tell nothing, or 5 crews after which nothing grew. A castle or a tower gets its crew even when a look tells nothing, because the base relies on it. In danger only a castle or a tower is completed, and that goes before more soldiers.
 
 **Large buildings.** A castle, a Town Center or a tower gets more builders as soon as it is paid, with the same action ([how many](actions-and-execution.md#repair-and-siege-units)).
 
@@ -284,7 +286,7 @@ Some facts can only be read by looking them up in the game, so the act loop runs
 | Reading | Due when |
 |---|---|
 | `read_unique_unit` | A castle stands and its unique unit is unread, or, in the Imperial Age, the elite upgrade's price |
-| `read_army` | An order for the idle soldiers would follow: once, then every 30 s while the last look found fewer of them than an attack needs. While the base is in danger every 8 s: raiders ride on, and the soldiers sent after them stand where they were. An attack of the whole army needs no look |
+| `read_army` | An order for the idle soldiers would follow: once, then every 30 s while the last look found fewer of them than an attack needs. While the base is in danger every 8 s: raiders ride on, and the soldiers sent after them stand where they were. An order for all soldiers needs no look |
 
 ## Goals
 
